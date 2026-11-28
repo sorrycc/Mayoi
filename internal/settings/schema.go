@@ -108,6 +108,7 @@ var Schema = []Field{
 	{Key: "diffWhitespace", Category: CatDiff, Kind: KindEnum, Options: []string{"", "eol", "all", "blank"}, Folder: true},
 	{Key: "diffContext", Category: CatDiff, Kind: KindNumber, Min: 0, Max: MaxDiffContext, Step: 1, Folder: true},
 	{Key: "diffFiles", Category: CatDiff, Kind: KindEnum, Options: []string{"", "one"}},
+	{Key: "diffFoldUnchangedInOneFile", Category: CatDiff, Kind: KindBool},
 	{Key: "diffEditMode", Category: CatDiff, Kind: KindBool},
 	{Key: "diffHistoryOnly", Category: CatDiff, Kind: KindBool},
 	{Key: "diffCrossFiles", Category: CatDiff, Kind: KindEnum, Options: []string{"", "always", "never"}, Folder: true},

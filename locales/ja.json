@@ -2136,6 +2136,8 @@
   "diffOneFileName": "{file} · {of}",
   "prefTitleDiffFiles": "差分のファイル",
   "prefDescDiffFiles": "差分で変更されたすべてのファイルを続けて表示するか、選んだファイルだけを表示するか。",
+  "prefTitleDiffFoldUnchangedInOneFile": "単一ファイルの差分で変更のない行を折りたたむ",
+  "prefDescDiffFoldUnchangedInOneFile": "1 ファイルずつ表示するモードで、変更のない行を初めから折りたたみます。",
   "prefDefaultDiffFiles": "すべてのファイル",
   "prefOptDiffFilesOne": "1 ファイルずつ",
   "claudeThemeReplaced": "Claude Code のテーマ {theme} を置き換えました。オフにすると元に戻ります。",

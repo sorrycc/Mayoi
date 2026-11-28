@@ -21598,6 +21598,30 @@ func (msgs Messages) PrefDescDiffFiles() string {
 	return Catalog.Format(msgs.locale, "prefDescDiffFiles", nil)
 }
 
+// PrefTitleDiffFoldUnchangedInOneFile says "Fold Unchanged Lines in Single-File Diffs"
+// in the language the app shows.
+func PrefTitleDiffFoldUnchangedInOneFile() string {
+	return In(i18n.Locale()).PrefTitleDiffFoldUnchangedInOneFile()
+}
+
+// PrefTitleDiffFoldUnchangedInOneFile says "Fold Unchanged Lines in Single-File Diffs"
+// in the language of msgs.
+func (msgs Messages) PrefTitleDiffFoldUnchangedInOneFile() string {
+	return Catalog.Format(msgs.locale, "prefTitleDiffFoldUnchangedInOneFile", nil)
+}
+
+// PrefDescDiffFoldUnchangedInOneFile says "Start with unchanged lines folded in One File at a Time mode."
+// in the language the app shows.
+func PrefDescDiffFoldUnchangedInOneFile() string {
+	return In(i18n.Locale()).PrefDescDiffFoldUnchangedInOneFile()
+}
+
+// PrefDescDiffFoldUnchangedInOneFile says "Start with unchanged lines folded in One File at a Time mode."
+// in the language of msgs.
+func (msgs Messages) PrefDescDiffFoldUnchangedInOneFile() string {
+	return Catalog.Format(msgs.locale, "prefDescDiffFoldUnchangedInOneFile", nil)
+}
+
 // PrefDefaultDiffFiles says "All files"
 // in the language the app shows.
 func PrefDefaultDiffFiles() string { return In(i18n.Locale()).PrefDefaultDiffFiles() }

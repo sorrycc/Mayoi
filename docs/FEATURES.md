@@ -363,7 +363,8 @@ text is always read-only. Staged and commit diffs have no **Edit** button and st
 **Layout → One File at a Time** (`diffFiles`) has a diff show one file alone, as VS Code does, and read only that
 file. A single commit's changes always list every file. Clicking a file in Source Control shows it; the next and previous file show the next or
 previous one, and the change navigation goes on into it as **diffCrossFiles** says, never scrolling into another
-file. The file shows whole, every unchanged line too; **Show Full Files** folds it. The tab is named after the file
+file. The whole file shows by default. Turn on **Settings → Diffs and Merges → Fold Unchanged Lines in Single-File Diffs**
+to start with unchanged lines folded. **Show Full Files** still toggles the current diff. The tab is named after the file
 shown. When the file shown is staged, discarded or committed, the next file of its group shows. With the diff focused, keys work as in a pager:
 
 | Key | Does |

@@ -306,3 +306,21 @@ func TestDiffOneFileShowsWholeFile(t *testing.T) {
 		t.Fatalf("one file again: full %v, rows %d", v.full, len(v.rows))
 	}
 }
+
+func TestDiffOneFileStartsFoldedWithPreference(t *testing.T) {
+	hs, v := oneFileDiffOf(t)
+	a := hs.a
+	a.settings.DiffFoldUnchangedInOneFile = true
+	if a.openedDiff(newDiffView(v.layout)).full {
+		t.Fatal("a new single-file diff starts unfolded")
+	}
+	a.setDiffFiles(v, false)
+	a.setDiffFiles(v, true)
+	if v.full {
+		t.Fatal("switching to One File at a Time unfolds unchanged lines")
+	}
+	a.setDiffFull(v, true)
+	if !v.full || !a.settings.DiffFoldUnchangedInOneFile {
+		t.Fatal("the current diff should unfold without changing the preference")
+	}
+}

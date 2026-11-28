@@ -2136,6 +2136,8 @@
   "diffOneFileName": "{file} · {of}",
   "prefTitleDiffFiles": "差异文件",
   "prefDescDiffFiles": "差异是在一个滚动视图中显示所有修改的文件，还是只显示选中的文件。",
+  "prefTitleDiffFoldUnchangedInOneFile": "单文件差异折叠未改动行",
+  "prefDescDiffFoldUnchangedInOneFile": "在一次一个文件模式下，默认折叠未改动的行。",
   "prefDefaultDiffFiles": "所有文件",
   "prefOptDiffFilesOne": "一次一个",
   "claudeThemeReplaced": "已替换 Claude Code 的主题 {theme}。关闭此项即可恢复。",

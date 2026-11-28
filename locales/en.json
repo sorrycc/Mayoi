@@ -2364,8 +2364,6 @@
   "diffOneFileName": "{file} · {of}",
   "prefTitleDiffFiles": "Diff Files",
   "prefDescDiffFiles": "Whether a diff shows every changed file in one scroll, or the file chosen alone.",
-  "prefTitleDiffFoldUnchangedInOneFile": "Fold Unchanged Lines in Single-File Diffs",
-  "prefDescDiffFoldUnchangedInOneFile": "Start with unchanged lines folded in One File at a Time mode.",
   "prefDefaultDiffFiles": "All files",
   "prefOptDiffFilesOne": "One at a time",
   "claudeThemeReplaced": "Replaced Claude Code's theme {theme}. Turning this off brings it back.",

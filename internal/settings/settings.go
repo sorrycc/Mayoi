@@ -81,6 +81,9 @@ type State struct {
 	// archived first first. Mayoi keeps them here, never in the agents'
 	// own files.
 	ArchivedSessions []ArchivedSession `json:"archivedSessions,omitempty"`
+	// DiffOneFileFolded remembers whether unchanged lines were folded in
+	// One File at a Time mode. New installations show the whole file.
+	DiffOneFileFolded bool `json:"diffOneFileFolded,omitempty"`
 }
 
 // SessionRef tells a session of a coding agent apart from every other:
@@ -200,9 +203,6 @@ type Prefs struct {
 	// DiffFiles is how many files a diff shows at once: "" every file
 	// changed, one after another, or "one" the file chosen alone.
 	DiffFiles string `json:"diffFiles,omitempty"`
-	// DiffFoldUnchangedInOneFile keeps unchanged lines folded when a diff
-	// opens in One File at a Time mode.
-	DiffFoldUnchangedInOneFile bool `json:"diffFoldUnchangedInOneFile,omitempty"`
 	// DiffEditMode is the default edit mode for local Changes and
 	// Untracked diffs. It defaults to false; manual toggles affect
 	// only the current diff file without changing this preference.

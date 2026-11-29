@@ -10,6 +10,7 @@ import (
 
 	"mayoi/internal/remote"
 	"mayoi/internal/settings"
+	"mayoi/internal/workspace"
 	"mayoi/locales"
 
 	"github.com/egoist/mygo"
@@ -320,13 +321,21 @@ func TestRecentPickerRailProjects(t *testing.T) {
 			t.Fatal("⌃R does not open the recent folders")
 		}
 	}
-	choose := func(query string, mods ui.Modifiers) {
+	// choose types query, moves to the row of dir among those it
+	// matches, which the random part of a temporary path can add to,
+	// and presses ⏎ with mods.
+	choose := func(query, dir string, mods ui.Modifiers) {
 		t.Helper()
 		open()
 		tt.Type(query)
 		step(tt)
-		if len(a.recents.results) != 1 {
-			t.Fatalf("%q matches %d folders", query, len(a.recents.results))
+		at := slices.IndexFunc(a.recents.results, func(m workspace.Match) bool { return a.recents.dirs[m.Index] == dir })
+		if at < 0 {
+			t.Fatalf("%q does not match %s", query, dir)
+		}
+		for range at {
+			tt.Key(0, ui.KeyDown)
+			step(tt)
 		}
 		tt.Key(mods, ui.KeyEnter)
 		step(tt)
@@ -353,12 +362,12 @@ func TestRecentPickerRailProjects(t *testing.T) {
 	step(tt)
 
 	// ⏎ on the project shown leaves it, opening nothing.
-	choose(filepath.Base(root), 0)
+	choose(filepath.Base(root), root, 0)
 	if f.active != hs[0] || len(fh.windows) != 0 || len(f.tabs) != len(rail) {
 		t.Fatalf("⏎ on the window's: active %v, windows %v", f.active == hs[0], fh.windows)
 	}
 	// ⌘⏎ and ⌘-click open a window, as they do.
-	choose("agedtoo", ui.Cmd)
+	choose("agedtoo", aged2, ui.Cmd)
 	open()
 	tt.Type("agedout")
 	step(tt)
@@ -395,13 +404,13 @@ func TestRecentPickerRailProjects(t *testing.T) {
 	if f.m.showing(remoteDir) != hs[4] {
 		t.Fatal("the remote project's tab is not found by its folder")
 	}
-	choose("devbox", ui.Cmd)
+	choose("devbox", remoteDir, ui.Cmd)
 	if !slices.Equal(fh.windows, []string{aged2, aged, remoteDir}) || f.active != hs[0] {
 		t.Fatalf("⌘⏎ on the remote one: windows %v", fh.windows)
 	}
 
 	// ⏎ on another project shows its tab, as it was.
-	choose("tab3", 0)
+	choose("tab3", rail[len(rail)-2], 0)
 	if f.active != hs[len(hs)-2] || len(f.tabs) != len(rail) || len(fh.windows) != 3 {
 		t.Fatalf("⏎ on tab3: shown %q, %d tabs, windows %v", f.active.a.folder(), len(f.tabs), fh.windows)
 	}

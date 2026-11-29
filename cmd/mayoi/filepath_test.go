@@ -62,7 +62,9 @@ func TestNavigationReusesPathAlias(t *testing.T) {
 
 func TestDocumentLookupKeepsCaseSensitiveFilesDistinct(t *testing.T) {
 	paths := []string{"/ssh:host/project/Target.cs", "/wsl:Ubuntu/project/Target.cs"}
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS == "windows" {
+		paths = append(paths, `\\wsl.localhost\Ubuntu\project\Target.cs`, `\\wsl$\Ubuntu\project\Target.cs`)
+	} else {
 		paths = append(paths, "/project/Target.cs")
 	}
 	for _, path := range paths {

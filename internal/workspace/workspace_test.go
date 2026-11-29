@@ -173,7 +173,10 @@ func TestIndexKeepsWhatOnlyGlobalExcludesIgnore(t *testing.T) {
 	excludes := filepath.Join(home, "excludes")
 	os.WriteFile(excludes, []byte("notes.md\nnode_modules/\ntarget/\n"), 0o644)
 	config := filepath.Join(home, "gitconfig")
-	os.WriteFile(config, []byte("[core]\n\texcludesFile = "+excludes+"\n"), 0o644)
+	cmd := exec.Command("git", "config", "--file", config, "core.excludesFile", excludes)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	root := t.TempDir()
 	mkfiles(t, root, ".gitignore", "main.go", "target/keep.txt")

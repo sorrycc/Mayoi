@@ -11,6 +11,7 @@ needs a `## <version>` section here, or its build fails.
 - `terminalLinks` plugin commands get the clicked terminal's folder as `context.cwd` to resolve relative paths.
 - The editor and terminal font pickers now show all available font families.
 - **Only Show Monospaced Fonts** filters both pickers and keeps the selected family visible.
+- Remote Windows hosts show why a folder can't be read instead of PowerShell progress XML.
 
 ## 0.23.6
 

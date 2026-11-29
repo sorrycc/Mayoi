@@ -1,0 +1,59 @@
+{
+  "name": "colab",
+  "displayName": "Google Colab",
+  "version": "0.1.0",
+  "description": "Preview notebooks and work with an existing Google Colab CLI session",
+  "main": "main.ts",
+  "enabled": false,
+  "activation": [
+    "onPreview:colab.notebook",
+    "onCommand:colab.connect",
+    "onCommand:colab.runCell",
+    "onCommand:colab.progress",
+    "onCommand:colab.usage",
+    "onCommand:colab.download"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "colab.connect",
+        "title": "Connect to a Colab Session",
+        "title:zh-Hans": "连接 Colab 会话"
+      },
+      {
+        "id": "colab.runCell",
+        "title": "Run Notebook Cell on Colab",
+        "title:zh-Hans": "在 Colab 运行笔记本单元格"
+      },
+      {
+        "id": "colab.progress",
+        "title": "Read Colab Job Log",
+        "title:zh-Hans": "查看 Colab 作业日志"
+      },
+      {
+        "id": "colab.usage",
+        "title": "Show Colab Compute Units",
+        "title:zh-Hans": "查看 Colab 计算单元"
+      },
+      {
+        "id": "colab.download",
+        "title": "Download File from Colab",
+        "title:zh-Hans": "从 Colab 下载文件"
+      }
+    ],
+    "previews": [
+      {
+        "id": "colab.notebook",
+        "pattern": "*.ipynb",
+        "output": "view"
+      }
+    ],
+    "settings": {
+      "path": {
+        "type": "string",
+        "default": "colab",
+        "description": "Google Colab CLI executable"
+      }
+    }
+  }
+}

@@ -698,3 +698,17 @@ window, including after plugin reload. Other plugins cannot replace it. A saved
 output becomes an ordinary file; a later call opens a new untitled output.
 Unsaved edits in an output reject replacement, so the plugin cannot silently
 lose user changes. Omitting `beside` and `key` keeps the existing new-tab behavior.
+
+### Google Colab
+
+Enable **Google Colab** on the Plugins page. Open a version 4 `.ipynb` and use **View → Toggle Preview** to read its cells.
+For remote commands, install Google's [Colab CLI](https://github.com/googlecolab/google-colab-cli) (0.8.0 or later) on Linux or macOS,
+sign in through the CLI and use a local Mayoi folder. Set the plugin's `path` if the editor cannot find `colab`.
+
+Choose **Connect to a Colab Session** to select a named CLI session. Mayoi remembers the name and endpoint for this folder.
+Sessions shown as `[?]` by the CLI (including web assignments it cannot associate with a local session) cannot be selected.
+**Run Notebook Cell on Colab** sends the selected code from the editor to the active kernel and opens its output as text.
+**Read Colab Job Log** reads the last 8 KiB of a remote log through the CLI's SSH support, including while the kernel is busy.
+Run it again to refresh the same output tab. **Show Colab Compute Units** queries the account balance and consumption rate.
+**Download File from Colab** saves a Jupyter contents file in a fresh folder under the workspace.
+The CLI manages its own credentials. Enabling the plugin or opening a notebook does not allocate compute.

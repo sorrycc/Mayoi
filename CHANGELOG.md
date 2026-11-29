@@ -15,6 +15,7 @@ needs a `## <version>` section here, or its build fails.
 - Remote Windows hosts show why a folder can't be read instead of PowerShell progress XML.
 - With Project Tabs, `Ctrl+R` and **File > Open Recent > More…** also list every open project.
 - On Windows, opening a remote folder whose project tab hasn't been shown yet shows that tab, not a new one.
+- A terminal's status pill goes away once the program that set it exits back to the shell.
 
 ## 0.23.6
 

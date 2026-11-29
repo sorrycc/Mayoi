@@ -6,11 +6,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"mayoi/internal/remote"
 )
 
 // TestRemotePaste: files of the Finder paste into a remote folder, a
@@ -263,6 +266,71 @@ func TestRemoteTerminalComesBack(t *testing.T) {
 	a.terminalExited(s, s.term, 0)
 	if slices.Contains(a.terms, s) {
 		t.Fatal("an exit kept the terminal")
+	}
+}
+
+// A terminal-only failure generates no workspace connection event. The
+// replacement's real terminal startup must leave the prior output readable.
+func TestWindowsSSHRetryInSameTab(t *testing.T) {
+	if runtime.GOOS != "windows" || testing.Short() {
+		t.Skip("starts Windows terminal processes")
+	}
+	onOS(t, "windows")
+	hs := newHarness(t, true)
+	a := hs.a
+	bin := t.TempDir()
+	shellFixture(t, bin, "ssh")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(shellFixtureEnv, "1")
+	a.settings.TerminalShell = "cmd.exe"
+	a.settings.TerminalShellArgs = []string{"/d", "/c", "echo before-disconnect & exit -1"}
+	a.run("view.terminalTab")
+	tab := a.activeTab()
+	if tab == nil || tab.term == nil {
+		t.Fatal("terminal tab did not open")
+	}
+	s := tab.term
+	first := s.term
+	c := remote.For("terminal-retry.invalid")
+	a.conn, a.link = c, link{kind: linkOnline}
+	defer func() { a.closeTerminals(); a.conn = nil }()
+	s.dir = c.Path("/tmp")
+	hs.until("automatic reconnect", func() bool {
+		return s.term != first && strings.Contains(s.term.Text(), "argv:")
+	})
+	if a.activeTab() != tab || len(a.terms) != 1 || s.lost {
+		t.Fatal("terminal did not reconnect in its original tab")
+	}
+	output := s.term.Text()
+	if uint32(first.ExitCode()) != 0xffffffff {
+		t.Fatalf("SSH fixture exited with %d", first.ExitCode())
+	}
+	for _, want := range []string{"before-disconnect", fmt.Sprintf("[Process exited with code %d]", first.ExitCode())} {
+		if !strings.Contains(output, want) {
+			t.Errorf("missing %q after reconnect: %q", want, output)
+		}
+	}
+}
+
+func TestTerminalWaitsForWorkspaceReconnect(t *testing.T) {
+	for _, tc := range []struct{ os, folder string }{
+		{"windows", remote.WSLPath("Ubuntu", "/tmp")},
+		{"linux", remote.Path("terminal-retry.invalid", "/tmp")},
+		{"darwin", remote.Path("terminal-retry.invalid", "/tmp")},
+	} {
+		t.Run(tc.os, func(t *testing.T) {
+			onOS(t, tc.os)
+			s := &session{dir: tc.folder, lost: true}
+			a := &app{conn: sessionConn(s), link: link{kind: linkOnline}, terms: []*session{s}}
+			if windowsSSH(a.conn) || a.waitingSSH(s) {
+				t.Fatalf("%s on %s qualifies for Windows SSH recovery", tc.folder, tc.os)
+			}
+			a.scheduleSSHRetry(s)
+			a.reconnect()
+			if !s.sshRetryAt.IsZero() || !s.lost {
+				t.Fatal("terminal should still be waiting for the workspace")
+			}
+		})
 	}
 }
 

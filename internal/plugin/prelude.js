@@ -130,7 +130,7 @@
       visible: async (opts) => (await call("editor.visible", { windowId: opts?.windowId })).map(editorOf),
     },
     workspace: {
-      root: () => call("workspace.root"),
+      root: (opts) => call("workspace.root", { windowId: opts?.windowId }),
       isRemote: () => call("workspace.isRemote"),
       open: (path, opts) => call("workspace.open", { path, line: opts?.line, column: opts?.column }),
       readFile: (path) => call("workspace.readFile", { path }),
@@ -143,8 +143,8 @@
     window: {
       showDiff: (left, right, opts) => call("window.showDiff", { left, right, layout: opts?.layout }),
       notify: (message, opts) =>
-        call("window.notify", { message, action: opts?.action, kind: "info" }).then((chosen) => chosen),
-      fail: (message) => call("window.notify", { message, kind: "error" }),
+        call("window.notify", { message, action: opts?.action, kind: "info", windowId: opts?.windowId }).then((chosen) => chosen),
+      fail: (message, opts) => call("window.notify", { message, kind: "error", windowId: opts?.windowId }),
       async pick(items, opts) {
         const list = items.map((it) => (typeof it === "string" ? { label: it } : it));
         const i = await call("window.pick", {
@@ -155,7 +155,7 @@
         return i == null ? undefined : items[i];
       },
       prompt: (opts) =>
-        call("window.prompt", { title: opts?.title, value: opts?.value, placeholder: opts?.placeholder }).then((v) =>
+        call("window.prompt", { title: opts?.title, value: opts?.value, placeholder: opts?.placeholder, windowId: opts?.windowId }).then((v) =>
           v == null ? undefined : v
         ),
       progress: (title, fn) => {

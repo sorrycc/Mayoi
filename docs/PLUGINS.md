@@ -276,7 +276,8 @@ be one declared by the calling plugin or a Chroma name/alias; unknown names use 
 An `editor.metadata` event reports the new language. Saving under a new path selects its
 language from the new filename.
 
-`editor.active`, `editor.visible`, `workspace.documents` and `window.pick` accept an optional
+`editor.active`, `editor.visible`, `workspace.documents`, `workspace.root`, `window.pick`,
+`window.prompt`, `window.notify` and `window.fail` accept an optional
 `{windowId}` to keep an operation in its source window. Without it they use the front window.
 Closed explicit windows fail rather than redirecting calls to another window.
 `editor.close` includes `ref`; `editor.metadata` reports changes to a document's path, name or language.
@@ -706,9 +707,9 @@ For remote commands, install Google's [Colab CLI](https://github.com/googlecolab
 sign in through the CLI and use a local Mayoi folder. Set the plugin's `path` if the editor cannot find `colab`.
 
 Choose **Connect to a Colab Session** to select a named CLI session. Mayoi remembers the name and endpoint for this folder.
-Sessions shown as `[?]` by the CLI (including web assignments it cannot associate with a local session) cannot be selected.
-**Run Notebook Cell on Colab** sends the selected code from the editor to the active kernel and opens its output as text.
+Sessions shown as `[?]` by the CLI (including web assignments it cannot associate with a local session) cannot be selected. Creating a named CLI session starts a separate runtime.
+**Run Notebook Cell on Colab** sends the selected code from the editor to the active kernel and opens its text output, including the exception type if execution fails.
 **Read Colab Job Log** reads the last 8 KiB of a remote log through the CLI's SSH support, including while the kernel is busy.
-Run it again to refresh the same output tab. **Show Colab Compute Units** queries the account balance and consumption rate.
-**Download File from Colab** saves a Jupyter contents file in a fresh folder under the workspace.
+Each log read uses a temporary SSH key that Mayoi removes after the command. Run it again to refresh the same output tab. **Show Colab Compute Units** queries the account balance and consumption rate.
+**Download File from Colab** takes a runtime path such as `/content/output.png` and saves the file in a fresh folder under the workspace.
 The CLI manages its own credentials. Enabling the plugin or opening a notebook does not allocate compute.

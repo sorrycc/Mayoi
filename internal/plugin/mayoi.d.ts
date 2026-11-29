@@ -117,7 +117,7 @@ declare module "mayoi" {
 
   /** The folder of the window in front. Paths are absolute, or relative to the folder. */
   export const workspace: {
-    root(): Promise<string>;
+    root(opts?: { windowId?: number }): Promise<string>;
     isRemote(): Promise<boolean>;
     open(path: string, opts?: { line?: number; column?: number }): Promise<void>;
     readFile(path: string): Promise<string>;
@@ -139,10 +139,10 @@ declare module "mayoi" {
     /** Opens a native diff with editable live buffer sources in one window. */
     showDiff(left: DocumentRef, right: DocumentRef, opts?: { layout?: "auto" | "split" | "inline" }): Promise<void>;
     /** A toast; with an action, it resolves true once the action is chosen. */
-    notify(message: string, opts?: { action?: string }): Promise<boolean>;
-    fail(message: string): Promise<void>;
+    notify(message: string, opts?: { action?: string; windowId?: number }): Promise<boolean>;
+    fail(message: string, opts?: { windowId?: number }): Promise<void>;
     pick<T extends PickItem | string>(items: T[], opts?: { placeholder?: string; windowId?: number }): Promise<T | undefined>;
-    prompt(opts?: { title?: string; value?: string; placeholder?: string }): Promise<string | undefined>;
+    prompt(opts?: { title?: string; value?: string; placeholder?: string; windowId?: number }): Promise<string | undefined>;
     /** Shows a spinner in the status bar while fn runs. */
     progress<T>(title: string, fn: () => Promise<T> | T): Promise<T>;
     /**

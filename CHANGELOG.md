@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Jupyter notebooks (`.ipynb`) have a notebook icon in the Explorer and editor tabs.
 - Fix symbol navigation opening duplicate tabs for Windows file paths with different casing.
 - **One File at a Time** diffs remember your last **Show Full Files** choice.
 - Fix rows of the GitHub checks popup growing taller and pushing others down on hover.

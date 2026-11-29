@@ -41,10 +41,14 @@
         "title:zh-Hans": "从 Colab 下载文件"
       }
     ],
+    "languages": [
+      { "id": "jupyter-notebook", "extensions": [".ipynb"], "lexer": "json" }
+    ],
     "previews": [
       {
         "id": "colab.notebook",
         "pattern": "*.ipynb",
+        "openByDefault": true,
         "output": "view"
       }
     ],

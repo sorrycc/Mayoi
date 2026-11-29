@@ -53,7 +53,12 @@ esac
 	a.openFile(path, true)
 	hs.settle()
 	d := a.activeEditor()
-	a.togglePreview()
+	if documentLanguageName(d.document) != "JSON" || languageOf(d.document) != "jupyter-notebook" {
+		t.Fatalf("notebook source language = %s (%s)", documentLanguageName(d.document), languageOf(d.document))
+	}
+	if icon, _ := fileIcon(a.pal, "demo.ipynb"); icon != iconRows {
+		t.Fatal("expected the notebook icon")
+	}
 	hs.until("Colab notebook preview", func() bool {
 		return d.preview != nil && d.preview.plugin != nil && d.preview.plugin.tree != nil
 	})
@@ -61,7 +66,10 @@ esac
 	if len(children) != 6 || children[3].Type != "code" || children[3].Text != "print(1)\n" {
 		t.Fatalf("unexpected notebook cells: %+v", children)
 	}
-	a.togglePreview()
+	a.openText(func() { a.openFile(path, true) })
+	if d.preview != nil {
+		t.Fatal("source navigation should reveal notebook JSON")
+	}
 	other := newHarness(t, true).a
 	apps := []*app{a, other}
 	h.apps = func() []*app { return apps }

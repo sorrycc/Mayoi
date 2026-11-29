@@ -164,6 +164,8 @@ func fileIcon(p *palette, name string) (*ui.SVG, ui.Color) {
 		return iconFileCode, langColor(p, "#e8d44d", "#a68f00")
 	case "rs":
 		return iconFileCode, langColor(p, "#dea584", "#b0643a")
+	case "ipynb":
+		return iconRows, langColor(p, "#f6a45b", "#b5571a")
 	case "py":
 		return iconFileCode, langColor(p, "#5a9fd4", "#3572a5")
 	case "rb":

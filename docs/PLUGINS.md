@@ -700,9 +700,11 @@ output becomes an ordinary file; a later call opens a new untitled output.
 Unsaved edits in an output reject replacement, so the plugin cannot silently
 lose user changes. Omitting `beside` and `key` keeps the existing new-tab behavior.
 
+A preview contribution can set `openByDefault` to show its rendered view when a matching file opens. Commands that navigate to source text still open the editor.
+
 ### Google Colab
 
-Enable **Google Colab** on the Plugins page. Open a version 4 `.ipynb` and use **View → Toggle Preview** to read its cells.
+Enable **Google Colab** on the Plugins page. Open a version 4 `.ipynb` to read its cells. Use **View → Toggle Preview** to edit the JSON source.
 For remote commands, install Google's [Colab CLI](https://github.com/googlecolab/google-colab-cli) (0.8.0 or later) on Linux or macOS,
 sign in through the CLI and use a local Mayoi folder. Set the plugin's `path` if the editor cannot find `colab`.
 

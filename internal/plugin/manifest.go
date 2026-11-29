@@ -155,10 +155,11 @@ type ViewContrib struct {
 // PreviewContrib previews the files a glob matches beside their source,
 // as the plugin renders them: "svg", "markdown" or "view".
 type PreviewContrib struct {
-	ID      string `json:"id"`
-	Title   string `json:"title,omitempty"`
-	Pattern string `json:"pattern"`
-	Output  string `json:"output"`
+	OpenByDefault bool   `json:"openByDefault,omitempty"`
+	ID            string `json:"id"`
+	Title         string `json:"title,omitempty"`
+	Pattern       string `json:"pattern"`
+	Output        string `json:"output"`
 }
 
 // ThemeContrib is a theme: a palette in JSON, or a VS Code theme, in the

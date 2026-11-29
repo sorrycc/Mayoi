@@ -394,8 +394,11 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 			a.setPreview(t.ed, true)
 		}
 	}
-	if isJSONL(t.ed.document) && a.prefs().JSONLMode == "" && !a.openingText {
-		a.setPreview(t.ed, true)
+	if !a.openingText {
+		_, preview := previewOf(doc)
+		if (isJSONL(doc) && a.prefs().JSONLMode == "") || (preview != nil && preview.OpenByDefault) {
+			a.setPreview(t.ed, true)
+		}
 	}
 }
 

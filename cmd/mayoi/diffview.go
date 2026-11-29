@@ -116,10 +116,9 @@ func (v *diffView) commitDetail() bool {
 	return cm != nil && cm.pr == nil && cm.from == ""
 }
 
-// openedDiff returns v, a diff opened anew, showing every line of its
-// file when it shows one file at a time.
+// openedDiff returns v with the last fold choice when it shows one file at a time.
 func (a *app) openedDiff(v *diffView) *diffView {
-	v.full = a.oneFileIn(v)
+	v.full = a.oneFileIn(v) && !a.settings.DiffOneFileFolded
 	return v
 }
 
@@ -2974,12 +2973,11 @@ func (a *app) setDiffFiles(v *diffView, one bool) {
 		a.settings.DiffFiles = ""
 		if one {
 			a.settings.DiffFiles = "one"
-			// The file shown alone shows every line of it; a commit's
-			// changes still list every file, as they were.
+			// Use the last fold choice for the single-file layout.
 			for _, col := range a.cols {
 				for _, t := range col.tabs {
 					if t.diff != nil && oneFileFits(t.diff) {
-						t.diff.full = true
+						t.diff.full = !a.settings.DiffOneFileFolded
 						t.diff.changed()
 					}
 				}
@@ -2993,6 +2991,10 @@ func (a *app) setDiffFiles(v *diffView, one bool) {
 // setDiffFull shows every unchanged line of a diff, or folds them again.
 func (a *app) setDiffFull(v *diffView, full bool) {
 	a.keepTopRow(v, func() { v.full = full })
+	if a.oneFileIn(v) {
+		a.settings.DiffOneFileFolded = !full
+		a.settings.Changed()
+	}
 }
 
 // setDiffContext shows n unchanged lines of a diff around each change,

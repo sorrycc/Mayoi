@@ -1,12 +1,16 @@
 package main
 
 import (
-	"mayoi/internal/settings"
-	"mayoi/locales"
+	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"mayoi/internal/remote"
+	"mayoi/internal/settings"
+	"mayoi/locales"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -255,4 +259,136 @@ func TestOpenRecentLeavesTerminalCtrlR(t *testing.T) {
 		t.Error("⌃R outside the terminal did not open the recent folders")
 	}
 	a.closeTerminals()
+}
+
+// pickerHost is the host of a project of a rail fixture, whose picker of
+// the recent folders lists the rail's projects and shows the open ones.
+type pickerHost struct {
+	*fakeHost
+	d *desktop
+}
+
+func (h pickerHost) railProjects() []*app       { return h.d.railProjects() }
+func (h pickerHost) showFolder(dir string) bool { return h.d.showFolder(dir) }
+
+// With project tabs, ⌃R lists the recent folders, the window's among
+// them, then every project of the rail they leave out, in the rail's
+// order: past the ten recent ones, once each, without blank tabs, and
+// with recent history cleared. ⏎ shows a project's tab, ⌘ a window.
+func TestRecentPickerRailProjects(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "homebase")
+	if err := writeFixture(root); err != nil {
+		t.Fatal(err)
+	}
+	dir := func(name string) string {
+		d := filepath.Join(t.TempDir(), name)
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	var recentOnly []string
+	for i := range 7 {
+		recentOnly = append(recentOnly, dir(fmt.Sprintf("old%d", i)))
+	}
+	both := dir("bothplaces")
+	appA, appB := dir("app"), dir("app")
+	aged, aged2 := dir("agedout"), dir("agedtoo")
+	remoteDir := remote.Path("devbox", "/srv/api")
+	rail := []string{root, both, appA, "", remoteDir, appB, aged, aged2}
+	for i := range 5 {
+		rail = append(rail, dir(fmt.Sprintf("tab%d", i)))
+	}
+	f, hs, tt := railFixture(t, rail...)
+	if len(f.tabs) <= 10 {
+		t.Fatalf("%d project tabs", len(f.tabs))
+	}
+	a := hs[0].a
+	fh := a.host.(*fakeHost)
+	a.host = pickerHost{fh, hs[0]}
+	s := a.settings
+	// Ten recent ones: the window's, one of the rail, the remote one as
+	// written otherwise, and seven of no project.
+	s.Recent = append([]string{both, root, "/ssh:devbox//srv/api/"}, recentOnly...)
+
+	open := func() {
+		t.Helper()
+		tt.Key(ui.Ctrl, ui.KeyR)
+		step(tt)
+		step(tt)
+		if !a.recents.open {
+			t.Fatal("⌃R does not open the recent folders")
+		}
+	}
+	choose := func(query string, mods ui.Modifiers) {
+		t.Helper()
+		open()
+		tt.Type(query)
+		step(tt)
+		if len(a.recents.results) != 1 {
+			t.Fatalf("%q matches %d folders", query, len(a.recents.results))
+		}
+		tt.Key(mods, ui.KeyEnter)
+		step(tt)
+		step(tt)
+		if a.recents.open {
+			t.Fatal("the picker stays open")
+		}
+	}
+
+	open()
+	want := append(slices.Clone(s.Recent), appA, appB, aged, aged2)
+	want = append(want, rail[8:]...)
+	if !slices.Equal(a.recents.dirs, want) {
+		t.Fatalf("folders\n%v\nwant\n%v", a.recents.dirs, want)
+	}
+	if len(a.recents.results) != len(want) {
+		t.Fatalf("%d rows without a query, want %d", len(a.recents.results), len(want))
+	}
+	// The two of one name, told apart by the folders they are in.
+	if a.recents.names[len(s.Recent)] == a.recents.names[len(s.Recent)+1] {
+		t.Fatalf("two projects named app share a row name %q", a.recents.names[len(s.Recent)])
+	}
+	tt.Key(0, ui.KeyEscape)
+	step(tt)
+
+	// ⏎ on the project shown leaves it, opening nothing.
+	choose(filepath.Base(root), 0)
+	if f.active != hs[0] || len(fh.windows) != 0 || len(f.tabs) != len(rail) {
+		t.Fatalf("⏎ on the window's: active %v, windows %v", f.active == hs[0], fh.windows)
+	}
+	// ⌘⏎ and ⌘-click open a window, as they do.
+	choose("agedtoo", ui.Cmd)
+	open()
+	tt.Type("agedout")
+	step(tt)
+	if err := tt.ClickWith(ui.Cmd, locales.RecentOpenLabel(aged)); err != nil {
+		t.Fatal(err)
+	}
+	step(tt)
+	step(tt)
+	if !slices.Equal(fh.windows, []string{aged2, aged}) || f.active != hs[0] {
+		t.Fatalf("⌘: windows %v", fh.windows)
+	}
+
+	// Cleared, the recent ones leave the rail's projects.
+	s.ClearRecent()
+	open()
+	var live []string
+	for _, d := range rail {
+		if d != "" {
+			live = append(live, d)
+		}
+	}
+	if !slices.Equal(a.recents.dirs, live) {
+		t.Fatalf("cleared: folders %v, want %v", a.recents.dirs, live)
+	}
+	tt.Key(0, ui.KeyEscape)
+	step(tt)
+
+	// ⏎ on another project shows its tab, as it was.
+	choose("tab3", 0)
+	if f.active != hs[len(hs)-2] || len(f.tabs) != len(rail) || len(fh.windows) != 2 {
+		t.Fatalf("⏎ on tab3: shown %q, %d tabs, windows %v", f.active.a.folder(), len(f.tabs), fh.windows)
+	}
 }

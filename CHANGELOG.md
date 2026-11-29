@@ -14,6 +14,7 @@ needs a `## <version>` section here, or its build fails.
 - **Only Show Monospaced Fonts** filters both pickers and keeps the selected family visible.
 - Remote Windows hosts show why a folder can't be read instead of PowerShell progress XML.
 - With Project Tabs, `Ctrl+R` and **File > Open Recent > More…** also list every open project.
+- On Windows, opening a remote folder whose project tab hasn't been shown yet shows that tab, not a new one.
 
 ## 0.23.6
 

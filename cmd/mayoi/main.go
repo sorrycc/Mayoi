@@ -286,7 +286,7 @@ func (h *desktop) showFolder(dir string) bool {
 }
 
 func (h *desktop) newWindow(dir string) {
-	h.m.openFolder(filepath.Clean(dir), false)
+	h.m.openFolder(remote.Clean(dir), false)
 }
 
 func (h *desktop) newBlankWindow() { h.m.openBlankWindow() }
@@ -743,7 +743,7 @@ func (m *mayoi) openFolder(dir string, reuse bool) {
 		}
 	}
 	for _, w := range m.s.Windows {
-		if filepath.Clean(w.Folder) == dir && m.of(w) == nil {
+		if remote.Clean(w.Folder) == dir && m.of(w) == nil {
 			// As the last session left it.
 			m.openWindow(w).show()
 			return

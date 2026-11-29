@@ -645,7 +645,8 @@ func (a *app) folder() string {
 	if a.root != "" || a.window.Folder == "" {
 		return a.root
 	}
-	return filepath.Clean(a.window.Folder)
+	// As openFolder has it: a remote folder keeps its slashes on Windows.
+	return remote.Clean(a.window.Folder)
 }
 
 // blank reports whether the window shows nothing: no folder, no tabs and

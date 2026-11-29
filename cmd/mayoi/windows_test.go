@@ -386,9 +386,23 @@ func TestRecentPickerRailProjects(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	step(tt)
 
+	// The remote project, not started, keeps its path, so the window
+	// finds its tab, and ⌘⏎ asks for it as Mayoi writes it, on Windows
+	// too.
+	if got := hs[4].a.folder(); got != remoteDir {
+		t.Fatalf("the remote project's folder %q, want %q", got, remoteDir)
+	}
+	if f.m.showing(remoteDir) != hs[4] {
+		t.Fatal("the remote project's tab is not found by its folder")
+	}
+	choose("devbox", ui.Cmd)
+	if !slices.Equal(fh.windows, []string{aged2, aged, remoteDir}) || f.active != hs[0] {
+		t.Fatalf("⌘⏎ on the remote one: windows %v", fh.windows)
+	}
+
 	// ⏎ on another project shows its tab, as it was.
 	choose("tab3", 0)
-	if f.active != hs[len(hs)-2] || len(f.tabs) != len(rail) || len(fh.windows) != 2 {
+	if f.active != hs[len(hs)-2] || len(f.tabs) != len(rail) || len(fh.windows) != 3 {
 		t.Fatalf("⏎ on tab3: shown %q, %d tabs, windows %v", f.active.a.folder(), len(f.tabs), fh.windows)
 	}
 }

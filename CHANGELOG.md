@@ -12,6 +12,7 @@ needs a `## <version>` section here, or its build fails.
 - The editor and terminal font pickers now show all available font families.
 - **Only Show Monospaced Fonts** filters both pickers and keeps the selected family visible.
 - Remote Windows hosts show why a folder can't be read instead of PowerShell progress XML.
+- With Project Tabs, `Ctrl+R` and **File > Open Recent > More…** also list every open project.
 
 ## 0.23.6
 

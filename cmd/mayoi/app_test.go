@@ -171,6 +171,7 @@ func (h *fakeHost) closeProject()                {}
 func (h *fakeHost) projectTabsChanged()          {}
 func (h *fakeHost) nativeDrags() bool            { return h.native }
 func (h *fakeHost) otherProjects() []*app        { return nil }
+func (h *fakeHost) railProjects() []*app         { return nil }
 func (h *fakeHost) projectOf(*colTab) *app       { return nil }
 func (h *fakeHost) carryTab(*colTab, *app, bool) {}
 func (h *fakeHost) everyProject() []*app         { return h.projects }

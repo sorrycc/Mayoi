@@ -377,6 +377,14 @@ func (h *desktop) otherProjects() []*app {
 	return out
 }
 
+func (h *desktop) railProjects() []*app {
+	out := make([]*app, len(h.f.tabs))
+	for i, d := range h.f.tabs {
+		out[i] = d.a
+	}
+	return out
+}
+
 func (h *desktop) projectOf(t *colTab) *app {
 	if d := h.f.owner(t); d != nil && d != h {
 		return d.a

@@ -46,7 +46,10 @@ func (a *app) terminalExited(s *session, t *terminal.Terminal, code int) {
 		a.removeTerminal(s)
 		return
 	}
-	// Windows OpenSSH can also report a broken transport as the DWORD for -1.
+	// ssh exits with 255 when the connection fails, which a shell does
+	// only if asked: an explicit exit 255 waits too, and on Windows
+	// retries in a fresh shell. Windows OpenSSH can also report a broken
+	// transport as the DWORD for -1.
 	if c := sessionConn(s); c != nil && c == a.conn && (code == 255 || !c.Connected() || windowsSSH(c) && uint32(code) == 0xffffffff) {
 		if windowsSSH(c) && !slices.Contains(a.terms, s) {
 			return // closed before its ssh exited

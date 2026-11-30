@@ -5,6 +5,9 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Typing code opens language server suggestions beside the caret; `Enter` or `Tab` accepts one.
+- **Selection → Complete Word** (`⌃Space`) reopens the same suggestions beside the caret.
+
 - Plugins can bring file icon themes in VS Code's format, such as Material Icon Theme.
 - **View → Theme → File Icon Theme** gives files and folders a plugin's icons, or Mayoi's own.
 - File icon themes show in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control.

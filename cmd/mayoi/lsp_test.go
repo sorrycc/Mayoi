@@ -68,11 +68,11 @@ func TestLanguageServer(t *testing.T) {
 
 	hs.place(d, 2, 2)
 	a.complete()
-	hs.until("the completions", func() bool { return a.pluginPick.open })
-	if a.pluginPick.items[0].Label != "println" {
-		t.Fatalf("completions = %+v", a.pluginPick.items)
+	hs.until("the completions", func() bool { return len(a.completion.items) > 0 })
+	if a.completion.items[0].Label != "println" {
+		t.Fatalf("completions = %+v", a.completion.items)
 	}
-	a.closePluginPicker(0)
+	a.chooseCompletion(0)
 	hs.settle()
 	if got := d.buf.String(); !strings.HasPrefix(got, "println()ne\n") {
 		t.Fatalf("after the completion: %q", got)

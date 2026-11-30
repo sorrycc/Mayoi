@@ -81,6 +81,9 @@ type State struct {
 	// archived first first. Mayoi keeps them here, never in the agents'
 	// own files.
 	ArchivedSessions []ArchivedSession `json:"archivedSessions,omitempty"`
+	// DiffOneFileFolded remembers whether unchanged lines were folded in
+	// One File at a Time mode. New installations show the whole file.
+	DiffOneFileFolded bool `json:"diffOneFileFolded,omitempty"`
 }
 
 // SessionRef tells a session of a coding agent apart from every other:

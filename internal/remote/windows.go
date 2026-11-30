@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -28,8 +29,8 @@ import (
 // psBootstrap is what powershell runs: it reads the length of the script,
 // then the script, from standard input, leaves the rest of it to the
 // script, and runs it. What the script lets fall to PowerShell's output
-// is dropped.
-const psBootstrap = `$ErrorActionPreference='Stop';$i=[Console]::OpenStandardInput();$n=0;` +
+// is dropped, and its progress kept quiet from the start.
+const psBootstrap = `$ProgressPreference='SilentlyContinue';$ErrorActionPreference='Stop';$i=[Console]::OpenStandardInput();$n=0;` +
 	`while($true){$c=$i.ReadByte();if($c -lt 0){exit 1};if($c -eq 10){break};$n=$n*10+$c-48};` +
 	`$b=New-Object byte[] $n;$o=0;while($o -lt $n){$r=$i.Read($b,$o,$n-$o);if($r -le 0){exit 1};$o+=$r};` +
 	`$global:MI=$i;try{$null=. ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))}` +
@@ -367,6 +368,33 @@ func winArg(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
+
+// stripCLIXML takes out of what PowerShell wrote to standard error the
+// progress it writes there, as #< CLIXML and then XML, when that is not
+// a console. An error in that XML is kept as its text.
+func stripCLIXML(stderr string) string {
+	var b strings.Builder
+	for l := range strings.SplitSeq(stderr, "\n") {
+		t := strings.TrimSpace(l)
+		if t == "#< CLIXML" {
+			continue
+		}
+		if strings.HasPrefix(t, "<Objs ") {
+			for _, m := range clixmlError.FindAllStringSubmatch(t, -1) {
+				b.WriteString(clixmlText.Replace(m[1]))
+			}
+			continue
+		}
+		b.WriteString(l)
+		b.WriteByte('\n')
+	}
+	return strings.TrimRight(b.String(), "\r\n")
+}
+
+var (
+	clixmlError = regexp.MustCompile(`<S S="Error">(.*?)</S>`)
+	clixmlText  = strings.NewReplacer("_x000D__x000A_", "\n", "_x000A_", "\n", "_x000D_", "", "&lt;", "<", "&gt;", ">", "&quot;", `"`, "&apos;", "'", "&amp;", "&")
+)
 
 // psQuote quotes s for PowerShell: it takes curly quotes as quotes too.
 func psQuote(s string) string {

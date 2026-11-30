@@ -6,9 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"mayoi/internal/lsp"
 	"mayoi/internal/lsp/lsptest"
 )
 
@@ -79,6 +81,33 @@ func TestLanguageServer(t *testing.T) {
 	// Format Document, with no plugin formatter, asks the server.
 	a.formatActive()
 	hs.until("the formatting", func() bool { return strings.HasPrefix(d.buf.String(), "// formatted\n") })
+
+	// A server may return a different spelling of an already-open path.
+	target := filepath.Dir(path) + string(filepath.Separator) + "." + string(filepath.Separator) + filepath.Base(path)
+	if runtime.GOOS == "windows" {
+		target = strings.ToUpper(path)
+	}
+	a.goToLocation(target, lsp.Location{URI: serverURI(target)})
+	hs.settle()
+	if a.activeEditor() != d || len(a.docs) != 1 {
+		t.Fatal("server navigation duplicated the open document")
+	}
+	c := a.lspRunningFor(d.document).live()
+	if !c.IsOpen(serverURI(path)) || c.IsOpen(serverURI(target)) {
+		t.Fatal("path alias changed the LSP document identity")
+	}
+	a.openFileToSide(target)
+	hs.settle()
+	a.dropTab(a.activeTab())
+	hs.settle()
+	if !c.IsOpen(serverURI(path)) {
+		t.Fatal("closing a shared view closed the LSP document")
+	}
+	a.dropTab(a.editorTabs()[0])
+	hs.settle()
+	if c.IsOpen(serverURI(path)) {
+		t.Fatal("closing the last view left the LSP document open")
+	}
 }
 
 // A server whose command is missing starts once it is installed, as a

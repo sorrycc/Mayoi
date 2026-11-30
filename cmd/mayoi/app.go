@@ -664,7 +664,7 @@ func (a *app) blank() bool {
 // closeFolder closes the workspace, once its documents are closed,
 // keeping its session for when it opens again.
 func (a *app) closeFolder() {
-	ses := a.session()
+	ses, root := a.session(), a.root
 	a.closeAll(func() {
 		a.stash(ses)
 		a.window.Expanded = nil
@@ -679,6 +679,7 @@ func (a *app) closeFolder() {
 		a.closed, a.recent = nil, nil
 		a.window.Folder = ""
 		a.settings.Changed()
+		releaseServers(root)
 	}, nil)
 }
 

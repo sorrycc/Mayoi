@@ -7,11 +7,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"mayoi/internal/lsp"
 	"mayoi/internal/lsp/lsptest"
+	"mayoi/locales"
 )
 
 // The test binary is a fake language server when asked, for the plugins'
@@ -224,6 +227,136 @@ func TestLanguageServerRetryOnOpen(t *testing.T) {
 	os.WriteFile(path, []byte("so bad\n"), 0o644)
 	a.openFile(path, true)
 	hs.until("the server's diagnostics", func() bool { return len(h.diagnosticsOf(path)) == 1 })
+}
+
+// fakeServerHarness is a harness with the fake server of .fake files.
+func fakeServerHarness(t *testing.T) (*harness, *pluginHost) {
+	manifest, _ := json.Marshal(map[string]any{
+		"name": "fake",
+		"contributes": map[string]any{
+			"languages":       []any{map[string]any{"id": "fake", "extensions": []string{".fake"}}},
+			"languageServers": []any{map[string]any{"id": "fake.server", "languages": []string{"fake"}, "command": os.Args[0], "args": []string{"-test.run=^$"}}},
+		},
+	})
+	hs := newHarness(t, false)
+	h := withPlugins(hs, map[string]map[string]string{"fake": {"plugin.json": string(manifest)}})
+	t.Cleanup(stopServers)
+	return hs, h
+}
+
+// fakeServerOf is the fake server of root, nil for none.
+func fakeServerOf(root string) *lspServer { return serverOf(serverKey(root, "fake.server")) }
+
+// stopped waits for a server's process to end.
+func stopped(t *testing.T, s *lspServer) {
+	t.Helper()
+	select {
+	case <-s.ready:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server did not stop starting")
+	}
+	if s.client == nil {
+		return
+	}
+	select {
+	case <-s.client.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server's process is still running")
+	}
+}
+
+// A folder's server stops once no project has it open: kept while one
+// does, or while closing it is cancelled, and started afresh as it opens
+// again.
+func TestLanguageServerStopsWithItsFolder(t *testing.T) {
+	t.Setenv("MAYOI_FAKE_LSP", "1")
+	hs, h := fakeServerHarness(t)
+	a := hs.a
+	root := a.root
+	path := hs.path("a.fake")
+	os.WriteFile(path, []byte("so bad\n"), 0o644)
+	a.openFile(path, true)
+	hs.until("the server's diagnostics", func() bool { return len(h.diagnosticsOf(path)) == 1 })
+	s := fakeServerOf(root)
+
+	// A project that still has the folder keeps it.
+	releaseServers(root)
+	if fakeServerOf(root) != s || s.state() != lspRunning {
+		t.Fatal("a folder still open lost its server")
+	}
+
+	// Leaving the folder with changes, then keeping them, keeps it.
+	a.settings.AutoSave = false // the prompt is for files that do not save themselves
+	d := a.activeEditor()
+	hs.tt.Type("x")
+	hs.settle()
+	if !d.dirty() {
+		t.Fatal("typing left the document unchanged")
+	}
+	hs.h.choice = 2 // Cancel
+	a.switchTo(t.TempDir())
+	hs.settle()
+	if len(hs.h.asked) == 0 {
+		t.Fatal("leaving unsaved changes did not ask")
+	}
+	if a.root != root || fakeServerOf(root) != s || s.state() != lspRunning {
+		t.Fatal("a cancelled switch stopped the server")
+	}
+	a.saveDoc(d.document, nil)
+	hs.settle()
+
+	a.switchTo(t.TempDir())
+	hs.settle()
+	stopped(t, s)
+	if fakeServerOf(root) != nil || len(h.diagnosticsOf(path)) != 0 {
+		t.Fatal("the folder left kept its server or its diagnostics")
+	}
+	hs.settle()
+	stoppedNote := locales.LspStoppedOf("fake.server")
+	if a.fails != 0 || slices.ContainsFunc(a.notes, func(n note) bool { return n.message == stoppedNote }) {
+		t.Fatalf("stopping the server told of it: %d failures, %+v", a.fails, a.notes)
+	}
+
+	// Back again, a server of its own.
+	a.switchTo(root)
+	hs.settle()
+	a.openFile(path, true)
+	hs.until("the new server's diagnostics", func() bool { return len(h.diagnosticsOf(path)) == 1 })
+	if next := fakeServerOf(root); next == s || next.state() != lspRunning {
+		t.Fatal("opening the folder again did not start a new server")
+	}
+
+	// Closing the folder stops it too.
+	next := fakeServerOf(root)
+	a.closeFolder()
+	hs.settle()
+	stopped(t, next)
+	if fakeServerOf(root) != nil {
+		t.Fatal("the folder closed kept its server")
+	}
+}
+
+// A server still starting as its folder closes stops without a failure
+// told of.
+func TestLanguageServerStopsStarting(t *testing.T) {
+	t.Setenv("MAYOI_FAKE_LSP", "hang")
+	hs, _ := fakeServerHarness(t)
+	a := hs.a
+	root := a.root
+	os.WriteFile(hs.path("a.fake"), []byte("so bad\n"), 0o644)
+	a.openFile(hs.path("a.fake"), true)
+	hs.settle()
+	s := fakeServerOf(root)
+	if s == nil || s.state() != lspStarting {
+		t.Fatal("the server is not starting")
+	}
+	a.closeFolder()
+	hs.settle()
+	stopped(t, s)
+	hs.settle()
+	if fakeServerOf(root) != nil || a.fails != 0 {
+		t.Fatalf("the server closed starting: kept %v, %d failures told", fakeServerOf(root) != nil, a.fails)
+	}
 }
 
 func TestServerPathOnRemoteLinux(t *testing.T) {

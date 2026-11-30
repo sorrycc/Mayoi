@@ -75,12 +75,13 @@ func (a *app) switchTo(dir string) {
 		a.openSession(dir)
 		return
 	}
-	ses := a.session()
+	ses, root := a.session(), a.root
 	a.closeAll(func() {
 		a.stash(ses)
 		// The comments are the folder's: kept with its session.
 		a.restoreReview(nil)
 		a.openSession(dir)
+		releaseServers(root)
 	}, nil)
 }
 

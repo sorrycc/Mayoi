@@ -7,6 +7,7 @@ needs a `## <version>` section here, or its build fails.
 
 - Code completions appear beside the caret while typing or with `⌃Space`.
 - Completing a package or symbol also applies imports supplied by its language server.
+- Language servers of a project stop when its last window or project tab closes, or its folder changes.
 
 ## 0.23.7
 

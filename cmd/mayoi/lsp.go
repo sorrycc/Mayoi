@@ -116,7 +116,10 @@ func (s *lspServer) state() lspState {
 var lspServers = struct {
 	sync.Mutex
 	m map[string]*lspServer // by folder and server id
-}{m: map[string]*lspServer{}}
+	// retiring are those of folders no project has open any more, as
+	// they stop, by key: one starting there again waits for its own.
+	retiring map[string]*lspServer
+}{m: map[string]*lspServer{}, retiring: map[string]*lspServer{}}
 
 // serverKey is the key of the server of id in the folder root.
 func serverKey(root, id string) string { return root + "\x00" + id }
@@ -207,7 +210,7 @@ func (a *app) lspFor(d *document, opening bool) *lspServer {
 	}
 	s = newServer(p, *sc, a.root, starts+1)
 	lspServers.m[key] = s
-	go s.start(a, nil)
+	go s.start(a, lspServers.retiring[key])
 	return s
 }
 
@@ -530,14 +533,52 @@ func (a *app) lspDoc(event string, d *document) {
 	}
 }
 
-// stopServers stops every language server, as the app quits.
+// releaseServers stops the servers of the folder root once no project
+// has it open, in the background; their diagnostics go at once, so that
+// those of a server started there again stay.
+func releaseServers(root string) {
+	if root == "" || plugins != nil && slices.ContainsFunc(plugins.apps(), func(a *app) bool { return a.root == root }) {
+		return
+	}
+	lspServers.Lock()
+	var servers []*lspServer
+	for key, s := range lspServers.m {
+		if s.root == root {
+			delete(lspServers.m, key)
+			lspServers.retiring[key] = s
+			s.stopping.Store(true)
+			servers = append(servers, s)
+		}
+	}
+	lspServers.Unlock()
+	for _, s := range servers {
+		if plugins != nil {
+			plugins.setDiagnosticList(s.owner(), "", "", true, nil)
+		}
+		bg.Go(func() {
+			s.stop()
+			lspServers.Lock()
+			if lspServers.retiring[s.key] == s {
+				delete(lspServers.retiring, s.key)
+			}
+			lspServers.Unlock()
+		})
+	}
+}
+
+// stopServers stops every language server, as the app quits, and waits
+// for those of folders closed before to stop.
 func stopServers() {
 	lspServers.Lock()
-	servers := make([]*lspServer, 0, len(lspServers.m))
+	servers := make([]*lspServer, 0, len(lspServers.m)+len(lspServers.retiring))
 	for _, s := range lspServers.m {
 		servers = append(servers, s)
 	}
+	for _, s := range lspServers.retiring {
+		servers = append(servers, s)
+	}
 	lspServers.m = map[string]*lspServer{}
+	lspServers.retiring = map[string]*lspServer{}
 	lspServers.Unlock()
 	var wg sync.WaitGroup
 	for _, s := range servers {

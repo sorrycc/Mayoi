@@ -742,6 +742,11 @@ func (a *app) columnView(c *ui.Context, col *column) {
 						a.hideEditor(ed)
 					}
 					shown.ed.areaCol, shown.ed.areaBuild, shown.ed.seenBuild = col, a.builds, a.builds
+					if col == a.findCol {
+						// A match stepped to in the pass before, as by a find
+						// arrow, is where the editor goes in this one.
+						a.findReveal(shown.ed)
+					}
 					a.editorView(c, shown.ed)
 					a.hunkPeekView(c, shown.ed)
 					a.reviewBoxView(c, shown.ed)

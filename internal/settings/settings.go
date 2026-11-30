@@ -81,6 +81,9 @@ type State struct {
 	// archived first first. Mayoi keeps them here, never in the agents'
 	// own files.
 	ArchivedSessions []ArchivedSession `json:"archivedSessions,omitempty"`
+	// DiffOneFileFolded remembers whether unchanged lines were folded in
+	// One File at a Time mode. New installations show the whole file.
+	DiffOneFileFolded bool `json:"diffOneFileFolded,omitempty"`
 }
 
 // SessionRef tells a session of a coding agent apart from every other:
@@ -264,6 +267,9 @@ type Prefs struct {
 	// IconThemeAssociations give files and folders icons of the icon
 	// theme, by the ids of its icons.
 	IconThemeAssociations *IconAssociations `json:"iconThemeAssociations,omitempty"`
+	// AppIcon is the icon Mayoi shows while it runs, "amber" for Amber, or
+	// "" for its own. An icon it doesn't know shows as its own.
+	AppIcon string `json:"appIcon,omitempty"`
 	// SidebarRight puts the sidebar right of the editors, rather than left.
 	SidebarRight bool `json:"sidebarRight,omitempty"`
 	// ExplorerCompactFolders shows a chain of single-child folders on one

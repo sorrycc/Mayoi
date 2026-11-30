@@ -271,7 +271,7 @@ func (a *app) docIndex(path string) int {
 	if path == "" {
 		return -1
 	}
-	return slices.IndexFunc(a.docs, func(d *document) bool { return d.path == path })
+	return slices.IndexFunc(a.docs, func(d *document) bool { return sameDocumentPath(d.path, path) })
 }
 
 // openFile shows a file in a tab of the file column,
@@ -352,6 +352,8 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 	// path lets Explorer and Quick Open share the tab.
 	if remote.Is(path) {
 		path = remote.Clean(path)
+	} else {
+		path = filepath.Clean(path)
 	}
 	if isImage(path) {
 		a.openImage(col, at, path, focus)
@@ -401,7 +403,7 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 // file path, as text or as an image, -1 when none does.
 func (col *column) showingFile(path string) int {
 	return slices.IndexFunc(col.tabs, func(t *colTab) bool {
-		return t.term == nil && t.diff == nil && t.merge == nil && t.tool == nil && t.issue == nil && t.path() == path
+		return t.term == nil && t.diff == nil && t.merge == nil && t.tool == nil && t.issue == nil && sameDocumentPath(t.path(), path)
 	})
 }
 

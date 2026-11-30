@@ -6472,6 +6472,16 @@ func (msgs Messages) FailSave(name string, err string) string {
 	return Catalog.Format(msgs.locale, "failSave", map[string]any{"name": name, "err": err})
 }
 
+// FailAppIcon says "Could not show the icon: {err}. Mayoi shows its own."
+// in the language the app shows.
+func FailAppIcon(err string) string { return In(i18n.Locale()).FailAppIcon(err) }
+
+// FailAppIcon says "Could not show the icon: {err}. Mayoi shows its own."
+// in the language of msgs.
+func (msgs Messages) FailAppIcon(err string) string {
+	return Catalog.Format(msgs.locale, "failAppIcon", map[string]any{"err": err})
+}
+
 // FailStartHC says "Could not start the terminal in herdr-core, so it runs in Mayoi: {err}"
 // in the language the app shows.
 func FailStartHC(err string) string { return In(i18n.Locale()).FailStartHC(err) }
@@ -14746,6 +14756,26 @@ func (msgs Messages) PrefsFontsShow() string {
 	return Catalog.Format(msgs.locale, "prefsFontsShow", nil)
 }
 
+// PrefsFontsMonospacedOnly says "Only Show Monospaced Fonts"
+// in the language the app shows.
+func PrefsFontsMonospacedOnly() string { return In(i18n.Locale()).PrefsFontsMonospacedOnly() }
+
+// PrefsFontsMonospacedOnly says "Only Show Monospaced Fonts"
+// in the language of msgs.
+func (msgs Messages) PrefsFontsMonospacedOnly() string {
+	return Catalog.Format(msgs.locale, "prefsFontsMonospacedOnly", nil)
+}
+
+// PrefsFontsNoMatches says "No matching fonts"
+// in the language the app shows.
+func PrefsFontsNoMatches() string { return In(i18n.Locale()).PrefsFontsNoMatches() }
+
+// PrefsFontsNoMatches says "No matching fonts"
+// in the language of msgs.
+func (msgs Messages) PrefsFontsNoMatches() string {
+	return Catalog.Format(msgs.locale, "prefsFontsNoMatches", nil)
+}
+
 // KeysWereReset says "Keys of {command} reset to default"
 // in the language the app shows.
 func KeysWereReset(command string) string { return In(i18n.Locale()).KeysWereReset(command) }
@@ -15266,6 +15296,26 @@ func PrefDescIconThemeAssociations() string { return In(i18n.Locale()).PrefDescI
 // in the language of msgs.
 func (msgs Messages) PrefDescIconThemeAssociations() string {
 	return Catalog.Format(msgs.locale, "prefDescIconThemeAssociations", nil)
+}
+
+// PrefTitleAppIcon says "App Icon"
+// in the language the app shows.
+func PrefTitleAppIcon() string { return In(i18n.Locale()).PrefTitleAppIcon() }
+
+// PrefTitleAppIcon says "App Icon"
+// in the language of msgs.
+func (msgs Messages) PrefTitleAppIcon() string {
+	return Catalog.Format(msgs.locale, "prefTitleAppIcon", nil)
+}
+
+// PrefDescAppIcon says "Mayoi's icon in the Dock and app switcher, or on its windows and taskbar, while it runs."
+// in the language the app shows.
+func PrefDescAppIcon() string { return In(i18n.Locale()).PrefDescAppIcon() }
+
+// PrefDescAppIcon says "Mayoi's icon in the Dock and app switcher, or on its windows and taskbar, while it runs."
+// in the language of msgs.
+func (msgs Messages) PrefDescAppIcon() string {
+	return Catalog.Format(msgs.locale, "prefDescAppIcon", nil)
 }
 
 // PrefTitleZoomLevel says "Window Zoom"
@@ -16392,6 +16442,16 @@ func (msgs Messages) PrefDefaultAppearance() string {
 	return Catalog.Format(msgs.locale, "prefDefaultAppearance", nil)
 }
 
+// PrefDefaultAppIcon says "Default"
+// in the language the app shows.
+func PrefDefaultAppIcon() string { return In(i18n.Locale()).PrefDefaultAppIcon() }
+
+// PrefDefaultAppIcon says "Default"
+// in the language of msgs.
+func (msgs Messages) PrefDefaultAppIcon() string {
+	return Catalog.Format(msgs.locale, "prefDefaultAppIcon", nil)
+}
+
 // PrefDefaultPanelPosition says "Bottom"
 // in the language the app shows.
 func PrefDefaultPanelPosition() string { return In(i18n.Locale()).PrefDefaultPanelPosition() }
@@ -16580,6 +16640,16 @@ func PrefOptThemeGtavi() string { return In(i18n.Locale()).PrefOptThemeGtavi() }
 // in the language of msgs.
 func (msgs Messages) PrefOptThemeGtavi() string {
 	return Catalog.Format(msgs.locale, "prefOptThemeGtavi", nil)
+}
+
+// PrefOptAppIconAmber says "Amber"
+// in the language the app shows.
+func PrefOptAppIconAmber() string { return In(i18n.Locale()).PrefOptAppIconAmber() }
+
+// PrefOptAppIconAmber says "Amber"
+// in the language of msgs.
+func (msgs Messages) PrefOptAppIconAmber() string {
+	return Catalog.Format(msgs.locale, "prefOptAppIconAmber", nil)
 }
 
 // PrefOptAppearanceLight says "Light"

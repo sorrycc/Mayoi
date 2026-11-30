@@ -9,6 +9,25 @@ needs a `## <version>` section here, or its build fails.
 - **View → Theme → File Icon Theme** gives files and folders a plugin's icons, or Mayoi's own.
 - File icon themes show in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control.
 - `iconThemeAssociations` gives files and folders other icons of the file icon theme, by name or extension.
+- Jupyter notebooks (`.ipynb`) have a notebook icon in the Explorer and editor tabs.
+- On Windows, SSH terminals reconnect in the same tab and keep earlier output if only the terminal drops.
+- Plugin commands under `editor/context` now show in the editor's right-click menu.
+- Fix symbol navigation opening duplicate tabs for Windows file paths with different casing.
+- **One File at a Time** diffs remember your last **Show Full Files** choice.
+- Fix rows of the GitHub checks popup growing taller and pushing others down on hover.
+- Quick open and search in files now find untracked files that only your global git excludes file ignores.
+- `terminalLinks` plugin commands get the clicked terminal's folder as `context.cwd` to resolve relative paths.
+- The editor and terminal font pickers now show all available font families.
+- **Only Show Monospaced Fonts** filters both pickers and keeps the selected family visible.
+- Remote Windows hosts show why a folder can't be read instead of PowerShell progress XML.
+- With Project Tabs, `Ctrl+R` and **File > Open Recent > More…** also list every open project.
+- On Windows, opening a remote folder whose project tab hasn't been shown yet shows that tab, not a new one.
+- A terminal's status pill goes away once the program that set it exits back to the shell.
+
+## 0.23.6
+
+- Choose Mayoi's icon in **Settings → Appearance → App Icon**: its own, or the new Amber.
+- The icon chosen shows at once and on each launch: in the Dock on macOS, on windows and the taskbar elsewhere.
 - Hover over underlined code to read and copy diagnostics alongside symbol documentation.
 - Fix typing or pasting into the previous file after switching files in an editable diff.
 - Fix staged deletions offering to edit a later file in the diff.

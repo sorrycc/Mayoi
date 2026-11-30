@@ -243,3 +243,26 @@ func TestSaveCodeActionsWithoutDiagnostics(t *testing.T) {
 		t.Fatalf("save without diagnostics: %q, failures %d", got, hs.a.fails-fails)
 	}
 }
+
+// "*" stays quiet where no server offers the action; a named language says it could not run.
+func TestSaveCodeActionsUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		language string
+		fails    int
+	}{{"*", 0}, {"plaintext", 1}} {
+		t.Run(tc.language, func(t *testing.T) {
+			hs, _ := sourceActionHarness(t, "")
+			hs.a.settings.OrganizeImportsOnSave = map[string]bool{tc.language: true}
+			path := hs.path("notes.txt")
+			os.WriteFile(path, []byte("hello\n"), 0o644)
+			hs.a.openFile(path, true)
+			d := hs.a.activeEditor()
+			hs.until("the file loads", func() bool { return d.sync == syncIdle })
+			d.edit(d.sel, textEdit{0, 0, "x"})
+			fails := hs.a.fails
+			if got := saveAndRead(t, hs, d); got != "xhello\n" || hs.a.fails-fails != tc.fails {
+				t.Fatalf("saved %q with %d failures; want %d", got, hs.a.fails-fails, tc.fails)
+			}
+		})
+	}
+}

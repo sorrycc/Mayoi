@@ -27,6 +27,15 @@ func (a *app) saveActions(d *document) []string {
 	return kinds
 }
 
+// saveActionNamed reports whether the action is turned on for the document's own language, not only by "*".
+func (a *app) saveActionNamed(d *document, kind string) bool {
+	prefs, language := a.prefs(), languageOf(d)
+	if kind == lsp.FixAll {
+		return prefs.FixAllOnSave[language]
+	}
+	return prefs.OrganizeImportsOnSave[language]
+}
+
 // prepareSave shares one deadline across code actions and the existing formatter.
 func (a *app) prepareSave(d *editor, actions, format bool, then func()) {
 	deadline := time.Now().Add(formatOnSaveLimit)
@@ -68,7 +77,10 @@ func (a *app) runSaveActions(d *editor, kinds []string, deadline time.Time, then
 	s := a.lspFor(d.document, false)
 	c := s.live()
 	if c == nil || !c.CodeActionsSupported(kind) {
-		failed(errors.New(locales.SaveActionUnavailable()))
+		// "*" asks only of servers that offer the action, as formatOnSave does.
+		if a.saveActionNamed(d.document, kind) {
+			failed(errors.New(locales.SaveActionUnavailable()))
+		}
 		a.runSaveActions(d, kinds[1:], deadline, then)
 		return
 	}

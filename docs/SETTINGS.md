@@ -362,7 +362,8 @@ differ in width lines them up only roughly.
 - **`formatOnSave`** formats a document with a plugin's formatter as it saves, by language, as `{"go": true}`, or
   `{"*": true}` for every language that has a formatter.
 - **`organizeImportsOnSave`** asks the language server through LSP to add missing imports, remove unused imports
-  and sort them on manual saves, by language, as `{"go": true}`, or `{"*": true}` for all languages. It is off by default.
+  and sort them on manual saves, by language, as `{"go": true}`, or `{"*": true}` for every language whose server
+  offers it. It is off by default.
 - **`fixAllOnSave`** asks the language server through LSP for automatic source fixes on manual saves, with the same
   language map. It is off by default and independent of import organization and formatting. It uses the server's current
   diagnostics; it does not apply every quick fix.
@@ -370,7 +371,7 @@ differ in width lines them up only roughly.
   plugin's name, as `{"typescript": "prettier"}`.
 
 Both settings use Language Server Protocol (LSP) code actions and require a running language server that supports
-the corresponding action.
+the corresponding action. A language named on its own reports a save without one; `"*"` skips it quietly.
 
 When enabled together, imports are organized before automatic fixes, then formatting runs if `formatOnSave` asks
 for it. These steps share a 1.5-second save deadline. A failure or timeout leaves the latest text to be saved;

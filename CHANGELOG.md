@@ -3,6 +3,10 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- Completing a package or symbol also applies imports supplied by its language server.
+
 ## 0.23.7
 
 - Plugins can bring file icon themes in VS Code's format, such as Material Icon Theme.
@@ -10,7 +14,6 @@ needs a `## <version>` section here, or its build fails.
 - File icon themes show in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control.
 - `iconThemeAssociations` gives files and folders other icons of the file icon theme, by name or extension.
 - Turning a plugin on or off in `settings.json` now updates its file icon and terminal themes at once.
-- Completing a package or symbol also applies imports supplied by its language server.
 - LSP: Enable `organizeImportsOnSave` to organize imports on manual saves.
 - LSP: Enable `fixAllOnSave` to apply automatic fixes on manual saves.
 - Jupyter notebooks (`.ipynb`) have a notebook icon in the Explorer and editor tabs.

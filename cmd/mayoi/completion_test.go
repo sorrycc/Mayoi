@@ -203,3 +203,46 @@ func TestCompletionLateResponse(t *testing.T) {
 		})
 	}
 }
+
+// A complete list narrows as the word goes on without asking the server
+// again, and the item accepted from it, automatically or by Complete Word,
+// brings its import in the same step of undo, its edit ending at the caret.
+func TestCompletionNarrowsAndImports(t *testing.T) {
+	hs, d := completionHarness(t, "x\nhttp", `{"isIncomplete":false,"items":[
+		{"label":"Get","insertTextFormat":2,
+			"textEdit":{"range":{"start":{"line":1,"character":5},"end":{"line":1,"character":5}},"newText":"Get(${1:url})"},
+			"additionalTextEdits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"import http\n"}]},
+		{"label":"Post"}]}`)
+	hs.insert(".")
+	hs.until("the suggestions", func() bool { return len(hs.a.completion.items) == 2 })
+	hs.insert("G")
+	if s := hs.a.completion; s.cancel != nil || len(s.items) != 1 || s.items[0].Label != "Get" {
+		t.Fatalf("typing on asked again or did not narrow: %d items, asking %v", len(s.items), s.cancel != nil)
+	}
+	checkCompletionRequest(t, hs, 2, 5)
+	hs.key(0, ui.KeyTab)
+	if got := d.buf.String(); got != "import http\nx\nhttp.Get(url)" {
+		t.Fatalf("completed %q", got)
+	}
+	if got := d.buf.Snapshot().Slice(d.sel[0], d.sel[1]); got != "url" {
+		t.Fatalf("selected %q", got)
+	}
+	hs.key(ui.Cmd, ui.KeyZ)
+	if got := d.buf.String(); got != "x\nhttp.G" {
+		t.Fatalf("undo %q", got)
+	}
+	hs.key(0, ui.KeyBackspace)
+	hs.until("the suggestions again", func() bool { return len(hs.a.completion.items) == 2 })
+	hs.key(0, ui.KeyEscape)
+	hs.key(ui.Ctrl, ui.KeySpace)
+	hs.until("Complete Word", func() bool { return len(hs.a.completion.items) == 2 })
+	checkCompletionRequest(t, hs, 1, 5)
+	hs.key(0, ui.KeyEnter)
+	if got := d.buf.String(); got != "import http\nx\nhttp.Get(url)" {
+		t.Fatalf("Complete Word completed %q", got)
+	}
+	hs.key(ui.Cmd, ui.KeyZ)
+	if got := d.buf.String(); got != "x\nhttp." {
+		t.Fatalf("undo %q", got)
+	}
+}

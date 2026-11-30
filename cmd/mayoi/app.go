@@ -419,9 +419,7 @@ type app struct {
 	asks       []*confirm // the questions asked in the background, waiting their turn
 	signin     *signin
 	diagram    *diagramOverlay // a preview's diagram shown over the window
-	// completeAsked is the Complete Word last asked, as defAsked: each
-	// its own, so one does not drop another's answer.
-	completeAsked int
+	completion completionSuggest
 	// picksOpened counts the pickers opened, Quick Open's and the plugins':
 	// an answer asked for before one opened does not take its place.
 	picksOpened int

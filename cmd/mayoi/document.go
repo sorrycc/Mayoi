@@ -231,6 +231,8 @@ type editor struct {
 	// areaInput is whether the text area took input since the frame read
 	// its selection, which may have moved it.
 	areaInput bool
+	// Suggestions wait until the area has updated its caret after observed typing.
+	completionTyped bool
 	// version is the version of the text the editor showed last.
 	version uint64
 	// resync has the next frame give the text area the selection, which

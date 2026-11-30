@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Code completions appear beside the caret while typing or with `⌃Space`.
 - Completing a package or symbol also applies imports supplied by its language server.
 
 ## 0.23.7

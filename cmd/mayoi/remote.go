@@ -824,6 +824,7 @@ func (a *app) loadingView(c *ui.Context, col *column, d *editor) {
 // shutdown stops watching the folder and lets go of its connection, as
 // the project closes for good.
 func (a *app) shutdown() {
+	a.closeCompletion()
 	a.closePluginWindow()
 	a.loadsClosed = true
 	a.docClosed(nil)

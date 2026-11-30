@@ -71,6 +71,16 @@ type CompletionItem struct {
 	InsertTextFormat int `json:"insertTextFormat,omitempty"`
 }
 
+type CompletionContext struct {
+	TriggerKind      int    `json:"triggerKind"`
+	TriggerCharacter string `json:"triggerCharacter,omitempty"`
+}
+
+type CompletionList struct {
+	Items        []CompletionItem `json:"items"`
+	IsIncomplete bool             `json:"isIncomplete"`
+}
+
 // Handlers are what the client does with what the server sends unasked.
 type Handlers struct {
 	// Diagnostics replaces the diagnostics of a document.
@@ -112,9 +122,10 @@ type Client struct {
 		Commands                                   []string
 		Experimental                               map[string]json.RawMessage
 		// Sync is the text document sync kind: 1 full, 2 incremental.
-		Sync            int
-		CodeActions     bool
-		CodeActionKinds []string
+		Sync               int
+		CodeActions        bool
+		CodeActionKinds    []string
+		CompletionTriggers []string
 	}
 
 	wonce   sync.Once
@@ -238,7 +249,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 				"typeDefinition":     map[string]any{"linkSupport": true},
 				"implementation":     map[string]any{"linkSupport": true},
 				"references":         map[string]any{},
-				"completion":         map[string]any{"completionItem": map[string]any{"snippetSupport": true}},
+				"completion":         map[string]any{"contextSupport": true, "completionItem": map[string]any{"snippetSupport": true}},
 				"formatting":         map[string]any{},
 				"publishDiagnostics": map[string]any{"relatedInformation": false, "versionSupport": true, "dataSupport": true},
 				"codeAction": map[string]any{"codeActionLiteralSupport": map[string]any{
@@ -284,6 +295,11 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	cp := init.Capabilities
 	c.caps.Hover, c.caps.Definition, c.caps.Completion, c.caps.Formatting =
 		on(cp.HoverProvider), on(cp.DefinitionProvider), on(cp.CompletionProvider), on(cp.DocumentFormattingProvider)
+	var completion struct {
+		TriggerCharacters []string `json:"triggerCharacters"`
+	}
+	_ = json.Unmarshal(cp.CompletionProvider, &completion)
+	c.caps.CompletionTriggers = completion.TriggerCharacters
 	c.caps.TypeDefinition = on(cp.TypeDefinitionProvider)
 	c.caps.Implementation = on(cp.ImplementationProvider)
 	c.caps.References = on(cp.ReferencesProvider)
@@ -311,10 +327,11 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 
 // Hover, Definition, Completion and Formatting report what the server
 // answers.
-func (c *Client) Hover() bool      { return c.caps.Hover }
-func (c *Client) Definition() bool { return c.caps.Definition }
-func (c *Client) Completion() bool { return c.caps.Completion }
-func (c *Client) Formatting() bool { return c.caps.Formatting }
+func (c *Client) Hover() bool                  { return c.caps.Hover }
+func (c *Client) Definition() bool             { return c.caps.Definition }
+func (c *Client) Completion() bool             { return c.caps.Completion }
+func (c *Client) CompletionTriggers() []string { return c.caps.CompletionTriggers }
+func (c *Client) Formatting() bool             { return c.caps.Formatting }
 
 // Done is closed once the server stopped.
 func (c *Client) Done() <-chan struct{} { return c.done }
@@ -734,20 +751,22 @@ func (c *Client) DefinitionAt(ctx context.Context, uri string, pos Position) ([]
 }
 
 // CompletionAt are the completions at a place.
-func (c *Client) CompletionAt(ctx context.Context, uri string, pos Position) ([]CompletionItem, error) {
-	res, err := c.Call(ctx, "textDocument/completion", docPos(uri, pos))
+func (c *Client) CompletionAt(ctx context.Context, uri string, pos Position, trigger *CompletionContext) (CompletionList, error) {
+	params := docPos(uri, pos)
+	if trigger != nil {
+		params["context"] = trigger
+	}
+	res, err := c.Call(ctx, "textDocument/completion", params)
 	if err != nil || len(res) == 0 || string(res) == "null" {
-		return nil, err
+		return CompletionList{}, err
 	}
-	var list struct {
-		Items []CompletionItem `json:"items"`
+	var list CompletionList
+	if res[0] == '[' {
+		err = json.Unmarshal(res, &list.Items)
+	} else {
+		err = json.Unmarshal(res, &list)
 	}
-	if json.Unmarshal(res, &list) == nil && list.Items != nil {
-		return list.Items, nil
-	}
-	var items []CompletionItem
-	json.Unmarshal(res, &items)
-	return items, nil
+	return list, err
 }
 
 // Format are the edits that format a document.

@@ -132,6 +132,9 @@ func (a *app) view(c *ui.Context) {
 	case a.files.List.FocusWithin(c):
 		a.focus = paneFiles
 	}
+	if s := &a.completion; s.ed != nil && (a.activeEditor() != s.ed || !s.ed.vscroll.Focused(c) || a.blurred) {
+		a.closeCompletion()
+	}
 
 	ui.Column(c).Fill().Background(p.chrome).Children(func() {
 		a.titleBar(c)
@@ -756,6 +759,7 @@ func (a *app) columnView(c *ui.Context, col *column) {
 					}
 					a.vimLineView(c, shown.ed)
 					a.wikiSuggestView(c, shown.ed)
+					a.completionView(c, shown.ed)
 				}
 			})
 		}

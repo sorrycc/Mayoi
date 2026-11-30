@@ -878,75 +878,19 @@ func (a *app) lspFailed(s *lspServer) {
 	a.tell(note{message: locales.LspNotReady()})
 }
 
-// complete offers the completions of the document's language server at
-// the caret, in a box, and puts the one chosen in place of the word before
-// the caret.
+// complete opens the same caret suggestions as typing, with feedback for an explicit request.
 func (a *app) complete() {
 	d := a.textEditor()
-	if d == nil {
+	if d == nil || a.wikiSuggestNow(d) {
 		return
 	}
-	// In a wiki link of a note, the notes it may link to.
-	if a.wikiSuggestNow(d) {
-		return
-	}
-	s := a.lspFor(d.document, false)
-	if s == nil {
+	server := a.lspFor(d.document, false)
+	if server == nil {
 		a.tell(note{message: locales.LspNone(languageOf(d.document))})
 		return
 	}
-	pos, uri := caretPosition(d), serverURI(d.path)
-	lang, text := languageOf(d.document), d.buf.String()
-	current := a.lspAsked(s, d, &a.completeAsked)
-	bg.Go(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		c := s.wait(5 * time.Second)
-		if c == nil || !c.Completion() {
-			a.post(func() {
-				if current() {
-					a.lspFailed(s)
-				}
-			})
-			return
-		}
-		// The server knows the text as it is now.
-		c.Open(uri, lang, text)
-		items, err := c.CompletionAt(ctx, uri, lsp.Position(pos))
-		a.post(func() {
-			if !current() {
-				return
-			}
-			// A server that stopped did not say there is none.
-			if err != nil && s.state() != lspRunning {
-				a.lspFailed(s)
-				return
-			}
-			if err != nil || len(items) == 0 {
-				a.tell(note{message: locales.CompletionNone()})
-				return
-			}
-			slices.SortStableFunc(items, func(x, y lsp.CompletionItem) int {
-				return strings.Compare(sortKey(x), sortKey(y))
-			})
-			if len(items) > 500 {
-				items = items[:500]
-			}
-			picks := make([]pickItem, len(items))
-			for i, it := range items {
-				picks[i] = pickItem{Label: it.Label, Description: it.Detail, Icon: completionIcon(it.Kind)}
-			}
-			a.openPluginPicker(picks, locales.CompletionPlaceholder(), func(i int) {
-				if i >= 0 {
-					a.queueEdit(d, func(d *editor) {
-						if err := applyCompletion(d, items[i]); err != nil {
-							a.fail("%s", err)
-						}
-					})
-				}
-			})
-		})
-	})
+	from, _ := completionWord(d.buf.Snapshot(), d.sel[1])
+	a.askCompletion(d, server, from, lsp.CompletionContext{TriggerKind: 1}, true)
 }
 
 func sortKey(it lsp.CompletionItem) string {

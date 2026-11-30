@@ -27,8 +27,9 @@ func Serve(in io.Reader, out io.Writer) {
 		data, _ := json.Marshal(m)
 		fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(data), data)
 	}
-	var initialize, document, navigation json.RawMessage
+	var initialize, document, navigation, completion json.RawMessage
 	var codeActions []json.RawMessage
+	var completionRequests []json.RawMessage
 	var events []string
 	versions := map[string]int{}
 	savedTexts := map[string]string{}
@@ -40,6 +41,7 @@ func Serve(in io.Reader, out io.Writer) {
 		FailInitialize string          `json:"failInitialize"`
 		SourceActions  bool            `json:"sourceActions"`
 		ActionMode     string          `json:"actionMode"`
+		Completion     json.RawMessage `json:"completion"`
 	}
 	for {
 		n := -1
@@ -99,7 +101,7 @@ func Serve(in io.Reader, out io.Writer) {
 				return
 			}
 			caps := map[string]any{
-				"hoverProvider": true, "definitionProvider": true, "completionProvider": map[string]any{},
+				"hoverProvider": true, "definitionProvider": true, "completionProvider": map[string]any{"triggerCharacters": []string{"."}},
 				"documentFormattingProvider": true, "textDocumentSync": 1,
 				"typeDefinitionProvider": map[string]any{}, "implementationProvider": true, "referencesProvider": true,
 				"executeCommandProvider": map[string]any{"commands": []string{"fake.sourceDefinition"}},
@@ -176,8 +178,8 @@ func Serve(in io.Reader, out io.Writer) {
 				answer(map[string]any{"contents": map[string]any{"kind": "markdown", "value": "**hello**"}})
 			}
 		case "test/snapshot":
-			reply(map[string]any{"initialize": initialize, "document": document, "navigation": navigation, "languages": languages,
-				"codeActions": codeActions, "events": events, "savedTexts": savedTexts})
+			reply(map[string]any{"initialize": initialize, "document": document, "navigation": navigation, "completion": completion, "languages": languages,
+				"completionRequests": completionRequests, "codeActions": codeActions, "events": events, "savedTexts": savedTexts})
 		case "textDocument/codeAction":
 			codeActions = append(codeActions, append(json.RawMessage(nil), m.Params...))
 			var p struct {
@@ -237,8 +239,17 @@ func Serve(in io.Reader, out io.Writer) {
 				late = nil
 			}
 			reply(nil)
+		case "test/setCompletions":
+			options.Completion = append(json.RawMessage(nil), m.Params...)
+			reply(nil)
 		case "textDocument/completion":
-			answer(map[string]any{"isIncomplete": false, "items": []any{map[string]any{"label": "println", "insertText": "println()"}}})
+			completion = append(json.RawMessage(nil), m.Params...)
+			completionRequests = append(completionRequests, append(json.RawMessage(nil), m.Params...))
+			if len(options.Completion) > 0 {
+				answer(options.Completion)
+			} else {
+				answer(map[string]any{"isIncomplete": false, "items": []any{map[string]any{"label": "println", "insertText": "println()"}}})
+			}
 		case "textDocument/formatting":
 			events = append(events, m.Method)
 			reply([]any{map[string]any{"range": map[string]any{

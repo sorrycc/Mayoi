@@ -2,12 +2,14 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 
+	"mayoi/internal/remote"
 	"mayoi/locales"
 )
 
@@ -45,12 +47,18 @@ func (a *app) terminalExited(s *session, t *terminal.Terminal, code int) {
 		return
 	}
 	// ssh exits with 255 when the connection fails, which a shell does
-	// only if asked.
-	if c := sessionConn(s); c != nil && c == a.conn && (code == 255 || !c.Connected()) {
+	// only if asked: an explicit exit 255 waits too, and on Windows
+	// retries in a fresh shell. Windows OpenSSH can also report a broken
+	// transport as the DWORD for -1.
+	if c := sessionConn(s); c != nil && c == a.conn && (code == 255 || !c.Connected() || windowsSSH(c) && uint32(code) == 0xffffffff) {
+		if windowsSSH(c) && !slices.Contains(a.terms, s) {
+			return // closed before its ssh exited
+		}
 		if !s.lost {
 			s.lost = true
 			a.beginWait(s)
 			t.Feed([]byte(lostNote(c.Host)))
+			a.scheduleSSHRetry(s)
 		}
 		return
 	}
@@ -59,6 +67,36 @@ func (a *app) terminalExited(s *session, t *terminal.Terminal, code int) {
 		return
 	}
 	a.removeTerminal(s)
+}
+
+// Windows runs a terminal's ssh separately from the workspace connection pool.
+func windowsSSH(c *remote.Conn) bool {
+	return hostOS == "windows" && c != nil && c.Kind() == remote.KindSSH
+}
+
+func (a *app) waitingSSH(s *session) bool {
+	return s.lost && s.hc == "" && windowsSSH(a.conn) && sessionConn(s) == a.conn
+}
+
+func (a *app) scheduleSSHRetry(s *session) {
+	if a.link.kind != linkOnline || !a.waitingSSH(s) {
+		return // the workspace's reconnect will restart it
+	}
+	if time.Since(s.sshRetryAt) >= retryDelay(5) {
+		s.sshRetries = 0
+	}
+	delay := retryDelay(s.sshRetries)
+	at := time.Now().Add(delay)
+	s.sshRetries++
+	s.sshRetryAt = at
+	old := s.term
+	time.AfterFunc(delay, func() {
+		a.post(func() {
+			if s.sshRetryAt == at && s.term == old && slices.Contains(a.terms, s) && a.link.kind == linkOnline && a.waitingSSH(s) {
+				a.restartTerminal(s)
+			}
+		})
+	})
 }
 
 // exitedEarlyWithin is how soon after it started a shell that exits
@@ -112,13 +150,28 @@ func (a *app) restartTerminal(s *session) {
 	}
 	dir := shellDir(s.dir, s.term.Dir())
 	old := s.term
+	var cols, rows int
+	var history []byte
+	if windowsSSH(c) {
+		cols, rows = old.Size()
+		history = append(old.Snapshot(), "\x1b[0m\r\n"...)
+		// ConPTY repaints the visible screen when ssh starts. Move the
+		// previous screen into scrollback before the new shell draws.
+		history = append(history, ("\x1b[r\x1b[" + strconv.Itoa(rows) + "H" + strings.Repeat("\n", rows) + "\x1b[H")...)
+	}
 	t, err := a.spawnTerminal(s, dir)
 	if err != nil {
 		a.fail("%s", locales.FailRestartTerminal(err.Error()))
+		a.scheduleSSHRetry(s)
 		return
 	}
-	t.Feed(old.Snapshot())
-	t.Feed([]byte("\x1b[0m\r\n"))
+	if history != nil {
+		t.Resize(cols, rows)
+		t.Feed(history)
+	} else {
+		t.Feed(old.Snapshot())
+		t.Feed([]byte("\x1b[0m\r\n"))
+	}
 	s.term, s.lost = t, false
 	// A new shell: what the programs of the old one said is gone.
 	s.status = terminal.ProgramStatus{}

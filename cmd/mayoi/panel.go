@@ -37,6 +37,9 @@ type session struct {
 	// lost is set while a terminal of a host waits for the connection
 	// that ended it, to start again.
 	lost bool
+	// Windows SSH terminals retry independently while the workspace stays online.
+	sshRetries int
+	sshRetryAt time.Time
 	// hc is the address of the terminal of herdr-core the shell runs in,
 	// "" for one that runs here.
 	hc string

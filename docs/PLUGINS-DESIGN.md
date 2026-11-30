@@ -7,7 +7,8 @@ how:
 
 - **Views** show in the sidebar only, beside Explorer, Search and Source Control; `location` is not read. Webviews show
   there too.
-- **Menus** are `plugins`, `explorer/context` and `tab/context`. The editor's own menu is MyGo's, which takes no items.
+- **Menus** are `plugins`, `editor/context`, `explorer/context` and `tab/context`. The editor's menu adds a plugin's
+  commands before its own Cut, Copy, Paste and Select All.
 - **Problems** is a box of quick open's kind (**Show Problems**), with the count in the status bar and the message of
   the caret's line beside it, rather than a panel.
 - **Hover and completion** are commands, **Show Hover** in a card and **Complete Word** (⌃Space) in a box, rather than

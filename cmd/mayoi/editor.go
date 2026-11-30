@@ -333,7 +333,13 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			TabSize(float32(f.tabSize)).FillHeight().
 			Padding(editorPadY, padR, editorPadY, textX).
 			Label(locales.EditorLabel(d.name())).
-			ReadOnly(vimKeys || a.chording() || d.locked())
+			ReadOnly(vimKeys || a.chording() || d.locked()).
+			ContextMenu(func(m *ui.Menu) {
+				// A plugin's commands first, then the area's own Cut, Copy,
+				// Paste and Select All, which ContextMenu would otherwise hide.
+				a.pluginMenuItems(m, "editor/context", d.path, a.pluginContext("editor/context", d.document))
+				m.EditItems()
+			})
 		if !live {
 			if len(g.gaps) > 0 {
 				area.TrackLines(&d.lines)

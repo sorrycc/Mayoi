@@ -3,7 +3,7 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
-## Unreleased
+## 0.23.7
 
 - Plugins can bring file icon themes in VS Code's format, such as Material Icon Theme.
 - **View → Theme → File Icon Theme** gives files and folders a plugin's icons, or Mayoi's own.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/lsp"
+	"mayoi/locales"
 	"os"
 	"strings"
 	"testing"
@@ -125,6 +126,21 @@ func TestCompletionManualReopensSuggestions(t *testing.T) {
 	hs.key(0, ui.KeyEnter)
 	if d.buf.String() != "http.Get()" {
 		t.Fatalf("manual completion: %q", d.buf.String())
+	}
+}
+
+func TestCompletionReportsInvalidEdits(t *testing.T) {
+	hs, d := completionHarness(t, "http", `{"items":[{"label":"Get","additionalTextEdits":[{
+		"range":{"start":{"line":4,"character":0},"end":{"line":4,"character":0}},"newText":"import"}]}]}`)
+	hs.insert(".")
+	hs.until("invalid completion", func() bool { return len(hs.a.completion.items) == 1 })
+	fails := hs.a.fails
+	hs.key(0, ui.KeyTab)
+	if d.buf.String() != "http." {
+		t.Fatalf("invalid completion changed text: %q", d.buf.String())
+	}
+	if hs.a.fails != fails+1 || !hs.tt.HasText(locales.SaveActionInvalidEdits()) {
+		t.Fatal("completion edit failure was not shown")
 	}
 }
 

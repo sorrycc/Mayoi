@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"mayoi/internal/bg"
 	"mayoi/internal/lsp"
@@ -900,8 +901,9 @@ func sortKey(it lsp.CompletionItem) string {
 }
 
 // applyCompletion puts a completion in place: its edit, or its text in
-// place of the word before the caret.
-func applyCompletion(d *editor, it lsp.CompletionItem) {
+// place of the word before the caret, with the edits it brings, as imports,
+// in one step of undo. It changes nothing when those edits are invalid.
+func applyCompletion(d *editor, it lsp.CompletionItem) error {
 	snap := d.buf.Snapshot()
 	text := it.InsertText
 	if text == "" {
@@ -922,14 +924,35 @@ func applyCompletion(d *editor, it lsp.CompletionItem) {
 			s--
 		}
 	}
+	at := s + utf8.RuneCountInString(text)
+	sel := [2]int{at, at}
 	if it.InsertTextFormat == 2 {
-		d.selectRange(s, e, false)
-		d.sel = [2]int{s, e}
-		expandSnippet(d, text, map[string]string{})
-		return
+		text, sel = snippetInsertion(d, text, nil, s)
 	}
-	at := s + len([]rune(text))
-	d.edit([2]int{at, at}, textEdit{s, e, text})
+	main := lsp.TextEdit{Range: lsp.Range{Start: lsp.Position(positionOf(snap, s)), End: lsp.Position(positionOf(snap, e))}, NewText: text}
+	if it.TextEdit != nil {
+		main.Range = it.TextEdit.Range
+	}
+	all := append([]lsp.TextEdit{main}, it.AdditionalTextEdits...)
+	if err := validateSourceEdits(snap, all); err != nil {
+		return err
+	}
+	edits := []textEdit{{s, e, text}}
+	for _, edit := range it.AdditionalTextEdits {
+		start, end := posRune(snap, fromLSP(edit.Range.Start)), posRune(snap, fromLSP(edit.Range.End))
+		for _, other := range edits {
+			if start == other.start {
+				return errors.New(locales.SaveActionInvalidEdits())
+			}
+		}
+		edits = append(edits, textEdit{start, end, edit.NewText})
+		if end <= s {
+			delta := utf8.RuneCountInString(edit.NewText) - (end - start)
+			sel[0], sel[1] = sel[0]+delta, sel[1]+delta
+		}
+	}
+	d.edit(sel, edits...)
+	return nil
 }
 
 // completionIcon is the icon of a kind of completion.

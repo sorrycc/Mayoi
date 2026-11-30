@@ -110,5 +110,23 @@ func testCompletionGoplsPackages(t *testing.T, hs *harness) {
 		}
 	}
 	hs.shot("completion-gopls-packages")
-	hs.a.closeCompletion()
+	for i, item := range hs.a.completion.items {
+		if item.Label == "httptest" {
+			hs.a.completion.sel = i
+			break
+		}
+	}
+	hs.key(0, ui.KeyEnter)
+	if !strings.Contains(d.buf.String(), `"net/http/httptest"`) || !strings.Contains(d.buf.String(), "_ = httptest") {
+		t.Fatalf("package completion: %q", d.buf.String())
+	}
+	hs.insert(".NewRecorder()")
+	if err := os.WriteFile(d.path, []byte(d.buf.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "test", "-run", "^$", ".")
+	cmd.Dir = hs.root
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("completed package does not compile: %v\n%s", err, output)
+	}
 }

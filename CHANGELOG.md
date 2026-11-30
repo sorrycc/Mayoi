@@ -6,6 +6,10 @@ needs a `## <version>` section here, or its build fails.
 ## Unreleased
 
 - Code completions appear beside the caret while typing or with `⌃Space`.
+- Completing a package or symbol also applies imports supplied by its language server.
+
+## 0.23.7
+
 - Plugins can bring file icon themes in VS Code's format, such as Material Icon Theme.
 - **View → Theme → File Icon Theme** gives files and folders a plugin's icons, or Mayoi's own.
 - File icon themes show in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control.

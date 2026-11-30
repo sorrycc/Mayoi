@@ -334,7 +334,9 @@ func (a *app) chooseCompletion(i int) {
 	a.closeCompletion()
 	a.queueEdit(d, func(d *editor) {
 		if current() {
-			applyCompletion(d, item)
+			if err := applyCompletion(d, item); err != nil {
+				a.fail("%s", err)
+			}
 		}
 	})
 }

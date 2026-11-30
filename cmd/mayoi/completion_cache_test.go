@@ -127,6 +127,33 @@ func TestCompletionShorterPrefixRequestsAgain(t *testing.T) {
 	}
 }
 
+func TestCompletionCachedImport(t *testing.T) {
+	hs, d := completionHarness(t, "package main\n\nfunc main() {\n\tht\n}\n", `{"isIncomplete":false,"items":[{"label":"http",
+		"textEdit":{"range":{"start":{"line":3,"character":1},"end":{"line":3,"character":4}},"newText":"http"},
+		"additionalTextEdits":[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":0}},"newText":"\nimport \"net/http\"\n"}]}]}`)
+	hs.insert("t")
+	hs.until("package completion", func() bool { return len(hs.a.completion.items) == 1 })
+	hs.insert("p")
+	hs.settle()
+	if n := len(completionRequests(t, hs)); n != 1 {
+		t.Fatalf("cached package sent %d requests", n)
+	}
+	before := d.buf.String()
+	hs.key(0, ui.KeyTab)
+	want := "package main\n\nimport \"net/http\"\n\nfunc main() {\n\thttp\n}\n"
+	if d.buf.String() != want {
+		t.Fatalf("cached package import: %q", d.buf.String())
+	}
+	at := len([]rune(want)) - len([]rune("\n}\n"))
+	if d.sel != [2]int{at, at} {
+		t.Fatalf("cached import caret %v, want %d", d.sel, at)
+	}
+	hs.key(ui.Cmd, ui.KeyZ)
+	if d.buf.String() != before {
+		t.Fatalf("cached import undo: %q", d.buf.String())
+	}
+}
+
 func TestCompletionAcceptsWhileRefreshing(t *testing.T) {
 	hs, d := completionHarness(t, "la", `{"isIncomplete":true,"items":[{"label":"later","textEdit":{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":3}},"newText":"later"}}]}`)
 	hs.insert("t")

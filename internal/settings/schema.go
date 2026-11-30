@@ -63,6 +63,8 @@ var Schema = []Field{
 	{Key: "theme", Category: CatAppearance, Kind: KindEnum, Options: []string{"", "matrix", "claude", "qoder", "grokbot", "cursor", "purplegold", "pumpkin", "witchsbrew", "bloodmoon", "gtavi"}},
 	{Key: "appearance", Category: CatAppearance, Kind: KindEnum, Options: []string{"", "light", "dark"}},
 	{Key: "appIcon", Category: CatAppearance, Kind: KindEnum, Options: []string{"", "amber"}},
+	{Key: "iconTheme", Category: CatAppearance, Kind: KindText},
+	{Key: "iconThemeAssociations", Category: CatAppearance, Kind: KindJSON},
 	{Key: "zoomLevel", Category: CatAppearance, Kind: KindNumber, Min: MinZoomLevel, Max: MaxZoomLevel, Step: 0.5},
 	{Key: "sidebarRight", Category: CatAppearance, Kind: KindBool},
 	{Key: "explorerCompactFolders", Category: CatAppearance, Kind: KindBool},
@@ -130,6 +132,8 @@ var Schema = []Field{
 	{Key: "plugins", Category: CatPlugins, Kind: KindJSON},
 	{Key: "languageServers", Category: CatPlugins, Kind: KindJSON},
 	{Key: "formatOnSave", Category: CatPlugins, Kind: KindJSON, Folder: true},
+	{Key: "organizeImportsOnSave", Category: CatPlugins, Kind: KindJSON, Folder: true},
+	{Key: "fixAllOnSave", Category: CatPlugins, Kind: KindJSON, Folder: true},
 	{Key: "formatters", Category: CatPlugins, Kind: KindJSON, Folder: true},
 	{Key: "pluginSources", Category: CatPlugins, Kind: KindJSON, Memory: true},
 

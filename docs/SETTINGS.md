@@ -72,6 +72,8 @@ takes its default.
 | `theme`                 | `""`          | `""` (Mayoi), `"matrix"`, `"claude"`, `"qoder"`, `"grokbot"`, `"cursor"`, `"purplegold"`, `"pumpkin"`, `"witchsbrew"`, `"bloodmoon"`, `"gtavi"` | **View → Theme**, **Color Theme…**             |
 | `appearance`            | `""`          | `""` (follow the system), `"light"`, `"dark"`               | **View → Theme**                               |
 | `appIcon`               | `""`          | `""` (Mayoi's own), `"amber"`                               | **Settings → Appearance → App Icon**           |
+| `iconTheme`             | `""`          | `""` (Mayoi's icons), or the id of a plugin's file icon theme | **View → Theme → File Icon Theme**           |
+| `iconThemeAssociations` | none          | Icons of the file icon theme for files and folders          | Only this file                                 |
 | `sidebarRight`          | `false`       | `true`, `false`                                             | **View → Sidebar on Right**                    |
 | `panelPosition`         | `""`          | `""` (bottom), `"left"`, `"right"`                          | **View → Panel Position**                      |
 | `terminalLocation`      | `""`          | `""` (the panel), `"editor"`                                | **View → New Terminals in Editor Area**        |
@@ -124,6 +126,8 @@ takes its default.
 | `confirmBeforeQuit`     | `true`        | `true`, `false`                                             | **Don't ask again** when Mayoi asks to quit   |
 | `plugins`               | none          | Each plugin's own settings, and `"enabled": false` to turn it off | The **Plugins** page of the settings window |
 | `formatOnSave`          | none          | `true` for each language to format as it saves, or `"*"` for all | Only this file                          |
+| `organizeImportsOnSave` | none          | `true` for each language to organize imports through LSP on manual saves, or `"*"` for all | Only this file              |
+| `fixAllOnSave`          | none          | `true` for each language to apply LSP fixes on manual saves, or `"*"` for all | Only this file            |
 | `formatters`            | none          | The formatter of each language, where plugins offer several | Only this file                                 |
 | `languageServers`       | none          | Each language server's `initializationOptions`, by its id   | Only this file                                 |
 
@@ -180,6 +184,26 @@ differ in width lines them up only roughly.
   keep Mayoi's own, and Mayoi's own shows for a moment as it starts. On Windows and Linux it shows on Mayoi's windows
   and their taskbar buttons, where the desktop takes them from the window: Wayland desktops show the launcher's icon.
   An icon Mayoi doesn't know shows as its own.
+- **`iconTheme`** gives files and folders the icons of a file icon theme a plugin brings, by its id, as
+  `"material-icon-theme.default"`, in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control. The icons
+  keep their own colors in every theme. `""`, or the id of a theme whose plugin is off, is Mayoi's own icons. See
+  [PLUGINS.md](PLUGINS.md#file-icon-themes).
+- **`iconThemeAssociations`** gives files and folders other icons of the icon theme, by the ids of its icons, as
+  `material-icon-theme.files.associations` and `folders.associations` do in VS Code. A key of `files` is a file's name,
+  the end of its path, as `"docs/notes.md"`, or `*.` and an extension; a key of `folders` is a folder's name or the end
+  of its path. An open folder takes the open icon the theme pairs with the one given. An id the theme has no icon of
+  is left out. Names are matched in any case.
+
+  ```json
+  {
+    "iconTheme": "material-icon-theme.default",
+    "iconThemeAssociations": {
+      "files": { "*.mdx": "markdown", "Jenkinsfile": "groovy" },
+      "folders": { "scripts": "folder-tools" }
+    }
+  }
+  ```
+
 - **`panelPosition`** is where the terminal panel is: `""` or `"bottom"` below the editors, `"left"` or `"right"` at a
   side of the window. At a side it sits past the sidebar, so with the sidebar on the same side the panel is the outer
   of the two.
@@ -359,13 +383,32 @@ differ in width lines them up only roughly.
   [PLUGINS.md](PLUGINS.md).
 - **`formatOnSave`** formats a document with a plugin's formatter as it saves, by language, as `{"go": true}`, or
   `{"*": true}` for every language that has a formatter.
+- **`organizeImportsOnSave`** asks the language server through LSP to add missing imports, remove unused imports
+  and sort them on manual saves, by language, as `{"go": true}`, or `{"*": true}` for every language whose server
+  offers it. It is off by default.
+- **`fixAllOnSave`** asks the language server through LSP for automatic source fixes on manual saves, with the same
+  language map. It is off by default and independent of import organization and formatting. It uses the server's current
+  diagnostics; it does not apply every quick fix.
 - **`formatters`** chooses the formatter of a language where plugins offer several, by the formatter's id or its
   plugin's name, as `{"typescript": "prettier"}`.
+
+Both settings use Language Server Protocol (LSP) code actions and require a running language server that supports
+the corresponding action. A language named on its own reports a save without one; `"*"` skips it quietly.
+
+When enabled together, imports are organized before automatic fixes, then formatting runs if `formatOnSave` asks
+for it. These steps share a 1.5-second save deadline. A failure or timeout leaves the latest text to be saved;
+changes already applied can be undone. Auto Save does not run these code actions.
+
+Code actions on save support direct, unannotated text edits in the current file. Actions requiring a command,
+resolution, another file or a file operation are reported as unsupported. The server decides which imports and
+fixes to offer; for example, gopls chooses imports from the workspace and module cache.
 
 ```json
 {
   "plugins": { "word-count": { "wordsPerMinute": 200 }, "prettier": { "enabled": false } },
   "formatOnSave": { "typescript": true },
+  "organizeImportsOnSave": { "go": true },
+  "fixAllOnSave": { "go": true },
   "formatters": { "typescript": "biome" }
 }
 ```
@@ -480,7 +523,7 @@ beside one returns it to your setting.
 
 A folder can set these: `autoSave`, `wordWrap`, `columnGuides`, `trimTrailingWhitespace`, `jsonlMode`, `searchFollowSymlinks`, `markdownMode`, `previewMermaid`, `previewMath`,
 `terminalCopyOnSelect`, `diffHighlight`, `diffWhitespace`, `diffContext`, `diffCrossFiles`, `mergeAutoApply`,
-`blame`, `aiModel`, `vim`, `vimCtrlKeys`, `formatOnSave` and `formatters`.
+`blame`, `aiModel`, `vim`, `vimCtrlKeys`, `formatOnSave`, `organizeImportsOnSave`, `fixAllOnSave` and `formatters`.
 
 ```json
 {

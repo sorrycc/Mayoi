@@ -261,6 +261,12 @@ type Prefs struct {
 	// "grokbot" for Grok Bot or "cursor" for Cursor, light or dark as
 	// Appearance is, or "" for Mayoi's own.
 	Theme string `json:"theme,omitempty"`
+	// IconTheme is the id of the file icon theme a plugin contributes, as
+	// "material-icon-theme.default", or "" for Mayoi's own icons.
+	IconTheme string `json:"iconTheme,omitempty"`
+	// IconThemeAssociations give files and folders icons of the icon
+	// theme, by the ids of its icons.
+	IconThemeAssociations *IconAssociations `json:"iconThemeAssociations,omitempty"`
 	// AppIcon is the icon Mayoi shows while it runs, "amber" for Amber, or
 	// "" for its own. An icon it doesn't know shows as its own.
 	AppIcon string `json:"appIcon,omitempty"`
@@ -352,6 +358,10 @@ type Prefs struct {
 	// FormatOnSave formats a document with a plugin's formatter as it
 	// saves, by language, as "go", or "*" for every language.
 	FormatOnSave map[string]bool `json:"formatOnSave,omitempty"`
+	// OrganizeImportsOnSave organizes imports through LSP on manual saves, by language or "*".
+	OrganizeImportsOnSave map[string]bool `json:"organizeImportsOnSave,omitempty"`
+	// FixAllOnSave applies LSP source fixes on manual saves, by language or "*".
+	FixAllOnSave map[string]bool `json:"fixAllOnSave,omitempty"`
 	// Formatters chooses the formatter of a language where plugins offer
 	// several: the formatter's id, or its plugin's name.
 	Formatters map[string]string `json:"formatters,omitempty"`
@@ -359,6 +369,15 @@ type Prefs struct {
 	// from, as ~/.mayoi/plugins/plugins.json has them, which Mayoi keeps
 	// here for settings sync to bring to the person's other machines.
 	PluginSources map[string]PluginSource `json:"pluginSources,omitempty"`
+}
+
+// IconAssociations give files and folders the icons of a file icon theme
+// by the ids of its icons. A key of Files is a name, as "Jenkinsfile", a
+// path's end, as "docs/notes.md", or "*." and an extension, as "*.mdx";
+// a key of Folders is a folder's name, or a path's end.
+type IconAssociations struct {
+	Files   map[string]string `json:"files,omitempty"`
+	Folders map[string]string `json:"folders,omitempty"`
 }
 
 // TabStyle is a project's own look on the rail: Label, up to two

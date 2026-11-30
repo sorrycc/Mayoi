@@ -32,6 +32,7 @@ var (
 	iconFolderOpen       = lucide(`<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>`)
 	iconFile             = lucide(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>`)
 	iconFileCode         = lucide(`<path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>`)
+	iconNotebook         = lucide(`<rect x="5" y="3" width="15" height="18" rx="2"/><path d="M9 3v18M3 7h4m-4 5h4m-4 5h4"/>`)
 	iconFileText         = lucide(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>`)
 	iconFileJSON         = lucide(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1"/><path d="M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1"/>`)
 	iconDownload         = lucide(`<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>`)
@@ -135,8 +136,15 @@ var (
 	iconQuote         = lucide(`<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>`)
 )
 
-// fileIcon returns the icon of a file and its color, by its name.
+// fileIcon returns the icon of a file and its color, by its name or path:
+// the icon theme's, in its own colors, or else Mayoi's.
 func fileIcon(p *palette, name string) (*ui.SVG, ui.Color) {
+	if s := themeFileIcon(p, name); s != nil {
+		return s, p.text
+	}
+	if i := strings.LastIndexAny(name, "/"+string(filepath.Separator)); i >= 0 {
+		name = name[i+1:]
+	}
 	lower := strings.ToLower(name)
 	ext := strings.TrimPrefix(filepath.Ext(lower), ".")
 	switch lower {
@@ -164,6 +172,8 @@ func fileIcon(p *palette, name string) (*ui.SVG, ui.Color) {
 		return iconFileCode, langColor(p, "#e8d44d", "#a68f00")
 	case "rs":
 		return iconFileCode, langColor(p, "#dea584", "#b0643a")
+	case "ipynb":
+		return iconNotebook, langColor(p, "#f6a45b", "#b5571a")
 	case "py":
 		return iconFileCode, langColor(p, "#5a9fd4", "#3572a5")
 	case "rb":
@@ -192,6 +202,18 @@ func fileIcon(p *palette, name string) (*ui.SVG, ui.Color) {
 		return iconLock, p.faint
 	}
 	return iconFile, p.muted
+}
+
+// folderIcon returns the icon of a folder, open or not, and its color, by
+// its name or path: the icon theme's, in its own colors, or else Mayoi's.
+func folderIcon(p *palette, name string, open bool) (*ui.SVG, ui.Color) {
+	if s := themeFolderIcon(p, name, open); s != nil {
+		return s, p.text
+	}
+	if open {
+		return iconFolderOpen, p.accent
+	}
+	return iconFolder, p.accent
 }
 
 // agentIcons are the marks of the agents, by id and mark, made the first

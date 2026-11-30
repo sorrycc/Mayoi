@@ -3,6 +3,10 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- Completing a package or symbol also applies imports supplied by its language server.
+
 ## 0.23.7
 
 - Plugins can bring file icon themes in VS Code's format, such as Material Icon Theme.

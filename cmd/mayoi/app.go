@@ -139,6 +139,9 @@ type host interface {
 	// none; carryTab moves a tab of this project to another, or copies
 	// it, and shows that project.
 	otherProjects() []*app
+	// railProjects are the projects of the window's rail in its order,
+	// this one among them.
+	railProjects() []*app
 	projectOf(t *colTab) *app
 	carryTab(t *colTab, to *app, copy bool)
 	// everyProject are the projects of every window, this one among
@@ -642,7 +645,8 @@ func (a *app) folder() string {
 	if a.root != "" || a.window.Folder == "" {
 		return a.root
 	}
-	return filepath.Clean(a.window.Folder)
+	// As openFolder has it: a remote folder keeps its slashes on Windows.
+	return remote.Clean(a.window.Folder)
 }
 
 // blank reports whether the window shows nothing: no folder, no tabs and

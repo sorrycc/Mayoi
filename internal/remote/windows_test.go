@@ -368,3 +368,20 @@ func TestNoShell(t *testing.T) {
 		}
 	}
 }
+
+func TestStripCLIXML(t *testing.T) {
+	progress := `#< CLIXML` + "\r\n" + `<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T></TN></Obj></Objs>`
+	for _, tc := range []struct{ in, want string }{
+		{"C:\\Users\\me: access denied\r\n" + progress, "C:\\Users\\me: access denied"},
+		{progress, ""},
+		{`#< CLIXML` + "\r\n" + `<Objs Version="1.1.0.1"><S S="Error">a &lt;bad&gt; thing_x000D__x000A_</S></Objs>`, "a <bad> thing"},
+		{"plain\nerror", "plain\nerror"},
+	} {
+		if got := stripCLIXML(tc.in); got != tc.want {
+			t.Errorf("stripCLIXML(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := (&Error{Stderr: stripCLIXML(progress), Err: errors.New("exit status 1")}).Error(); got != "exit status 1" {
+		t.Errorf("Error() = %q", got)
+	}
+}

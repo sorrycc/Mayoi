@@ -778,7 +778,7 @@ func (c *Conn) failure(err error, stderr string) error {
 	if !c.Connected() || errors.Is(err, context.Canceled) {
 		return ErrOffline
 	}
-	return &Error{Stderr: strings.TrimSpace(stderr), Err: err}
+	return &Error{Stderr: strings.TrimSpace(stripCLIXML(stderr)), Err: err}
 }
 
 // Error is a command on the host that failed, with what it said.
@@ -886,7 +886,7 @@ func sshStartError(err error) error {
 // sshError is what to say of an ssh that failed, by what it said.
 func sshError(stderr string, fallback error) error {
 	var lines []string
-	for l := range strings.SplitSeq(stderr, "\n") {
+	for l := range strings.SplitSeq(stripCLIXML(stderr), "\n") {
 		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "Warning:") {
 			lines = append(lines, l)
 		}

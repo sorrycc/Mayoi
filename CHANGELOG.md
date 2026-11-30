@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- On Windows, SSH terminals reconnect in the same tab and keep earlier output if only the terminal drops.
 - Plugin commands under `editor/context` now show in the editor's right-click menu.
 - Fix symbol navigation opening duplicate tabs for Windows file paths with different casing.
 - **One File at a Time** diffs remember your last **Show Full Files** choice.

@@ -1037,9 +1037,9 @@ language servers, and they work on SSH folders with nothing installed on the hos
 - **Selection → Format Document** (⇧⌥F) formats with a plugin, and `formatOnSave` formats as you save.
 - A language server a plugin declares underlines problems, and answers **Go → Go to Definition** (F12),
   **Go → Show Hover** (⌘K ⌘I, Ctrl+K Ctrl+I on Windows and Linux) and **Selection → Complete Word** (⌃Space).
-- Typing a name or a server's trigger character, such as `.`, offers completions beside the caret. Keep typing to
-  narrow them; ↑ ↓ choose, Enter or Tab accepts, and Esc closes the list. **Complete Word** (⌃Space) reopens the
-  same list after closing it or moving into existing code.
+- Typing a name offers completions beside the caret after a short pause; a server trigger such as `.` opens them
+  at once. Keep typing to narrow the list; ↑ ↓ choose, Enter or Tab accepts, and Esc closes it. **Complete Word**
+  (⌃Space) reopens the same list after dismissal or movement into existing code.
 - **Go → Go to Type Definition**, **Go to Source Definition**, **Go to Implementation** (⌘F12, Ctrl+F12 on Windows and
   Linux) and **Find References** (⇧F12) ask the server, when it supports them. References always open in a list.
 - Several definitions are offered in a list: ↑ ↓ choose, Return goes, Esc stays. **Go → Go Back** (⌃-, Alt+Left on

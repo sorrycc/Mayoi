@@ -29,6 +29,7 @@ func Serve(in io.Reader, out io.Writer) {
 	}
 	var initialize, document, navigation, completion json.RawMessage
 	var codeActions []json.RawMessage
+	var completionRequests []json.RawMessage
 	var events []string
 	versions := map[string]int{}
 	savedTexts := map[string]string{}
@@ -178,7 +179,7 @@ func Serve(in io.Reader, out io.Writer) {
 			}
 		case "test/snapshot":
 			reply(map[string]any{"initialize": initialize, "document": document, "navigation": navigation, "completion": completion, "languages": languages,
-				"codeActions": codeActions, "events": events, "savedTexts": savedTexts})
+				"completionRequests": completionRequests, "codeActions": codeActions, "events": events, "savedTexts": savedTexts})
 		case "textDocument/codeAction":
 			codeActions = append(codeActions, append(json.RawMessage(nil), m.Params...))
 			var p struct {
@@ -238,8 +239,12 @@ func Serve(in io.Reader, out io.Writer) {
 				late = nil
 			}
 			reply(nil)
+		case "test/setCompletions":
+			options.Completion = append(json.RawMessage(nil), m.Params...)
+			reply(nil)
 		case "textDocument/completion":
 			completion = append(json.RawMessage(nil), m.Params...)
+			completionRequests = append(completionRequests, append(json.RawMessage(nil), m.Params...))
 			if len(options.Completion) > 0 {
 				answer(options.Completion)
 			} else {

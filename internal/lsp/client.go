@@ -59,13 +59,14 @@ type TextEdit struct {
 
 // CompletionItem is a completion a server offers.
 type CompletionItem struct {
-	Label      string    `json:"label"`
-	Kind       int       `json:"kind,omitempty"`
-	Detail     string    `json:"detail,omitempty"`
-	InsertText string    `json:"insertText,omitempty"`
-	TextEdit   *TextEdit `json:"textEdit,omitempty"`
-	FilterText string    `json:"filterText,omitempty"`
-	SortText   string    `json:"sortText,omitempty"`
+	Label               string     `json:"label"`
+	Kind                int        `json:"kind,omitempty"`
+	Detail              string     `json:"detail,omitempty"`
+	InsertText          string     `json:"insertText,omitempty"`
+	TextEdit            *TextEdit  `json:"textEdit,omitempty"`
+	FilterText          string     `json:"filterText,omitempty"`
+	SortText            string     `json:"sortText,omitempty"`
+	AdditionalTextEdits []TextEdit `json:"additionalTextEdits,omitempty"`
 	// InsertTextFormat is 2 for a snippet.
 	InsertTextFormat int `json:"insertTextFormat,omitempty"`
 }

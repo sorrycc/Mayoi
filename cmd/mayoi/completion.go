@@ -10,28 +10,51 @@ import (
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
 	"mayoi/internal/lsp"
+	"mayoi/internal/workspace"
 	"mayoi/locales"
 )
 
 type completionSuggest struct {
 	ed                 *editor
+	server             *lspServer
 	caret, from, asked int
+	snap               ui.TextSnapshot
+	baseCaret          int
+	all                []lsp.CompletionItem
+	keys               []string
 	items              []lsp.CompletionItem
 	incomplete         bool
 	sel                int
 	moved              bool
 	list               ui.ListState
 	cancel             context.CancelFunc
+	wait               *bg.Timer
+	due                time.Time
+	trigger            lsp.CompletionContext
 	current            func() bool
+	valid              func() bool
 }
 
-func (a *app) closeCompletion() {
+const completionDelay = 10 * time.Millisecond
+
+func (a *app) stopCompletionRequest() {
 	s := &a.completion
+	if s.wait != nil {
+		s.wait.Stop()
+		s.wait = nil
+	}
+	s.due = time.Time{}
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
 	}
-	s.ed, s.items, s.current = nil, nil, nil
+}
+
+func (a *app) closeCompletion() {
+	a.stopCompletionRequest()
+	s := &a.completion
+	s.ed, s.server, s.all, s.keys, s.items, s.current, s.valid = nil, nil, nil, nil, nil, nil, nil
+	s.snap = ui.TextSnapshot{}
 }
 
 func (a *app) completionFollow(c *ui.Context, d *editor) {
@@ -41,17 +64,22 @@ func (a *app) completionFollow(c *ui.Context, d *editor) {
 	s := &a.completion
 	typed := d.completionTyped
 	d.completionTyped = false
-	incomplete := s.ed == d && s.incomplete
-	if s.ed != nil && (s.current == nil || !s.current() || !s.ed.vscroll.Focused(c)) {
+	if s.ed != nil && (s.valid != nil && !s.valid() || !s.ed.vscroll.Focused(c)) {
 		a.closeCompletion()
 	}
-	if !typed || !d.vscroll.Focused(c) || d.composing || d.locked() || d.sel[0] != d.sel[1] ||
+	if !typed {
+		a.followCompletionRequest(c, d)
+		return
+	}
+	if !d.vscroll.Focused(c) || d.composing || d.locked() || d.sel[0] != d.sel[1] ||
 		len(d.cursors) > 0 || a.wikiSug.open || a.prefs().Vim && d.vim.mode != vimInsert {
+		a.closeCompletion()
 		return
 	}
 	server := a.lspRunningFor(d.document)
 	cl := server.live()
 	if cl == nil || !cl.Completion() {
+		a.closeCompletion()
 		return
 	}
 	snap := d.buf.Snapshot()
@@ -61,11 +89,65 @@ func (a *app) completionFollow(c *ui.Context, d *editor) {
 	if caret > 0 && slices.Contains(cl.CompletionTriggers(), snap.Slice(caret-1, caret)) {
 		trigger.TriggerKind, trigger.TriggerCharacter = 2, snap.Slice(caret-1, caret)
 	} else if word == "" {
+		a.closeCompletion()
 		return
-	} else if incomplete && s.from == from {
-		trigger.TriggerKind = 3
+	} else if a.refilterCompletion(d, from, word) {
+		if !s.incomplete && strings.HasPrefix(word, s.snap.Slice(from, s.baseCaret)) {
+			return
+		}
+		if s.incomplete {
+			trigger.TriggerKind = 3
+		}
+	} else {
+		a.closeCompletion()
 	}
 	a.askCompletion(d, server, from, trigger, false)
+}
+
+func (a *app) followCompletionRequest(c *ui.Context, d *editor) {
+	s := &a.completion
+	if s.ed != d {
+		return
+	}
+	if s.current == nil || !s.current() {
+		a.closeCompletion()
+		return
+	}
+	if !s.due.IsZero() && !c.Now().Before(s.due) {
+		a.startCompletionRequest(d, s.server, s.trigger, false, s.current)
+	}
+}
+
+func (a *app) refilterCompletion(d *editor, from int, word string) bool {
+	s := &a.completion
+	if s.ed != d || s.from != from || len(s.all) == 0 {
+		return false
+	}
+	snap := d.buf.Snapshot()
+	start, end, ok := changedRunes(s.snap, snap, s.baseCaret)
+	if !ok || start < from || end > s.baseCaret || snap.Len()-s.snap.Len() != d.sel[1]-s.baseCaret {
+		return false
+	}
+	var selected lsp.CompletionItem
+	if s.sel < len(s.items) {
+		selected = s.items[s.sel]
+	}
+	var items []lsp.CompletionItem
+	sel := 0
+	for _, match := range workspace.Fuzzy(s.keys, word, len(s.all)) {
+		item, ok := rebaseCompletion(s.all[match.Index], s.snap, snap, from, s.baseCaret, d.sel[1])
+		if !ok {
+			return false
+		}
+		if item.Label == selected.Label && item.Detail == selected.Detail && item.Kind == selected.Kind {
+			sel = len(items)
+		}
+		items = append(items, item)
+	}
+	a.stopCompletionRequest()
+	s.items, s.sel, s.moved, s.caret = items, sel, true, d.sel[1]
+	s.current = a.lspAsked(s.server, d, &s.asked)
+	return true
 }
 
 func completionWord(snap ui.TextSnapshot, caret int) (int, string) {
@@ -85,15 +167,36 @@ func completionWord(snap ui.TextSnapshot, caret int) (int, string) {
 }
 
 func (a *app) askCompletion(d *editor, server *lspServer, from int, trigger lsp.CompletionContext, manual bool) {
-	a.closeCompletion()
 	s := &a.completion
+	if s.ed != d || s.server != server || s.from != from || s.current == nil || !s.current() {
+		a.closeCompletion()
+		s.sel, s.moved, s.list = 0, false, ui.ListState{}
+	}
+	a.stopCompletionRequest()
 	s.ed, s.caret, s.from = d, d.sel[1], from
-	s.sel, s.moved, s.list = 0, false, ui.ListState{}
+	s.server = server
+	root, path, language, picks := a.root, d.path, languageOf(d.document), a.picksOpened
+	s.valid = func() bool {
+		return a.root == root && a.activeEditor() == d && d.path == path && languageOf(d.document) == language &&
+			a.picksOpened == picks && server.current()
+	}
 	current := a.lspAsked(server, d, &s.asked)
 	s.current = current
+	if manual || trigger.TriggerKind == 2 {
+		a.startCompletionRequest(d, server, trigger, manual, current)
+		return
+	}
+	s.trigger, s.due = trigger, a.frameAt.Add(completionDelay)
+	s.wait = bg.AfterFunc(completionDelay, a.invalidate)
+}
+
+func (a *app) startCompletionRequest(d *editor, server *lspServer, trigger lsp.CompletionContext, manual bool, current func() bool) {
+	a.stopCompletionRequest()
+	s := &a.completion
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	s.cancel = cancel
-	uri, language, text, pos := serverURI(d.path), languageOf(d.document), d.buf.String(), caretPosition(d)
+	snap, at := d.buf.Snapshot(), d.sel[1]
+	uri, language, pos := serverURI(d.path), languageOf(d.document), caretPosition(d)
 	bg.Go(func() {
 		defer cancel()
 		cl := server.live()
@@ -103,7 +206,7 @@ func (a *app) askCompletion(d *editor, server *lspServer, from int, trigger lsp.
 		var list lsp.CompletionList
 		var err error
 		if cl != nil && cl.Completion() {
-			_, err = cl.OpenContext(ctx, uri, language, text)
+			_, err = cl.OpenContext(ctx, uri, language, snap.String())
 			if err == nil {
 				list, err = cl.CompletionAt(ctx, uri, lsp.Position(pos), &trigger)
 			}
@@ -112,24 +215,87 @@ func (a *app) askCompletion(d *editor, server *lspServer, from int, trigger lsp.
 			if s.ed != d || !current() {
 				return
 			}
-			s.cancel = nil
-			if err != nil || len(list.Items) == 0 {
-				a.closeCompletion()
-				if manual {
-					if server.state() != lspRunning {
-						a.lspFailed(server)
-					} else {
-						a.tell(note{message: locales.CompletionNone()})
-					}
-				}
-				return
-			}
-			slices.SortStableFunc(list.Items, func(x, y lsp.CompletionItem) int {
-				return strings.Compare(sortKey(x), sortKey(y))
-			})
-			s.items, s.incomplete = list.Items, list.IsIncomplete
+			a.receiveCompletion(list, snap, at, err, manual)
 		})
 	})
+}
+
+func (a *app) receiveCompletion(list lsp.CompletionList, snap ui.TextSnapshot, at int, err error, manual bool) {
+	s := &a.completion
+	s.cancel = nil
+	if err != nil || len(list.Items) == 0 {
+		server := s.server
+		a.closeCompletion()
+		if manual {
+			if server.state() != lspRunning {
+				a.lspFailed(server)
+			} else {
+				a.tell(note{message: locales.CompletionNone()})
+			}
+		}
+		return
+	}
+	var selected lsp.CompletionItem
+	if s.sel < len(s.items) {
+		selected = s.items[s.sel]
+	}
+	slices.SortStableFunc(list.Items, func(x, y lsp.CompletionItem) int {
+		return strings.Compare(sortKey(x), sortKey(y))
+	})
+	s.all, s.items, s.incomplete, s.snap, s.baseCaret = list.Items, list.Items, list.IsIncomplete, snap, at
+	s.keys, s.sel = make([]string, len(list.Items)), 0
+	for i, item := range list.Items {
+		s.keys[i] = item.FilterText
+		if s.keys[i] == "" {
+			s.keys[i] = item.Label
+		}
+		if item.Label == selected.Label && item.Detail == selected.Detail && item.Kind == selected.Kind {
+			s.sel = i
+		}
+	}
+	s.moved = true
+}
+
+// Cached edits belong to the original query; consuming the new prefix keeps acceptance from duplicating it.
+func rebaseCompletion(item lsp.CompletionItem, old, now ui.TextSnapshot, from, before, after int) (lsp.CompletionItem, bool) {
+	if old.Version() == now.Version() {
+		return item, true
+	}
+	delta := after - before
+	if item.TextEdit != nil {
+		edit := *item.TextEdit
+		start, end, ok := completionEditRange(old, edit.Range)
+		if !ok || start > before || end < before {
+			return item, false
+		}
+		if start > from {
+			edit.NewText = old.Slice(from, start) + edit.NewText
+			start = from
+		}
+		edit.Range = lsp.Range{Start: lsp.Position(positionOf(now, start)), End: lsp.Position(positionOf(now, end+delta))}
+		item.TextEdit = &edit
+	}
+	item.AdditionalTextEdits = slices.Clone(item.AdditionalTextEdits)
+	for i := range item.AdditionalTextEdits {
+		edit := &item.AdditionalTextEdits[i]
+		start, end, ok := completionEditRange(old, edit.Range)
+		if !ok {
+			return item, false
+		}
+		if end <= from {
+			continue
+		}
+		if start < before {
+			return item, false
+		}
+		edit.Range = lsp.Range{Start: lsp.Position(positionOf(now, start+delta)), End: lsp.Position(positionOf(now, end+delta))}
+	}
+	return item, true
+}
+
+func completionEditRange(snap ui.TextSnapshot, span lsp.Range) (int, int, bool) {
+	start, end := posRune(snap, fromLSP(span.Start)), posRune(snap, fromLSP(span.End))
+	return start, end, start <= end && positionOf(snap, start) == fromLSP(span.Start) && positionOf(snap, end) == fromLSP(span.End)
 }
 
 func (a *app) completionKey(d *editor, ev ui.InputEvent) bool {

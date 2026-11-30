@@ -5,6 +5,11 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Plugins can bring file icon themes in VS Code's format, such as Material Icon Theme.
+- **View → Theme → File Icon Theme** gives files and folders a plugin's icons, or Mayoi's own.
+- File icon themes show in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control.
+- `iconThemeAssociations` gives files and folders other icons of the file icon theme, by name or extension.
+- Turning a plugin on or off in `settings.json` now updates its file icon and terminal themes at once.
 - LSP: Enable `organizeImportsOnSave` to organize imports on manual saves.
 - LSP: Enable `fixAllOnSave` to apply automatic fixes on manual saves.
 - Jupyter notebooks (`.ipynb`) have a notebook icon in the Explorer and editor tabs.

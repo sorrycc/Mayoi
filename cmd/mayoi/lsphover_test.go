@@ -1,10 +1,10 @@
 package main
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -162,7 +162,7 @@ func TestCompletionAnswerTooLate(t *testing.T) {
 	a.hover = nil
 	hs.settle()
 
-	// The workspace switched.
+	// The workspace switched, which stops the server it asked, held.
 	key := a.root + "\x00fake.server"
 	other := workspaceFixture(t)
 	// Its server ends before the folder is removed, as Windows asks.
@@ -170,10 +170,16 @@ func TestCompletionAnswerTooLate(t *testing.T) {
 	hs.place(d, 5, 5)
 	a.complete()
 	holdLate(hs)
+	old := serverOf(key)
 	a.switchFolder(other)
 	hs.settle()
-	if _, err := serverOf(key).live().Call(context.Background(), "test/release", nil); err != nil {
-		t.Fatal(err)
+	if serverOf(key) != nil {
+		t.Fatal("the folder left kept its server")
+	}
+	select {
+	case <-old.client.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the folder left's server still runs")
 	}
 	hs.held--
 	hs.settle()

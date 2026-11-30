@@ -254,6 +254,9 @@ func (h *pluginHost) toggled(old, now map[string]json.RawMessage) {
 		}
 		forgetFailedServers(names...)
 		h.syncAgents()
+		// What the plugins bring, as their icon and terminal themes, is
+		// made anew, as when one turns on or off on the Plugins page.
+		h.Changed()
 	}
 	if started {
 		h.startForOpen()

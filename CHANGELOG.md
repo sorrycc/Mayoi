@@ -9,6 +9,7 @@ needs a `## <version>` section here, or its build fails.
 - **View → Theme → File Icon Theme** gives files and folders a plugin's icons, or Mayoi's own.
 - File icon themes show in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control.
 - `iconThemeAssociations` gives files and folders other icons of the file icon theme, by name or extension.
+- Turning a plugin on or off in `settings.json` now updates its file icon and terminal themes at once.
 - Jupyter notebooks (`.ipynb`) have a notebook icon in the Explorer and editor tabs.
 - On Windows, SSH terminals reconnect in the same tab and keep earlier output if only the terminal drops.
 - Plugin commands under `editor/context` now show in the editor's right-click menu.

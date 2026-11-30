@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"runtime"
 	"testing"
 
+	"mayoi/internal/git"
 	"mayoi/internal/settings"
 )
 
@@ -205,5 +207,47 @@ func TestIconName(t *testing.T) {
 		if got := iconName(in); got != want {
 			t.Errorf("iconName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A plugin turned off in settings.json takes its icon theme with it, and
+// turned on again brings it back.
+func TestIconThemePluginToggled(t *testing.T) {
+	hs := withIconTheme(t)
+	h, a, p := plugins, hs.a, paletteFor("", true)
+	a.settings.IconTheme = "icons.set"
+	toggle := func(on string) {
+		old := a.settings.Prefs.Plugins
+		a.settings.Prefs.Plugins = map[string]json.RawMessage{"icons": json.RawMessage(`{"enabled":` + on + `}`)}
+		h.syncPrefs()
+		h.toggled(old, a.settings.Prefs.Plugins)
+		hs.settle()
+	}
+	if s, _ := fileIcon(p, "main.go"); !isThemeIcon(s) {
+		t.Fatal("main.go has the theme's icon")
+	}
+	toggle("false")
+	if s, _ := fileIcon(p, "main.go"); s != iconFileCode {
+		t.Error("a plugin turned off keeps its icons")
+	}
+	toggle("true")
+	if s, _ := fileIcon(p, "main.go"); !isThemeIcon(s) {
+		t.Error("a plugin turned on again has not its icons")
+	}
+}
+
+// A path's end the settings associate gives its icon wherever the file
+// shows, as in Source Control, where a changed file is by its path.
+func TestIconThemeAssociatedPathEverywhere(t *testing.T) {
+	hs := withIconTheme(t)
+	hs.a.settings.IconTheme = "icons.set"
+	hs.a.settings.IconThemeAssociations = &settings.IconAssociations{Files: map[string]string{"notes/TODO.txt": "docker"}}
+	p := paletteFor("", true)
+	want, _ := fileIcon(p, "/x/notes/todo.txt")
+	if other, _ := fileIcon(p, "todo.txt"); other == want {
+		t.Fatal("the association is of the path's end alone")
+	}
+	if got, _ := entryIcon(p, git.Entry{Path: "notes/todo.txt", X: 'M'}, "todo.txt"); got != want {
+		t.Error("a changed file has not the icon of its path")
 	}
 }

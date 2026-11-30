@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path"
@@ -2020,12 +2021,13 @@ func openLabel(e git.Entry) string {
 	return locales.OpenFile()
 }
 
-// entryIcon is the icon of a changed file, or of a submodule.
+// entryIcon is the icon of a changed file, or of a submodule, by its
+// path, as the icon theme's associations may name its end, else name.
 func entryIcon(p *palette, e git.Entry, name string) (*ui.SVG, ui.Color) {
 	if e.Submodule() {
-		return folderIcon(p, name, false)
+		return folderIcon(p, cmp.Or(e.Path, name), false)
 	}
-	return fileIcon(p, name)
+	return fileIcon(p, cmp.Or(e.Path, name))
 }
 
 // scmActionEntries returns the chosen files on the same side of the index

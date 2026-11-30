@@ -938,7 +938,11 @@ func (a *app) complete() {
 			}
 			a.openPluginPicker(picks, locales.CompletionPlaceholder(), func(i int) {
 				if i >= 0 {
-					a.queueEdit(d, func(d *editor) { applyCompletion(d, items[i]) })
+					a.queueEdit(d, func(d *editor) {
+						if err := applyCompletion(d, items[i]); err != nil {
+							a.fail("%s", err)
+						}
+					})
 				}
 			})
 		})
@@ -953,8 +957,9 @@ func sortKey(it lsp.CompletionItem) string {
 }
 
 // applyCompletion puts a completion in place: its edit, or its text in
-// place of the word before the caret.
-func applyCompletion(d *editor, it lsp.CompletionItem) {
+// place of the word before the caret, with the edits it brings, as imports,
+// in one step of undo. It changes nothing when those edits are invalid.
+func applyCompletion(d *editor, it lsp.CompletionItem) error {
 	snap := d.buf.Snapshot()
 	text := it.InsertText
 	if text == "" {
@@ -985,15 +990,15 @@ func applyCompletion(d *editor, it lsp.CompletionItem) {
 		main.Range = it.TextEdit.Range
 	}
 	all := append([]lsp.TextEdit{main}, it.AdditionalTextEdits...)
-	if validateSourceEdits(snap, all) != nil {
-		return
+	if err := validateSourceEdits(snap, all); err != nil {
+		return err
 	}
 	edits := []textEdit{{s, e, text}}
 	for _, edit := range it.AdditionalTextEdits {
 		start, end := posRune(snap, fromLSP(edit.Range.Start)), posRune(snap, fromLSP(edit.Range.End))
 		for _, other := range edits {
 			if start == other.start {
-				return
+				return errors.New(locales.SaveActionInvalidEdits())
 			}
 		}
 		edits = append(edits, textEdit{start, end, edit.NewText})
@@ -1003,6 +1008,7 @@ func applyCompletion(d *editor, it lsp.CompletionItem) {
 		}
 	}
 	d.edit(sel, edits...)
+	return nil
 }
 
 // completionIcon is the icon of a kind of completion.

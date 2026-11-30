@@ -5,6 +5,8 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- LSP: Enable `organizeImportsOnSave` to organize imports on manual saves.
+- LSP: Enable `fixAllOnSave` to apply automatic fixes on manual saves.
 - Jupyter notebooks (`.ipynb`) have a notebook icon in the Explorer and editor tabs.
 - On Windows, SSH terminals reconnect in the same tab and keep earlier output if only the terminal drops.
 - Plugin commands under `editor/context` now show in the editor's right-click menu.

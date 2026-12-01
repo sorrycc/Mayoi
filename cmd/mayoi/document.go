@@ -407,6 +407,9 @@ func (d *document) name() string {
 	return filepath.Base(d.path)
 }
 
+// dirty reports whether the document has changes not on disk. An untitled
+// document that started empty is clean whenever it is empty again, however
+// it got there, so closing it asks nothing.
 func (d *document) dirty() bool {
 	snap := d.buf.Snapshot()
 	if d.path == "" && d.savedSnap.Len() == 0 && snap.Len() == 0 {

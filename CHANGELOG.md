@@ -20,6 +20,7 @@ needs a `## <version>` section here, or its build fails.
 - The merge's **Compare Contents** compares Base, Ours, Theirs and the Result with each other.
 - `mayoi -m local remote base result` merges files, so Mayoi can be `git mergetool`.
 - `mayoi -w -d` waits for the diff to close, so Mayoi can be `git difftool`.
+- New untitled documents become unmodified when emptied, so closing them no longer asks to save.
 
 ## 0.23.8
 

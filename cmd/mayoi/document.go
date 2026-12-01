@@ -407,7 +407,16 @@ func (d *document) name() string {
 	return filepath.Base(d.path)
 }
 
-func (d *document) dirty() bool { return d.buf.Version() != d.saved || d.crlf != d.diskCRLF }
+// dirty reports whether the document has changes not on disk. An untitled
+// document that started empty is clean whenever it is empty again, however
+// it got there, so closing it asks nothing.
+func (d *document) dirty() bool {
+	snap := d.buf.Snapshot()
+	if d.path == "" && d.savedSnap.Len() == 0 && snap.Len() == 0 {
+		return d.crlf != d.diskCRLF
+	}
+	return snap.Version() != d.saved || d.crlf != d.diskCRLF
+}
 
 // unread reports whether the text of a document is not read yet,
 // or could not be.

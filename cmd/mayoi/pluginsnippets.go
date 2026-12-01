@@ -129,9 +129,14 @@ func (a *app) snippetVars(d *editor) map[string]string {
 // expandSnippet puts a snippet's body in place of the selection, indented
 // as the caret's line is, with the first tab stop selected.
 func expandSnippet(d *editor, body string, vars map[string]string) {
+	s, e := min(d.sel[0], d.sel[1]), max(d.sel[0], d.sel[1])
+	text, sel := snippetInsertion(d, body, vars, s)
+	d.edit(sel, textEdit{s, e, text})
+}
+
+func snippetInsertion(d *editor, body string, vars map[string]string, s int) (string, [2]int) {
 	text, stop := snippetText(body, vars)
 	snap := d.buf.Snapshot()
-	s, e := min(d.sel[0], d.sel[1]), max(d.sel[0], d.sel[1])
 	ls, _ := snap.LineRange(snap.LineAt(s))
 	indent := leading(snap.Slice(ls, s))
 	unit := d.indent.unit()
@@ -154,7 +159,7 @@ func expandSnippet(d *editor, body string, vars map[string]string) {
 	out := b.String()
 	from := s + utf8.RuneCountInString(out[:offsets[stop[0]]])
 	to := s + utf8.RuneCountInString(out[:offsets[stop[1]]])
-	d.edit([2]int{from, to}, textEdit{s, e, out})
+	return out, [2]int{from, to}
 }
 
 // snippetText is a snippet's body with its tab stops, placeholders,

@@ -137,6 +137,9 @@ func (a *app) view(c *ui.Context) {
 	case a.files.List.FocusWithin(c):
 		a.focus = paneFiles
 	}
+	if s := &a.completion; s.ed != nil && (a.activeEditor() != s.ed || !s.ed.vscroll.Focused(c) || a.blurred) {
+		a.closeCompletion()
+	}
 
 	ui.Column(c).Fill().Background(p.chrome).Children(func() {
 		a.titleBar(c)
@@ -747,6 +750,11 @@ func (a *app) columnView(c *ui.Context, col *column) {
 						a.hideEditor(ed)
 					}
 					shown.ed.areaCol, shown.ed.areaBuild, shown.ed.seenBuild = col, a.builds, a.builds
+					if col == a.findCol {
+						// A match stepped to in the pass before, as by a find
+						// arrow, is where the editor goes in this one.
+						a.findReveal(shown.ed)
+					}
 					a.editorView(c, shown.ed)
 					a.hunkPeekView(c, shown.ed)
 					a.reviewBoxView(c, shown.ed)
@@ -756,6 +764,7 @@ func (a *app) columnView(c *ui.Context, col *column) {
 					}
 					a.vimLineView(c, shown.ed)
 					a.wikiSuggestView(c, shown.ed)
+					a.completionView(c, shown.ed)
 				}
 			})
 		}

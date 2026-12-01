@@ -5,7 +5,14 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- On Windows, `Ctrl+C` copies selected text in Git diffs.
+- Code completions appear beside the caret while typing or with `⌃Space`.
+- Completing a package or symbol also applies imports supplied by its language server.
+- Language servers of a project stop when its last window or project tab closes, or its folder changes.
 - Pasting into an empty, unrecognized document detects its language; clearing it allows a new detection.
+
+## 0.23.7
+
 - Plugins can bring file icon themes in VS Code's format, such as Material Icon Theme.
 - **View → Theme → File Icon Theme** gives files and folders a plugin's icons, or Mayoi's own.
 - File icon themes show in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control.
@@ -27,6 +34,7 @@ needs a `## <version>` section here, or its build fails.
 - With Project Tabs, `Ctrl+R` and **File > Open Recent > More…** also list every open project.
 - On Windows, opening a remote folder whose project tab hasn't been shown yet shows that tab, not a new one.
 - A terminal's status pill goes away once the program that set it exits back to the shell.
+- Fix the find arrows jumping to the previous match until the mouse moved, which felt laggy.
 
 ## 0.23.6
 

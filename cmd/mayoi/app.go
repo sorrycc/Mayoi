@@ -419,9 +419,7 @@ type app struct {
 	asks       []*confirm // the questions asked in the background, waiting their turn
 	signin     *signin
 	diagram    *diagramOverlay // a preview's diagram shown over the window
-	// completeAsked is the Complete Word last asked, as defAsked: each
-	// its own, so one does not drop another's answer.
-	completeAsked int
+	completion completionSuggest
 	// picksOpened counts the pickers opened, Quick Open's and the plugins':
 	// an answer asked for before one opened does not take its place.
 	picksOpened int
@@ -666,7 +664,7 @@ func (a *app) blank() bool {
 // closeFolder closes the workspace, once its documents are closed,
 // keeping its session for when it opens again.
 func (a *app) closeFolder() {
-	ses := a.session()
+	ses, root := a.session(), a.root
 	a.closeAll(func() {
 		a.stash(ses)
 		a.window.Expanded = nil
@@ -681,6 +679,7 @@ func (a *app) closeFolder() {
 		a.closed, a.recent = nil, nil
 		a.window.Folder = ""
 		a.settings.Changed()
+		releaseServers(root)
 	}, nil)
 }
 

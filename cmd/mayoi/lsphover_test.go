@@ -1,10 +1,10 @@
 package main
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -102,8 +102,8 @@ func TestCompletionAnswerTooLate(t *testing.T) {
 	d := openLate(hs)
 	quiet := func(what string) {
 		t.Helper()
-		if a.pluginPick.open || told(hs, "No completions here") || told(hs, "The language server isn't running") {
-			t.Fatalf("%s: box %v, %q", what, a.pluginPick.open, hs.tt.Texts())
+		if (len(a.completion.items) > 0) || told(hs, "No completions here") || told(hs, "The language server isn't running") {
+			t.Fatalf("%s: box %v, %q", what, (len(a.completion.items) > 0), hs.tt.Texts())
 		}
 	}
 
@@ -113,13 +113,13 @@ func TestCompletionAnswerTooLate(t *testing.T) {
 	holdLate(hs)
 	hs.place(d, 10, 10)
 	a.complete()
-	hs.until("the newer completions", func() bool { return a.pluginPick.open })
-	items := a.pluginPick.items
+	hs.until("the newer completions", func() bool { return (len(a.completion.items) > 0) })
+	items := a.completion.items
 	releaseLate(hs)
-	if !a.pluginPick.open || &a.pluginPick.items[0] != &items[0] {
+	if !(len(a.completion.items) > 0) || &a.completion.items[0] != &items[0] {
 		t.Fatal("an older answer replaced or closed the newer box")
 	}
-	a.closePluginPicker(-1)
+	a.closeCompletion()
 	hs.settle()
 
 	// The caret moved on.
@@ -155,14 +155,14 @@ func TestCompletionAnswerTooLate(t *testing.T) {
 	a.showHover()
 	hs.until("the hover", func() bool { return a.hover != nil })
 	releaseLate(hs)
-	if !a.pluginPick.open || a.pluginPick.items[0].Label != "println" {
-		t.Fatalf("after a hover, completions %v", a.pluginPick.open)
+	if !(len(a.completion.items) > 0) || a.completion.items[0].Label != "println" {
+		t.Fatalf("after a hover, completions %v", (len(a.completion.items) > 0))
 	}
-	a.closePluginPicker(-1)
+	a.closeCompletion()
 	a.hover = nil
 	hs.settle()
 
-	// The workspace switched.
+	// The workspace switched, which stops the server it asked, held.
 	key := a.root + "\x00fake.server"
 	other := workspaceFixture(t)
 	// Its server ends before the folder is removed, as Windows asks.
@@ -170,10 +170,16 @@ func TestCompletionAnswerTooLate(t *testing.T) {
 	hs.place(d, 5, 5)
 	a.complete()
 	holdLate(hs)
+	old := serverOf(key)
 	a.switchFolder(other)
 	hs.settle()
-	if _, err := serverOf(key).live().Call(context.Background(), "test/release", nil); err != nil {
-		t.Fatal(err)
+	if serverOf(key) != nil {
+		t.Fatal("the folder left kept its server")
+	}
+	select {
+	case <-old.client.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the folder left's server still runs")
 	}
 	hs.held--
 	hs.settle()
@@ -195,9 +201,9 @@ func TestHoverAndCompletionAcrossRestart(t *testing.T) {
 		hs.held--
 		serverUp(hs)
 		hs.settle()
-		if a.hover != nil || a.pluginPick.open || told(hs, "Nothing to show here") || told(hs, "No completions here") ||
+		if a.hover != nil || (len(a.completion.items) > 0) || told(hs, "Nothing to show here") || told(hs, "No completions here") ||
 			told(hs, "The language server isn't running") {
-			t.Fatalf("after a restart: card %v, box %v, %q", a.hover != nil, a.pluginPick.open, hs.tt.Texts())
+			t.Fatalf("after a restart: card %v, box %v, %q", a.hover != nil, (len(a.completion.items) > 0), hs.tt.Texts())
 		}
 	}
 }
@@ -222,7 +228,7 @@ func TestHoverAndCompletionCurrentAnswers(t *testing.T) {
 	hs.place(d, 38, 38)
 	a.complete()
 	hs.until("no completions told", func() bool { return told(hs, "No completions here") })
-	if a.pluginPick.open {
+	if len(a.completion.items) > 0 {
 		t.Fatal("empty completions opened a box")
 	}
 
@@ -234,7 +240,7 @@ func TestHoverAndCompletionCurrentAnswers(t *testing.T) {
 	c.Close()
 	hs.held--
 	hs.until("the stopped server told", func() bool { return told(hs, "The language server isn't running") })
-	if a.pluginPick.open {
+	if len(a.completion.items) > 0 {
 		t.Fatal("a stopped server opened a box")
 	}
 }

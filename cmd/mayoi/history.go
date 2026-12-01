@@ -108,6 +108,7 @@ func (d *document) observe() {
 	}
 	t.keepClosers(h.snap)
 	t.followChange(old, h.snap, min(sel[0], sel[1]))
+	t.completionTyped = true
 }
 
 // pushTyping makes the step of undo for typing at now: a new one, unless

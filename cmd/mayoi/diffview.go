@@ -2544,6 +2544,10 @@ func (a *app) diffInput(v *diffView, ev ui.InputEvent) bool {
 	if a.typingNote() {
 		return false
 	}
+	// The Windows title bar leaves the Copy shortcut to the focused pane.
+	if hostOS == "windows" && ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyC && ev.Mods == ui.Ctrl {
+		ev = ui.InputEvent{Kind: ui.InputCommand, Text: "copy"}
+	}
 	a.endHiddenDiffEdit(v)
 	if ev.Kind == ui.InputKeyDown && v.edited != nil {
 		switch m := ev.Mods; {

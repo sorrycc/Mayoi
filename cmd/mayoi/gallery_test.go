@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/git"
+	"mayoi/internal/lsp"
 	"mayoi/internal/settings"
 	"mayoi/locales"
 )
@@ -39,6 +40,18 @@ var galleryStates = []struct {
 }{
 	{"empty", func(hs *harness) {}},
 	{"editor", func(hs *harness) { hs.a.openFile(hs.path("main.go"), true) }},
+	{"completion", func(hs *harness) {
+		hs.a.openFile(hs.path("main.go"), true)
+		hs.settle()
+		d := hs.a.activeEditor()
+		at := strings.Index(d.buf.String(), "fmt.Println") + 4
+		hs.place(d, at, at)
+		hs.a.completion = completionSuggest{ed: d, caret: at, from: at, current: func() bool { return true }, items: []lsp.CompletionItem{
+			{Label: "Print", Kind: 3, Detail: "func(a ...any) (n int, err error)"},
+			{Label: "Printf", Kind: 3, Detail: "func(format string, a ...any) (n int, err error)"},
+			{Label: "Println", Kind: 3, Detail: "func(a ...any) (n int, err error)"},
+		}}
+	}},
 	{"language-picker", func(hs *harness) {
 		hs.a.newFile()
 		hs.a.openLanguagePicker()

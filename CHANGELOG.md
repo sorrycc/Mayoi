@@ -3,7 +3,7 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
-## Unreleased
+## 0.23.8
 
 - On Windows, `Ctrl+C` copies selected text in Git diffs.
 - Code completions appear beside the caret while typing or with `⌃Space`.

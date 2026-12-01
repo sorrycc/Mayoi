@@ -105,6 +105,7 @@ type document struct {
 	widest        int
 	widestVersion uint64
 	diskGone      bool // the file was removed from the disk
+	diskTold      bool // a toast said the file changed on disk under changes of its own
 	autoSave      autoSave
 
 	// sync is where the document is in reading and writing its file, and
@@ -408,7 +409,16 @@ func (d *document) name() string {
 	return filepath.Base(d.path)
 }
 
-func (d *document) dirty() bool { return d.buf.Version() != d.saved || d.crlf != d.diskCRLF }
+// dirty reports whether the document has changes not on disk. An untitled
+// document that started empty is clean whenever it is empty again, however
+// it got there, so closing it asks nothing.
+func (d *document) dirty() bool {
+	snap := d.buf.Snapshot()
+	if d.path == "" && d.savedSnap.Len() == 0 && snap.Len() == 0 {
+		return d.crlf != d.diskCRLF
+	}
+	return snap.Version() != d.saved || d.crlf != d.diskCRLF
+}
 
 // unread reports whether the text of a document is not read yet,
 // or could not be.
@@ -525,6 +535,7 @@ func (d *document) encode() (ui.TextSnapshot, []byte, error) {
 // wrote marks the text snap, with line endings crlf, the file's.
 func (d *document) wrote(snap ui.TextSnapshot, crlf bool) {
 	d.savedSnap, d.saved = snap, snap.Version()
+	d.diskTold = false
 	d.diskCRLF = crlf
 }
 

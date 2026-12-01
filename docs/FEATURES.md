@@ -337,13 +337,33 @@ file, its header stays at the top of the view with its buttons, and a click ther
 **Git → Compare Two Files…** compares two local files directly, including files outside the current repository. The
 tab names the left and right paths, and each changed block has **Accept Left** and **Accept Right** arrows. Accepting
 a side opens or reuses that file's document and records one undoable edit; save it from the file tab when ready. This
-comparison reads and writes local documents only and does not stage Git changes.
+comparison reads and writes local documents only and does not stage Git changes. In the Explorer, choose two files
+and **Compare Files**, or **Select for Compare** one and **Compare with Selected** on another.
+
+The editor's menu has **Compare With**: **Clipboard** compares the clipboard with the selection, or with the whole file
+when nothing is selected; **Branch…** and **Revision…** pick a branch, or a commit that changed the file, and compare
+the file as it has it with the file as it is. **Compare with Local** on a commit of a file's history does the same for
+that commit. The other side reads only; the file's side is its document, edited in the diff as in its tab. When a file
+with unsaved edits changes on disk, a toast says so once, with **Compare** to see the disk's version beside yours.
+
+**Swap Sides**, in the toolbar or the command palette, shows a comparison of two files, two buffers or two commits the
+other way round. While editing a comparison whose two sides are files, `F6` (**Go to Other Side of Diff**) moves the
+caret across, to the line opposite.
+
+A changed image shows its two versions side by side with their sizes, or, from the toolbar's **Images** menu, one over
+the other: **Swipe** shows the old version left of a line the pointer moves and the new right of it, and **Onion Skin**
+fades the new over the old as far as the pointer is across.
+
+Within a change, a line edited faces the line it was edited from, matched by the words they share, and lines added
+or removed among them stand on their own; each such line, and each run of lines between them, is a change of its own,
+which the navigation, the arrows and staging take alone. Lines with nothing in common stay one change.
 
 Removed and added lines show in one column, or side by side with the lines of a change across from each other. Side by
 side, a gutter between the sides joins each change's lines on the left to its lines on the right with a band, which
 curves where the sides stand apart, and holds the change's arrows; pointing at an arrow lights the lines it takes. The
 layout button in the breadcrumbs chooses side by side, one column, or side by side when each side has room for 80
-columns, which is the default. Words that changed within a line are tinted,
+columns, which is the default. Words that changed within a line are tinted (or characters, the lines alone, or
+nothing, as the toolbar's **Highlight** says),
 and a bar along the left is brightest for the change you are on. Long lines wrap as the editor's do: **Word Wrap**
 sets them all, and ⌥Z or the wrap button just the tab.
 
@@ -897,7 +917,14 @@ otherwise into `/usr/local/bin`, which asks for your password. On Windows, it in
   tab.
 - `mayoi <file>` opens a file in the window whose folder contains it.
 - `mayoi -g <file:line[:column]>` opens a file with the caret at a line and column.
-- `mayoi -d <file> <file>` compares two files, side by side or inline as the diffs are set to show.
+- `mayoi -d <file> <file>` compares two files, side by side or inline as the diffs are set to show. With `-w` it
+  returns once the diff's tab closes, so that `git config difftool.mayoi.cmd 'mayoi -w -d "$LOCAL" "$REMOTE"'`
+  makes Mayoi `git difftool`.
+- `mayoi -m <local> <remote> <base> <result>` merges two files in Mayoi's three-way merge, the result written to the
+  last file. **Mark Resolved** saves it and closes the tab, which with `-w` returns, so that
+  `git config mergetool.mayoi.cmd 'mayoi -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'` makes Mayoi `git mergetool`.
+  The merge's **Apply** menu also has **Resolve Simple Conflicts**, which merges word by word the conflicts whose
+  sides changed different words, and **Compare Contents**, which compares two of Base, Ours, Theirs and the Result.
 - `mayoi -n [folder or file]...` opens them in a new window, and with nothing, a new empty window.
 - `mayoi -w <file>...` returns once the files are closed, so that `git config core.editor "mayoi -w"` edits commit
   messages in Mayoi.

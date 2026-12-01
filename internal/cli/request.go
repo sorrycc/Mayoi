@@ -24,10 +24,15 @@ type Request struct {
 	Paths []Target `json:"paths,omitempty"`
 	// NewWindow opens them in a new window.
 	NewWindow bool `json:"newWindow,omitempty"`
-	// Wait holds the answer until the files of Paths are closed.
+	// Wait holds the answer until the files of Paths are closed, or the
+	// tab of Diff or Merge.
 	Wait bool `json:"wait,omitempty"`
 	// Diff is two files to compare.
 	Diff []string `json:"diff,omitempty"`
+	// Merge is the files of a three-way merge, as git mergetool hands
+	// them over: the two sides, the base they came from, and the file the
+	// result goes to.
+	Merge []string `json:"merge,omitempty"`
 	// Remote is a folder on an SSH host, host:/path.
 	Remote string `json:"remote,omitempty"`
 	// Run are commands to run, in order.
@@ -108,7 +113,7 @@ type Reply struct {
 // Plain reports whether the request only opens folders and files, which
 // starting the app with them does as well.
 func (r Request) Plain() bool {
-	if r.Window != "" || r.NewWindow || r.Wait || r.Diff != nil || r.Remote != "" || r.Run != nil || r.List || r.Settings != nil || r.DisablePlugins {
+	if r.Window != "" || r.NewWindow || r.Wait || r.Diff != nil || r.Merge != nil || r.Remote != "" || r.Run != nil || r.List || r.Settings != nil || r.DisablePlugins {
 		return false
 	}
 	for _, t := range r.Paths {
@@ -136,8 +141,10 @@ Opens folders and files in Mayoi, starting it if it isn't running.
 Options:
   -g, --goto <file:line[:column]>  Open a file at a line and column
   -d, --diff <file> <file>         Compare two files
+  -m, --merge <local> <remote> <base> <result>
+                                   Merge two files, and write the result
   -n, --new-window                 Open in a new window
-  -w, --wait                       Wait for the files to be closed
+  -w, --wait                       Wait for the files, diff or merge to be closed
   -f, --folder                     Act on the current folder's own settings
       --remote <host:/path>        Open a folder on an SSH host
       --window <folder>            Act on the window that has the folder open
@@ -168,6 +175,8 @@ Examples:
   mayoi .
   mayoi -g main.go:42:7
   mayoi -d old.txt new.txt
+  git config difftool.mayoi.cmd 'mayoi -w -d "$LOCAL" "$REMOTE"'
+  git config mergetool.mayoi.cmd 'mayoi -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
   git config core.editor "mayoi -w"
   mayoi run view.terminal git.pull
   mayoi run view.theme.claude
@@ -264,6 +273,12 @@ func Parse(args []string, cwd string) (Request, error) {
 			}
 			r.Diff = []string{abs(args[i+1]), abs(args[i+2])}
 			i += 2
+		case "-m", "--merge":
+			if i+4 >= len(args) {
+				return r, errors.New("--merge needs four files: local, remote, base and result")
+			}
+			r.Merge = []string{abs(args[i+1]), abs(args[i+2]), abs(args[i+3]), abs(args[i+4])}
+			i += 4
 		case "--remote":
 			v := get()
 			if err == nil {
@@ -294,19 +309,21 @@ func Parse(args []string, cwd string) (Request, error) {
 	case sub == "run" && len(r.Run) == 0:
 		return r, errors.New("run needs a command: mayoi commands lists them")
 	case sub == "settings":
-		if r.Paths != nil || r.Diff != nil || r.Remote != "" || r.NewWindow || r.Wait || r.Window != "" || r.DisablePlugins {
+		if r.Paths != nil || r.Diff != nil || r.Merge != nil || r.Remote != "" || r.NewWindow || r.Wait || r.Window != "" || r.DisablePlugins {
 			return r, errors.New("settings takes only its preferences, and --folder")
 		}
 		if err := r.Settings.check(); err != nil {
 			return r, err
 		}
 		r.Settings.resolve(abs)
-	case sub != "" && (r.Paths != nil || r.Diff != nil || r.Remote != "" || r.NewWindow || r.Wait):
+	case sub != "" && (r.Paths != nil || r.Diff != nil || r.Merge != nil || r.Remote != "" || r.NewWindow || r.Wait):
 		return r, fmt.Errorf("%s takes only --window", sub)
-	case r.Wait && len(r.Paths) == 0:
+	case r.Wait && len(r.Paths) == 0 && r.Diff == nil && r.Merge == nil:
 		return r, errors.New("--wait needs a file to wait for")
-	case r.Diff != nil && (r.Paths != nil || r.Remote != ""):
+	case r.Diff != nil && (r.Paths != nil || r.Remote != "" || r.Merge != nil):
 		return r, errors.New("--diff opens nothing else")
+	case r.Merge != nil && (r.Paths != nil || r.Remote != ""):
+		return r, errors.New("--merge opens nothing else")
 	}
 	return r, nil
 }

@@ -36,7 +36,7 @@ func (f *diffFile) writableSide(side int) bool {
 		return false
 	}
 	if f.buffers != nil {
-		return !f.buffers.closed[side]
+		return !f.buffers.closed[side] && !f.buffers.fixed(side)
 	}
 	return side == 1 && (f.base == diffIndex || f.base == diffHead)
 }
@@ -374,6 +374,23 @@ func (a *app) diffCaretByRow(v *diffView, e *diffEdit, down, extend bool) {
 	cs, _ := snap.LineRange(snap.LineAt(caret))
 	at := s + min(caret-cs, en-s)
 	e.diffCaretTo(at, extend)
+}
+
+// diffOtherSide moves the caret of the diff shown to its other side, on
+// the line across from it, where the file's two sides can be edited.
+func (a *app) diffOtherSide() {
+	t := a.activeTab()
+	if t == nil || t.diff == nil {
+		return
+	}
+	v := t.diff
+	e := v.editing
+	if e == nil || !v.split || !e.f.writableSide(1-e.side) {
+		return
+	}
+	if i := v.caretRow(e); i >= 0 {
+		a.diffAction(v, func() { a.beginDiffEditSide(v, i, 1-e.side) })
+	}
 }
 
 // caretRow returns the row of a diff that shows the line the caret of an

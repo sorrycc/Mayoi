@@ -25,6 +25,79 @@ func untitledApp(t *testing.T, s *settings.Settings, root string, h *fakeHost, c
 	return a, tt
 }
 
+func TestEmptyUntitledClosesWithoutAsking(t *testing.T) {
+	for _, text := range []string{"", "hello", "你好🙂\ntext", " \t\n"} {
+		t.Run(text, func(t *testing.T) {
+			hs := newHarness(t, false)
+			a := hs.a
+			a.newFile()
+			hs.settle()
+			d := a.activeEditor()
+			if text != "" {
+				hs.tt.Type(text)
+				hs.settle()
+				if !d.dirty() {
+					t.Fatal("clean after typing")
+				}
+				// A caret move gives the deletion its own undo step.
+				hs.key(0, ui.KeyLeft)
+				hs.key(ui.Cmd, ui.KeyA)
+				hs.key(0, ui.KeyBackspace)
+				expectText(t, d, "")
+				if d.dirty() {
+					t.Fatal("dirty after deleting all text")
+				}
+				hs.key(ui.Cmd, ui.KeyZ)
+				expectText(t, d, text)
+				if !d.dirty() {
+					t.Fatal("clean after undoing the deletion")
+				}
+				hs.key(ui.Cmd|ui.Shift, ui.KeyZ)
+			}
+			expectText(t, d, "")
+			if d.dirty() {
+				t.Fatal("empty untitled document is dirty")
+			}
+			tab, closed := a.activeTab(), false
+			a.closeTab(tab, func() { closed = true }, nil)
+			if col, _ := a.locate(tab); col != nil || !closed || len(hs.h.asked) != 0 {
+				t.Fatalf("closed %v, tab remains %v, asked %v", closed, col != nil, hs.h.asked)
+			}
+		})
+	}
+}
+
+func TestNonemptyUntitledAsksBeforeClosing(t *testing.T) {
+	for _, text := range []string{"text", " ", "\t", "\n"} {
+		t.Run(text, func(t *testing.T) {
+			hs := newHarness(t, false)
+			a := hs.a
+			a.newFile()
+			hs.settle()
+			hs.tt.Type(text)
+			hs.settle()
+			hs.h.choice = 2
+			tab := a.activeTab()
+			a.closeTab(tab, nil, nil)
+			if col, _ := a.locate(tab); col == nil || len(hs.h.asked) != 1 {
+				t.Fatalf("tab remains %v, asked %v", col != nil, hs.h.asked)
+			}
+		})
+	}
+}
+
+func TestDeletingCleanContentStaysDirty(t *testing.T) {
+	for _, path := range []string{"", "saved.txt"} {
+		t.Run(path, func(t *testing.T) {
+			d := newDocument(1, path, "original content", nil)
+			d.buf.Replace(0, d.buf.Len(), "")
+			if !d.dirty() {
+				t.Fatal("deleting a nonempty clean baseline lost its unsaved changes")
+			}
+		})
+	}
+}
+
 // Quitting keeps the text of the untitled documents rather than asking
 // where to save them, and the next start opens them again, changed, with
 // their names; an empty one is not kept.

@@ -108,7 +108,7 @@ takes its default.
 | `diffEditMode`          | `false`       | `true`, `false`                                                | **Settings → Diffs and Merges**            |
 | `diffHistoryOnly`       | `true`        | `true`, `false`                                                | A diff's **Only Selected Paths** button    |
 | `diffCrossFiles`        | `""`          | `""` (say it, and cross on one more step), `"always"`, `"never"` | Only this file                            |
-| `diffHighlight`         | `""`          | `""` (changed words), `"line"`, `"char"`                       | A diff's **Highlight** menu                |
+| `diffHighlight`         | `""`          | `""` (changed words), `"line"`, `"char"`, `"none"`             | A diff's **Highlight** menu                |
 | `diffWhitespace`        | `""`          | `""` (exact), `"eol"`, `"all"`, `"blank"`                      | A diff's **Whitespace** menu               |
 | `diffContext`           | `3`           | `0` to `100` unchanged lines around each change                | A diff's **Context** menu                  |
 | `diffSyncScroll`        | `true`        | `true`, `false`                                                | A diff's **Synchronized Scrolling** menu   |
@@ -327,8 +327,9 @@ differ in width lines them up only roughly.
   in the Reading view. The buttons at the right
   of a tab's path, **⌥⌘V** and **⇧⌘V** switch a tab between them, and the choice of a tab is remembered for the
   session. `markdownPreview: true`, which older versions wrote, reads as `"reading"`.
-- **`diffHighlight`** chooses whether changed lines show word-level, character-level or line-level tinting. The
-  highlighting changes how a diff looks; block actions still use whole line hunks.
+- **`diffHighlight`** chooses whether changed lines show word-level, character-level or line-level tinting, or
+  none, which leaves the lines untinted with their marks and numbers. The highlighting changes how a diff looks;
+  block actions still use the diff's changes.
 - **`diffContext`** keeps that many unchanged lines around each diff hunk visible and folds the rest.
 - **`diffEditMode`** sets the default edit mode for local **Changes** and **Untracked** diffs. It is `false` by
   default: **Edit** starts off, and `i` or **Edit** enters editing. When `true`, **Edit on Click** shows until working

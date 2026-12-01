@@ -5,7 +5,23 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
-- Pasting into an empty, unrecognized document detects its language; clearing it allows a new detection.
+- Diffs pair each edited line with its old line, so a line inserted mid-change no longer shifts the rest.
+- A big change splits into smaller ones that `]` `[`, the arrows and staging each take on their own.
+- The diff toolbar names its Layout, Whitespace and Highlight choices, and counts differences when wide.
+- **Highlight → Do Not Highlight** leaves changed lines untinted, keeping their marks and numbers.
+- **Swap Sides** in the diff toolbar reverses a comparison of two files, buffers or commits.
+- `F6` moves the caret to the other side of a comparison of two files while editing in the diff.
+- The editor's **Compare With** menu compares the file with the clipboard, a branch or a revision.
+- **Compare with Local** on a commit in a file's history compares that version with the file now.
+- The Explorer compares two chosen files, or one with a file picked by **Select for Compare**.
+- A file that changes on disk while it has unsaved edits shows a toast with **Compare**.
+- Changed images show side by side, or swiped or onion-skinned from the toolbar's **Images** menu.
+- **Apply → Resolve Simple Conflicts** in a merge merges conflicts whose sides change different words.
+- The merge's **Compare Contents** compares Base, Ours, Theirs and the Result with each other.
+- `mayoi -m local remote base result` merges files, so Mayoi can be `git mergetool`.
+- `mayoi -w -d` waits for the diff to close, so Mayoi can be `git difftool`.
+- New untitled documents become unmodified when emptied, so closing them no longer asks to save.
+- Pasting JSON, XML, HTML, a shell script or Go into an empty plain-text document sets its language.
 
 ## 0.23.8
 

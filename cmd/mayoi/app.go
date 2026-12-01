@@ -251,7 +251,10 @@ type app struct {
 	gitClock     func() time.Time // nil uses real time; tests use the frame clock
 	repositories repositoryState
 	commitTools  commitTools
-	scm          scmState
+	// compareSelected is the file the Explorer's Select for Compare chose,
+	// which Compare with Selected compares another with.
+	compareSelected string
+	scm             scmState
 
 	// treeOpening follows the folders of the tree as they open.
 	treeOpening treeOpening
@@ -844,9 +847,16 @@ func (a *app) diskChanged(changed, removed []string) {
 		}
 		d := a.docs[i]
 		d.diskGone = false
+		if d.dirty() && !d.unread() && !d.diskTold && a.mergeTab(d.path) == nil {
+			// Once until it is saved or read again: what changed it may
+			// write it again and again.
+			d.diskTold = true
+			a.tell(note{message: locales.DiffChangedOnDisk(d.name()), label: locales.ButtonCompare(), action: func() { a.compareWithDisk(d) }})
+		}
 		if d.dirty() || d.unread() {
 			continue
 		}
+		d.diskTold = false
 		a.reloadDoc(d)
 	}
 	for _, p := range removed {

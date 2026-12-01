@@ -212,8 +212,9 @@ type Prefs struct {
 	// toggle says so for a tab whatever the setting.
 	DiffHistoryOnly bool `json:"diffHistoryOnly"`
 	// DiffHighlight is what a diff shows of a line that changed: "line"
-	// no more than the line, "char" the characters that changed, or ""
-	// the words that changed. What it shows is only so: a diff's block
+	// no more than the line, "char" the characters that changed, "none"
+	// not even the line, or "" the words that changed. What it shows is
+	// only so: a diff's block
 	// actions are for its hunks of lines, whatever it highlights.
 	DiffHighlight string `json:"diffHighlight,omitempty"`
 	// DiffWhitespace controls the comparison: "eol" ignores line-end
@@ -747,7 +748,7 @@ func (p *Prefs) normalize() {
 		p.TerminalFontSize = clamp(p.TerminalFontSize, 9, 28)
 	}
 	switch p.DiffHighlight {
-	case "line", "char":
+	case "line", "char", "none":
 	default:
 		p.DiffHighlight = ""
 	}

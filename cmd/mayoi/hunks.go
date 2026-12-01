@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -220,13 +221,27 @@ func (a *app) stageHunk(d *editor, h linediff.Hunk) {
 	}, nil)
 }
 
+// splitHunks returns the hunks of b against a cut as a diff shows them,
+// so that staging a change of a diff stages only its lines.
+func splitHunks(a, b []string) []linediff.Hunk {
+	return linediff.Split(a, b, linediff.Hunks(a, b))
+}
+
 // overlapping returns the hunks of hs whose lines of the new side meet
 // those of any of want: the same changes, found again among hunks of
-// texts read afresh.
+// texts read afresh. A hunk of want found among hs as it is takes only
+// itself, as the changes a diff splits touch the next.
 func overlapping(hs, want []linediff.Hunk) []linediff.Hunk {
 	var out []linediff.Hunk
 	for _, x := range hs {
 		for _, h := range want {
+			if slices.Contains(hs, h) {
+				if x == h {
+					out = append(out, x)
+					break
+				}
+				continue
+			}
 			over := x.B < h.B+h.BLen && h.B < x.B+x.BLen
 			if x.BLen == 0 || h.BLen == 0 {
 				over = x.B >= h.B && x.B <= h.B+h.BLen

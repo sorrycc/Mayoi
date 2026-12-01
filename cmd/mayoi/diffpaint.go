@@ -150,6 +150,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		v.commit.lines = card.lines
 	}
 	a.layoutRows(v, l)
+	a.endHiddenDiffEdit(v)
 	rows := v.rows
 	wrap := v.built.wrap
 	widest := 0
@@ -274,10 +275,16 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		Focusable().FocusRing(false).Label(locales.DiffPaneLabel())
 	// While the working tree side is edited, the input methods type for
 	// the caret the diff paints.
-	if e := v.editing; e != nil {
-		if rc, ok := a.diffCaretRect(v, e, l); ok {
-			pane.TextCaret(rc)
+	if e := v.editing; e != nil && !a.chording() {
+		rc, ok := a.diffCaretRect(v, e, l)
+		if !ok {
+			// EOF and a pending diff refresh may have no row; typing stays active.
+			rc = ui.Rect{X: l.textX, Y: editorPadY, W: 3, H: lineH}
+			if v.split && e.side == 1 {
+				rc.X += l.right()
+			}
 		}
+		pane.TextCaret(rc)
 	}
 	a.takeKeys(pane, placeDiff, func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputScroll && v.split && !a.settings.DiffSyncScroll && l.onRight(ev.X) {
@@ -291,8 +298,11 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		// The buttons of the file's header under the pointer, or chosen.
 		onSticky := func(y float32) bool { return sticky >= 0 && y >= stickyY && y < stickyY+lineH }
 		hovered, hoverRight := -1, false
+		var pointerX, pointerY float32
+		pointerOK := false
 		if box.Hovered() {
 			if x, y, ok := box.PointerPosition(); ok {
+				pointerX, pointerY, pointerOK = x, y, true
 				hovered = a.rowUnder(v, x, y, l)
 				hoverRight = v.split && l.onRight(x-v.scroll.X)
 				if onSticky(y) {
@@ -495,6 +505,9 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 			}
 			dim := func(col ui.Color) ui.Color { return col.Mix(p.editor, 0.55) }
 			neutral := p.gutter.Alpha(0.45)
+			// Highlight None leaves the lines changed untinted: their
+			// rails, marks and numbers still say so.
+			tinted := a.diffHighlightOf() != highlightNone
 			// A bar by the rail along the lines of each note.
 			notes := a.diffNotes(v)
 			noted := func(x, y, h float32, row diffRow, old bool) {
@@ -530,6 +543,8 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 				case rowNote:
 					// Said of the file, not a line of it: in the window's font.
 					uiText(pt, vx+l.textX, y, lineH, row.label, 12.5, 400, p.faint)
+				case rowImage:
+					a.paintDiffPictures(pt, v, file, ui.Rect{X: vx, Y: y, W: view.W, H: h}, r.X+pointerX, r.Y+pointerY, pointerOK)
 				case rowHunk:
 					pt.Fill(full, p.text.Alpha(0.035), 0)
 					rail(vx, y, h, neutral)
@@ -582,7 +597,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 									return
 								}
 								changed := row.hunk >= 0
-								if changed {
+								if changed && tinted {
 									pt.Fill(ui.Rect{X: x0, Y: ys, W: w, H: hs}, tint.Alpha(0.16), 0)
 								}
 								peer := -1
@@ -628,7 +643,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 					if row.new < 0 {
 						tint = p.removed
 					}
-					if changed {
+					if changed && tinted {
 						pt.Fill(ui.Rect{X: r.X, Y: y, W: max(r.W, view.W), H: h}, tint.Alpha(0.16), 0)
 					}
 					n, newSide := row.line()
@@ -884,7 +899,7 @@ func (a *app) paintFileHeader(pt *ui.Painter, f *diffFile, r ui.Rect, hovered bo
 	x += 18
 	name := filepath.Base(f.path)
 	icon, iconCol := entryIcon(p, f.entry, name)
-	pt.Icon(icon, ui.Rect{X: x, Y: mid - 7, W: 14, H: 14}, iconCol)
+	paintIcon(pt, icon, ui.Rect{X: x, Y: mid - 7, W: 14, H: 14}, iconCol)
 	x += 20
 	rel := a.relOrPath(f.path)
 	if f.buffers != nil {
@@ -1659,7 +1674,7 @@ type diffSpanKey struct {
 // side: none for the whole lines, the words, or the characters that
 // changed. The file keeps the spans, as it compared the pair last.
 func diffSpans(file *diffFile, newSide bool, n, peer int, h diffHighlight) []linediff.Span {
-	if peer < 0 || h == highlightLine {
+	if peer < 0 || h == highlightLine || h == highlightNone {
 		return nil
 	}
 	old, new := n, peer
@@ -1831,7 +1846,7 @@ func (a *app) fileButtons(c *ui.Context, v *diffView, f *diffFile, right, y floa
 	var bs []button
 	if f.buffers != nil {
 		for side, id := range f.buffers.ids {
-			if f.buffers.closed[side] {
+			if f.buffers.closed[side] || f.buffers.fixed(side) {
 				continue
 			}
 			label := locales.DiffOpenLeft()

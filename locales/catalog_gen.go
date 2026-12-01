@@ -2478,6 +2478,36 @@ func (msgs Messages) CmdGitCompareFiles() string {
 	return Catalog.Format(msgs.locale, "cmdGitCompareFiles", nil)
 }
 
+// CmdGitCompareClipboard says "Compare with Clipboard"
+// in the language the app shows.
+func CmdGitCompareClipboard() string { return In(i18n.Locale()).CmdGitCompareClipboard() }
+
+// CmdGitCompareClipboard says "Compare with Clipboard"
+// in the language of msgs.
+func (msgs Messages) CmdGitCompareClipboard() string {
+	return Catalog.Format(msgs.locale, "cmdGitCompareClipboard", nil)
+}
+
+// CmdGitCompareBranch says "Compare with Branch…"
+// in the language the app shows.
+func CmdGitCompareBranch() string { return In(i18n.Locale()).CmdGitCompareBranch() }
+
+// CmdGitCompareBranch says "Compare with Branch…"
+// in the language of msgs.
+func (msgs Messages) CmdGitCompareBranch() string {
+	return Catalog.Format(msgs.locale, "cmdGitCompareBranch", nil)
+}
+
+// CmdGitCompareRevision says "Compare with Revision…"
+// in the language the app shows.
+func CmdGitCompareRevision() string { return In(i18n.Locale()).CmdGitCompareRevision() }
+
+// CmdGitCompareRevision says "Compare with Revision…"
+// in the language of msgs.
+func (msgs Messages) CmdGitCompareRevision() string {
+	return Catalog.Format(msgs.locale, "cmdGitCompareRevision", nil)
+}
+
 // CmdGitConflictFiles says "Show the Files in Conflict"
 // in the language the app shows.
 func CmdGitConflictFiles() string { return In(i18n.Locale()).CmdGitConflictFiles() }
@@ -2606,6 +2636,26 @@ func CmdGitPrevFile() string { return In(i18n.Locale()).CmdGitPrevFile() }
 // in the language of msgs.
 func (msgs Messages) CmdGitPrevFile() string {
 	return Catalog.Format(msgs.locale, "cmdGitPrevFile", nil)
+}
+
+// CmdGitDiffOtherSide says "Go to Other Side of Diff"
+// in the language the app shows.
+func CmdGitDiffOtherSide() string { return In(i18n.Locale()).CmdGitDiffOtherSide() }
+
+// CmdGitDiffOtherSide says "Go to Other Side of Diff"
+// in the language of msgs.
+func (msgs Messages) CmdGitDiffOtherSide() string {
+	return Catalog.Format(msgs.locale, "cmdGitDiffOtherSide", nil)
+}
+
+// CmdGitSwapSides says "Swap Sides of Diff"
+// in the language the app shows.
+func CmdGitSwapSides() string { return In(i18n.Locale()).CmdGitSwapSides() }
+
+// CmdGitSwapSides says "Swap Sides of Diff"
+// in the language of msgs.
+func (msgs Messages) CmdGitSwapSides() string {
+	return Catalog.Format(msgs.locale, "cmdGitSwapSides", nil)
 }
 
 // CmdGitToggleCommitFiles says "Show Files of Commits"
@@ -4472,6 +4522,38 @@ func (msgs Messages) CommitCompareWithSelected(hash string) string {
 	return Catalog.Format(msgs.locale, "commitCompareWithSelected", map[string]any{"hash": hash})
 }
 
+// CommitCompareWithLocal says "Compare with Local"
+// in the language the app shows.
+func CommitCompareWithLocal() string { return In(i18n.Locale()).CommitCompareWithLocal() }
+
+// CommitCompareWithLocal says "Compare with Local"
+// in the language of msgs.
+func (msgs Messages) CommitCompareWithLocal() string {
+	return Catalog.Format(msgs.locale, "commitCompareWithLocal", nil)
+}
+
+// ExplorerCompareFiles says "Compare Files"
+// in the language the app shows.
+func ExplorerCompareFiles() string { return In(i18n.Locale()).ExplorerCompareFiles() }
+
+// ExplorerCompareFiles says "Compare Files"
+// in the language of msgs.
+func (msgs Messages) ExplorerCompareFiles() string {
+	return Catalog.Format(msgs.locale, "explorerCompareFiles", nil)
+}
+
+// ExplorerCompareWithSelected says "Compare with Selected ({name})"
+// in the language the app shows.
+func ExplorerCompareWithSelected(name string) string {
+	return In(i18n.Locale()).ExplorerCompareWithSelected(name)
+}
+
+// ExplorerCompareWithSelected says "Compare with Selected ({name})"
+// in the language of msgs.
+func (msgs Messages) ExplorerCompareWithSelected(name string) string {
+	return Catalog.Format(msgs.locale, "explorerCompareWithSelected", map[string]any{"name": name})
+}
+
 // CommitCopyPatch says "Copy Changes (Patch)"
 // in the language the app shows.
 func CommitCopyPatch() string { return In(i18n.Locale()).CommitCopyPatch() }
@@ -4584,6 +4666,16 @@ func (msgs Messages) CopiedCode() string {
 	return Catalog.Format(msgs.locale, "copiedCode", nil)
 }
 
+// CopiedDiagnostic says "Copied the diagnostic"
+// in the language the app shows.
+func CopiedDiagnostic() string { return In(i18n.Locale()).CopiedDiagnostic() }
+
+// CopiedDiagnostic says "Copied the diagnostic"
+// in the language of msgs.
+func (msgs Messages) CopiedDiagnostic() string {
+	return Catalog.Format(msgs.locale, "copiedDiagnostic", nil)
+}
+
 // CopiedCommitHashes says "{count, plural, one {Copied # commit hash} other {Copied # commit hashes}}"
 // in the language the app shows.
 func CopiedCommitHashes(count int) string { return In(i18n.Locale()).CopiedCommitHashes(count) }
@@ -4652,6 +4744,16 @@ func CopyCode() string { return In(i18n.Locale()).CopyCode() }
 // in the language of msgs.
 func (msgs Messages) CopyCode() string {
 	return Catalog.Format(msgs.locale, "copyCode", nil)
+}
+
+// CopyDiagnostic says "Copy Diagnostic"
+// in the language the app shows.
+func CopyDiagnostic() string { return In(i18n.Locale()).CopyDiagnostic() }
+
+// CopyDiagnostic says "Copy Diagnostic"
+// in the language of msgs.
+func (msgs Messages) CopyDiagnostic() string {
+	return Catalog.Format(msgs.locale, "copyDiagnostic", nil)
 }
 
 // CopyCommitHash says "Copy Commit Hash"
@@ -5130,6 +5232,136 @@ func (msgs Messages) DiffChooseDifferent() string {
 	return Catalog.Format(msgs.locale, "diffChooseDifferent", nil)
 }
 
+// DiffClipboardEmpty says "The clipboard holds no text to compare."
+// in the language the app shows.
+func DiffClipboardEmpty() string { return In(i18n.Locale()).DiffClipboardEmpty() }
+
+// DiffClipboardEmpty says "The clipboard holds no text to compare."
+// in the language of msgs.
+func (msgs Messages) DiffClipboardEmpty() string {
+	return Catalog.Format(msgs.locale, "diffClipboardEmpty", nil)
+}
+
+// DiffClipboardName says "Clipboard"
+// in the language the app shows.
+func DiffClipboardName() string { return In(i18n.Locale()).DiffClipboardName() }
+
+// DiffClipboardName says "Clipboard"
+// in the language of msgs.
+func (msgs Messages) DiffClipboardName() string {
+	return Catalog.Format(msgs.locale, "diffClipboardName", nil)
+}
+
+// DiffSelectionOf says "Selection of {name}"
+// in the language the app shows.
+func DiffSelectionOf(name string) string { return In(i18n.Locale()).DiffSelectionOf(name) }
+
+// DiffSelectionOf says "Selection of {name}"
+// in the language of msgs.
+func (msgs Messages) DiffSelectionOf(name string) string {
+	return Catalog.Format(msgs.locale, "diffSelectionOf", map[string]any{"name": name})
+}
+
+// DiffCompareWithMenu says "Compare With"
+// in the language the app shows.
+func DiffCompareWithMenu() string { return In(i18n.Locale()).DiffCompareWithMenu() }
+
+// DiffCompareWithMenu says "Compare With"
+// in the language of msgs.
+func (msgs Messages) DiffCompareWithMenu() string {
+	return Catalog.Format(msgs.locale, "diffCompareWithMenu", nil)
+}
+
+// DiffBranchEllipsis says "Branch…"
+// in the language the app shows.
+func DiffBranchEllipsis() string { return In(i18n.Locale()).DiffBranchEllipsis() }
+
+// DiffBranchEllipsis says "Branch…"
+// in the language of msgs.
+func (msgs Messages) DiffBranchEllipsis() string {
+	return Catalog.Format(msgs.locale, "diffBranchEllipsis", nil)
+}
+
+// DiffRevisionEllipsis says "Revision…"
+// in the language the app shows.
+func DiffRevisionEllipsis() string { return In(i18n.Locale()).DiffRevisionEllipsis() }
+
+// DiffRevisionEllipsis says "Revision…"
+// in the language of msgs.
+func (msgs Messages) DiffRevisionEllipsis() string {
+	return Catalog.Format(msgs.locale, "diffRevisionEllipsis", nil)
+}
+
+// DiffPickBranch says "The branch to compare the file with"
+// in the language the app shows.
+func DiffPickBranch() string { return In(i18n.Locale()).DiffPickBranch() }
+
+// DiffPickBranch says "The branch to compare the file with"
+// in the language of msgs.
+func (msgs Messages) DiffPickBranch() string {
+	return Catalog.Format(msgs.locale, "diffPickBranch", nil)
+}
+
+// DiffPickRevision says "The commit to compare the file with"
+// in the language the app shows.
+func DiffPickRevision() string { return In(i18n.Locale()).DiffPickRevision() }
+
+// DiffPickRevision says "The commit to compare the file with"
+// in the language of msgs.
+func (msgs Messages) DiffPickRevision() string {
+	return Catalog.Format(msgs.locale, "diffPickRevision", nil)
+}
+
+// DiffNoRevisions says "No commit has {name} yet."
+// in the language the app shows.
+func DiffNoRevisions(name string) string { return In(i18n.Locale()).DiffNoRevisions(name) }
+
+// DiffNoRevisions says "No commit has {name} yet."
+// in the language of msgs.
+func (msgs Messages) DiffNoRevisions(name string) string {
+	return Catalog.Format(msgs.locale, "diffNoRevisions", map[string]any{"name": name})
+}
+
+// DiffNoFileAt says "{name} is not in {rev}."
+// in the language the app shows.
+func DiffNoFileAt(name string, rev string) string { return In(i18n.Locale()).DiffNoFileAt(name, rev) }
+
+// DiffNoFileAt says "{name} is not in {rev}."
+// in the language of msgs.
+func (msgs Messages) DiffNoFileAt(name string, rev string) string {
+	return Catalog.Format(msgs.locale, "diffNoFileAt", map[string]any{"name": name, "rev": rev})
+}
+
+// DiffNameAt says "{name} @ {rev}"
+// in the language the app shows.
+func DiffNameAt(name string, rev string) string { return In(i18n.Locale()).DiffNameAt(name, rev) }
+
+// DiffNameAt says "{name} @ {rev}"
+// in the language of msgs.
+func (msgs Messages) DiffNameAt(name string, rev string) string {
+	return Catalog.Format(msgs.locale, "diffNameAt", map[string]any{"name": name, "rev": rev})
+}
+
+// DiffOnDiskName says "{name} on Disk"
+// in the language the app shows.
+func DiffOnDiskName(name string) string { return In(i18n.Locale()).DiffOnDiskName(name) }
+
+// DiffOnDiskName says "{name} on Disk"
+// in the language of msgs.
+func (msgs Messages) DiffOnDiskName(name string) string {
+	return Catalog.Format(msgs.locale, "diffOnDiskName", map[string]any{"name": name})
+}
+
+// DiffChangedOnDisk says "{name} changed on disk while it has unsaved changes."
+// in the language the app shows.
+func DiffChangedOnDisk(name string) string { return In(i18n.Locale()).DiffChangedOnDisk(name) }
+
+// DiffChangedOnDisk says "{name} changed on disk while it has unsaved changes."
+// in the language of msgs.
+func (msgs Messages) DiffChangedOnDisk(name string) string {
+	return Catalog.Format(msgs.locale, "diffChangedOnDisk", map[string]any{"name": name})
+}
+
 // DiffCommitName says "Commit {hash}"
 // in the language the app shows.
 func DiffCommitName(hash string) string { return In(i18n.Locale()).DiffCommitName(hash) }
@@ -5178,6 +5410,16 @@ func DiffContextNone() string { return In(i18n.Locale()).DiffContextNone() }
 // in the language of msgs.
 func (msgs Messages) DiffContextNone() string {
 	return Catalog.Format(msgs.locale, "diffContextNone", nil)
+}
+
+// DiffCount says "{count, plural, one {# difference} other {# differences}}"
+// in the language the app shows.
+func DiffCount(count int) string { return In(i18n.Locale()).DiffCount(count) }
+
+// DiffCount says "{count, plural, one {# difference} other {# differences}}"
+// in the language of msgs.
+func (msgs Messages) DiffCount(count int) string {
+	return Catalog.Format(msgs.locale, "diffCount", map[string]any{"count": count})
 }
 
 // DiffCopiedLine says "Copied the line"
@@ -5292,6 +5534,16 @@ func (msgs Messages) DiffEditButtonActive() string {
 	return Catalog.Format(msgs.locale, "diffEditButtonActive", nil)
 }
 
+// DiffEditButtonReady says "Edit on Click"
+// in the language the app shows.
+func DiffEditButtonReady() string { return In(i18n.Locale()).DiffEditButtonReady() }
+
+// DiffEditButtonReady says "Edit on Click"
+// in the language of msgs.
+func (msgs Messages) DiffEditButtonReady() string {
+	return Catalog.Format(msgs.locale, "diffEditButtonReady", nil)
+}
+
 // DiffEditOnlyLocal says "Only the working tree side of a diff can be edited, and {name} has none here."
 // in the language the app shows.
 func DiffEditOnlyLocal(name string) string { return In(i18n.Locale()).DiffEditOnlyLocal(name) }
@@ -5362,6 +5614,16 @@ func (msgs Messages) DiffHighlightMenu() string {
 	return Catalog.Format(msgs.locale, "diffHighlightMenu", nil)
 }
 
+// DiffHighlightNone says "Do Not Highlight"
+// in the language the app shows.
+func DiffHighlightNone() string { return In(i18n.Locale()).DiffHighlightNone() }
+
+// DiffHighlightNone says "Do Not Highlight"
+// in the language of msgs.
+func (msgs Messages) DiffHighlightNone() string {
+	return Catalog.Format(msgs.locale, "diffHighlightNone", nil)
+}
+
 // DiffHighlightWords says "Highlight Words"
 // in the language the app shows.
 func DiffHighlightWords() string { return In(i18n.Locale()).DiffHighlightWords() }
@@ -5370,6 +5632,56 @@ func DiffHighlightWords() string { return In(i18n.Locale()).DiffHighlightWords()
 // in the language of msgs.
 func (msgs Messages) DiffHighlightWords() string {
 	return Catalog.Format(msgs.locale, "diffHighlightWords", nil)
+}
+
+// DiffImagesMenu says "Images"
+// in the language the app shows.
+func DiffImagesMenu() string { return In(i18n.Locale()).DiffImagesMenu() }
+
+// DiffImagesMenu says "Images"
+// in the language of msgs.
+func (msgs Messages) DiffImagesMenu() string {
+	return Catalog.Format(msgs.locale, "diffImagesMenu", nil)
+}
+
+// DiffImageSwipe says "Swipe"
+// in the language the app shows.
+func DiffImageSwipe() string { return In(i18n.Locale()).DiffImageSwipe() }
+
+// DiffImageSwipe says "Swipe"
+// in the language of msgs.
+func (msgs Messages) DiffImageSwipe() string {
+	return Catalog.Format(msgs.locale, "diffImageSwipe", nil)
+}
+
+// DiffImageOnion says "Onion Skin"
+// in the language the app shows.
+func DiffImageOnion() string { return In(i18n.Locale()).DiffImageOnion() }
+
+// DiffImageOnion says "Onion Skin"
+// in the language of msgs.
+func (msgs Messages) DiffImageOnion() string {
+	return Catalog.Format(msgs.locale, "diffImageOnion", nil)
+}
+
+// DiffImageSize says "{w} × {h}"
+// in the language the app shows.
+func DiffImageSize(w string, h string) string { return In(i18n.Locale()).DiffImageSize(w, h) }
+
+// DiffImageSize says "{w} × {h}"
+// in the language of msgs.
+func (msgs Messages) DiffImageSize(w string, h string) string {
+	return Catalog.Format(msgs.locale, "diffImageSize", map[string]any{"w": w, "h": h})
+}
+
+// DiffImageAbsent says "Not in this version"
+// in the language the app shows.
+func DiffImageAbsent() string { return In(i18n.Locale()).DiffImageAbsent() }
+
+// DiffImageAbsent says "Not in this version"
+// in the language of msgs.
+func (msgs Messages) DiffImageAbsent() string {
+	return Catalog.Format(msgs.locale, "diffImageAbsent", nil)
 }
 
 // DiffLayout says "Layout"
@@ -5788,6 +6100,16 @@ func DiffSyncScrollMenu() string { return In(i18n.Locale()).DiffSyncScrollMenu()
 // in the language of msgs.
 func (msgs Messages) DiffSyncScrollMenu() string {
 	return Catalog.Format(msgs.locale, "diffSyncScrollMenu", nil)
+}
+
+// DiffSwapSides says "Swap Sides"
+// in the language the app shows.
+func DiffSwapSides() string { return In(i18n.Locale()).DiffSwapSides() }
+
+// DiffSwapSides says "Swap Sides"
+// in the language of msgs.
+func (msgs Messages) DiffSwapSides() string {
+	return Catalog.Format(msgs.locale, "diffSwapSides", nil)
 }
 
 // DiffToggleWrap says "Toggle Word Wrap"
@@ -6430,6 +6752,16 @@ func FailSave(name string, err string) string { return In(i18n.Locale()).FailSav
 // in the language of msgs.
 func (msgs Messages) FailSave(name string, err string) string {
 	return Catalog.Format(msgs.locale, "failSave", map[string]any{"name": name, "err": err})
+}
+
+// FailAppIcon says "Could not show the icon: {err}. Mayoi shows its own."
+// in the language the app shows.
+func FailAppIcon(err string) string { return In(i18n.Locale()).FailAppIcon(err) }
+
+// FailAppIcon says "Could not show the icon: {err}. Mayoi shows its own."
+// in the language of msgs.
+func (msgs Messages) FailAppIcon(err string) string {
+	return Catalog.Format(msgs.locale, "failAppIcon", map[string]any{"err": err})
 }
 
 // FailStartHC says "Could not start the terminal in herdr-core, so it runs in Mayoi: {err}"
@@ -7294,6 +7626,16 @@ func (msgs Messages) MenuTheme() string {
 	return Catalog.Format(msgs.locale, "menuTheme", nil)
 }
 
+// MenuFileIconTheme says "File Icon Theme"
+// in the language the app shows.
+func MenuFileIconTheme() string { return In(i18n.Locale()).MenuFileIconTheme() }
+
+// MenuFileIconTheme says "File Icon Theme"
+// in the language of msgs.
+func (msgs Messages) MenuFileIconTheme() string {
+	return Catalog.Format(msgs.locale, "menuFileIconTheme", nil)
+}
+
 // MenuUpdateTo says "Update to {version}…"
 // in the language the app shows.
 func MenuUpdateTo(version string) string { return In(i18n.Locale()).MenuUpdateTo(version) }
@@ -7840,6 +8182,98 @@ func MergeResetBaseTip() string { return In(i18n.Locale()).MergeResetBaseTip() }
 // in the language of msgs.
 func (msgs Messages) MergeResetBaseTip() string {
 	return Catalog.Format(msgs.locale, "mergeResetBaseTip", nil)
+}
+
+// MergeResolveSimple says "Resolve Simple Conflicts"
+// in the language the app shows.
+func MergeResolveSimple() string { return In(i18n.Locale()).MergeResolveSimple() }
+
+// MergeResolveSimple says "Resolve Simple Conflicts"
+// in the language of msgs.
+func (msgs Messages) MergeResolveSimple() string {
+	return Catalog.Format(msgs.locale, "mergeResolveSimple", nil)
+}
+
+// MergeResolvedSimple says "{count, plural, one {Resolved # simple conflict} other {Resolved # simple conflicts}}"
+// in the language the app shows.
+func MergeResolvedSimple(count int) string { return In(i18n.Locale()).MergeResolvedSimple(count) }
+
+// MergeResolvedSimple says "{count, plural, one {Resolved # simple conflict} other {Resolved # simple conflicts}}"
+// in the language of msgs.
+func (msgs Messages) MergeResolvedSimple(count int) string {
+	return Catalog.Format(msgs.locale, "mergeResolvedSimple", map[string]any{"count": count})
+}
+
+// MergeResolvedNone says "No conflict is simple enough: each changes a word two ways."
+// in the language the app shows.
+func MergeResolvedNone() string { return In(i18n.Locale()).MergeResolvedNone() }
+
+// MergeResolvedNone says "No conflict is simple enough: each changes a word two ways."
+// in the language of msgs.
+func (msgs Messages) MergeResolvedNone() string {
+	return Catalog.Format(msgs.locale, "mergeResolvedNone", nil)
+}
+
+// MergeCompareContents says "Compare Contents"
+// in the language the app shows.
+func MergeCompareContents() string { return In(i18n.Locale()).MergeCompareContents() }
+
+// MergeCompareContents says "Compare Contents"
+// in the language of msgs.
+func (msgs Messages) MergeCompareContents() string {
+	return Catalog.Format(msgs.locale, "mergeCompareContents", nil)
+}
+
+// MergeCompareWith says "{left} with {right}"
+// in the language the app shows.
+func MergeCompareWith(left string, right string) string {
+	return In(i18n.Locale()).MergeCompareWith(left, right)
+}
+
+// MergeCompareWith says "{left} with {right}"
+// in the language of msgs.
+func (msgs Messages) MergeCompareWith(left string, right string) string {
+	return Catalog.Format(msgs.locale, "mergeCompareWith", map[string]any{"left": left, "right": right})
+}
+
+// MergeBaseName says "Base"
+// in the language the app shows.
+func MergeBaseName() string { return In(i18n.Locale()).MergeBaseName() }
+
+// MergeBaseName says "Base"
+// in the language of msgs.
+func (msgs Messages) MergeBaseName() string {
+	return Catalog.Format(msgs.locale, "mergeBaseName", nil)
+}
+
+// MergeOursName says "Ours"
+// in the language the app shows.
+func MergeOursName() string { return In(i18n.Locale()).MergeOursName() }
+
+// MergeOursName says "Ours"
+// in the language of msgs.
+func (msgs Messages) MergeOursName() string {
+	return Catalog.Format(msgs.locale, "mergeOursName", nil)
+}
+
+// MergeTheirsName says "Theirs"
+// in the language the app shows.
+func MergeTheirsName() string { return In(i18n.Locale()).MergeTheirsName() }
+
+// MergeTheirsName says "Theirs"
+// in the language of msgs.
+func (msgs Messages) MergeTheirsName() string {
+	return Catalog.Format(msgs.locale, "mergeTheirsName", nil)
+}
+
+// MergeResultName says "Result"
+// in the language the app shows.
+func MergeResultName() string { return In(i18n.Locale()).MergeResultName() }
+
+// MergeResultName says "Result"
+// in the language of msgs.
+func (msgs Messages) MergeResultName() string {
+	return Catalog.Format(msgs.locale, "mergeResultName", nil)
 }
 
 // MergeRestoreConflict says "Restore Conflict…"
@@ -14696,6 +15130,26 @@ func (msgs Messages) PrefsFontsShow() string {
 	return Catalog.Format(msgs.locale, "prefsFontsShow", nil)
 }
 
+// PrefsFontsMonospacedOnly says "Only Show Monospaced Fonts"
+// in the language the app shows.
+func PrefsFontsMonospacedOnly() string { return In(i18n.Locale()).PrefsFontsMonospacedOnly() }
+
+// PrefsFontsMonospacedOnly says "Only Show Monospaced Fonts"
+// in the language of msgs.
+func (msgs Messages) PrefsFontsMonospacedOnly() string {
+	return Catalog.Format(msgs.locale, "prefsFontsMonospacedOnly", nil)
+}
+
+// PrefsFontsNoMatches says "No matching fonts"
+// in the language the app shows.
+func PrefsFontsNoMatches() string { return In(i18n.Locale()).PrefsFontsNoMatches() }
+
+// PrefsFontsNoMatches says "No matching fonts"
+// in the language of msgs.
+func (msgs Messages) PrefsFontsNoMatches() string {
+	return Catalog.Format(msgs.locale, "prefsFontsNoMatches", nil)
+}
+
 // KeysWereReset says "Keys of {command} reset to default"
 // in the language the app shows.
 func KeysWereReset(command string) string { return In(i18n.Locale()).KeysWereReset(command) }
@@ -15176,6 +15630,68 @@ func (msgs Messages) PrefDescAppearance() string {
 	return Catalog.Format(msgs.locale, "prefDescAppearance", nil)
 }
 
+// PrefTitleIconTheme says "File Icon Theme"
+// in the language the app shows.
+func PrefTitleIconTheme() string { return In(i18n.Locale()).PrefTitleIconTheme() }
+
+// PrefTitleIconTheme says "File Icon Theme"
+// in the language of msgs.
+func (msgs Messages) PrefTitleIconTheme() string {
+	return Catalog.Format(msgs.locale, "prefTitleIconTheme", nil)
+}
+
+// PrefDescIconTheme says "The icons of files and folders: Mayoi's own, or those of an icon theme a plugin brings."
+// in the language the app shows.
+func PrefDescIconTheme() string { return In(i18n.Locale()).PrefDescIconTheme() }
+
+// PrefDescIconTheme says "The icons of files and folders: Mayoi's own, or those of an icon theme a plugin brings."
+// in the language of msgs.
+func (msgs Messages) PrefDescIconTheme() string {
+	return Catalog.Format(msgs.locale, "prefDescIconTheme", nil)
+}
+
+// PrefTitleIconThemeAssociations says "Icon Associations"
+// in the language the app shows.
+func PrefTitleIconThemeAssociations() string {
+	return In(i18n.Locale()).PrefTitleIconThemeAssociations()
+}
+
+// PrefTitleIconThemeAssociations says "Icon Associations"
+// in the language of msgs.
+func (msgs Messages) PrefTitleIconThemeAssociations() string {
+	return Catalog.Format(msgs.locale, "prefTitleIconThemeAssociations", nil)
+}
+
+// PrefDescIconThemeAssociations says "Icons of the icon theme for files and folders, by name, path or extension, edited in settings.json."
+// in the language the app shows.
+func PrefDescIconThemeAssociations() string { return In(i18n.Locale()).PrefDescIconThemeAssociations() }
+
+// PrefDescIconThemeAssociations says "Icons of the icon theme for files and folders, by name, path or extension, edited in settings.json."
+// in the language of msgs.
+func (msgs Messages) PrefDescIconThemeAssociations() string {
+	return Catalog.Format(msgs.locale, "prefDescIconThemeAssociations", nil)
+}
+
+// PrefTitleAppIcon says "App Icon"
+// in the language the app shows.
+func PrefTitleAppIcon() string { return In(i18n.Locale()).PrefTitleAppIcon() }
+
+// PrefTitleAppIcon says "App Icon"
+// in the language of msgs.
+func (msgs Messages) PrefTitleAppIcon() string {
+	return Catalog.Format(msgs.locale, "prefTitleAppIcon", nil)
+}
+
+// PrefDescAppIcon says "Mayoi's icon in the Dock and app switcher, or on its windows and taskbar, while it runs."
+// in the language the app shows.
+func PrefDescAppIcon() string { return In(i18n.Locale()).PrefDescAppIcon() }
+
+// PrefDescAppIcon says "Mayoi's icon in the Dock and app switcher, or on its windows and taskbar, while it runs."
+// in the language of msgs.
+func (msgs Messages) PrefDescAppIcon() string {
+	return Catalog.Format(msgs.locale, "prefDescAppIcon", nil)
+}
+
 // PrefTitleZoomLevel says "Window Zoom"
 // in the language the app shows.
 func PrefTitleZoomLevel() string { return In(i18n.Locale()).PrefTitleZoomLevel() }
@@ -15438,6 +15954,26 @@ func PrefDescWordWrap() string { return In(i18n.Locale()).PrefDescWordWrap() }
 // in the language of msgs.
 func (msgs Messages) PrefDescWordWrap() string {
 	return Catalog.Format(msgs.locale, "prefDescWordWrap", nil)
+}
+
+// PrefTitleColumnGuides says "Column Guides"
+// in the language the app shows.
+func PrefTitleColumnGuides() string { return In(i18n.Locale()).PrefTitleColumnGuides() }
+
+// PrefTitleColumnGuides says "Column Guides"
+// in the language of msgs.
+func (msgs Messages) PrefTitleColumnGuides() string {
+	return Catalog.Format(msgs.locale, "prefTitleColumnGuides", nil)
+}
+
+// PrefDescColumnGuides says "Shows vertical guides at the columns you choose, to help keep lines short, such as [80, 120]."
+// in the language the app shows.
+func PrefDescColumnGuides() string { return In(i18n.Locale()).PrefDescColumnGuides() }
+
+// PrefDescColumnGuides says "Shows vertical guides at the columns you choose, to help keep lines short, such as [80, 120]."
+// in the language of msgs.
+func (msgs Messages) PrefDescColumnGuides() string {
+	return Catalog.Format(msgs.locale, "prefDescColumnGuides", nil)
 }
 
 // PrefTitleTrimTrailingWhitespace says "Trim Trailing Whitespace"
@@ -15860,6 +16396,26 @@ func (msgs Messages) PrefDescDiffLayout() string {
 	return Catalog.Format(msgs.locale, "prefDescDiffLayout", nil)
 }
 
+// PrefTitleDiffEditMode says "Diff Edit Mode"
+// in the language the app shows.
+func PrefTitleDiffEditMode() string { return In(i18n.Locale()).PrefTitleDiffEditMode() }
+
+// PrefTitleDiffEditMode says "Diff Edit Mode"
+// in the language of msgs.
+func (msgs Messages) PrefTitleDiffEditMode() string {
+	return Catalog.Format(msgs.locale, "prefTitleDiffEditMode", nil)
+}
+
+// PrefDescDiffEditMode says "Start local Changes and Untracked diffs in edit mode. Off by default. The Edit button affects only the current diff f…"
+// in the language the app shows.
+func PrefDescDiffEditMode() string { return In(i18n.Locale()).PrefDescDiffEditMode() }
+
+// PrefDescDiffEditMode says "Start local Changes and Untracked diffs in edit mode. Off by default. The Edit button affects only the current diff f…"
+// in the language of msgs.
+func (msgs Messages) PrefDescDiffEditMode() string {
+	return Catalog.Format(msgs.locale, "prefDescDiffEditMode", nil)
+}
+
 // PrefTitleDiffHighlight says "Diff Highlight"
 // in the language the app shows.
 func PrefTitleDiffHighlight() string { return In(i18n.Locale()).PrefTitleDiffHighlight() }
@@ -15870,11 +16426,11 @@ func (msgs Messages) PrefTitleDiffHighlight() string {
 	return Catalog.Format(msgs.locale, "prefTitleDiffHighlight", nil)
 }
 
-// PrefDescDiffHighlight says "What a changed line shows: the words, the characters, or only the line."
+// PrefDescDiffHighlight says "What a changed line shows: the words, the characters, only the line, or nothing."
 // in the language the app shows.
 func PrefDescDiffHighlight() string { return In(i18n.Locale()).PrefDescDiffHighlight() }
 
-// PrefDescDiffHighlight says "What a changed line shows: the words, the characters, or only the line."
+// PrefDescDiffHighlight says "What a changed line shows: the words, the characters, only the line, or nothing."
 // in the language of msgs.
 func (msgs Messages) PrefDescDiffHighlight() string {
 	return Catalog.Format(msgs.locale, "prefDescDiffHighlight", nil)
@@ -16260,6 +16816,16 @@ func (msgs Messages) PrefDefaultAppearance() string {
 	return Catalog.Format(msgs.locale, "prefDefaultAppearance", nil)
 }
 
+// PrefDefaultAppIcon says "Default"
+// in the language the app shows.
+func PrefDefaultAppIcon() string { return In(i18n.Locale()).PrefDefaultAppIcon() }
+
+// PrefDefaultAppIcon says "Default"
+// in the language of msgs.
+func (msgs Messages) PrefDefaultAppIcon() string {
+	return Catalog.Format(msgs.locale, "prefDefaultAppIcon", nil)
+}
+
 // PrefDefaultPanelPosition says "Bottom"
 // in the language the app shows.
 func PrefDefaultPanelPosition() string { return In(i18n.Locale()).PrefDefaultPanelPosition() }
@@ -16450,6 +17016,16 @@ func (msgs Messages) PrefOptThemeGtavi() string {
 	return Catalog.Format(msgs.locale, "prefOptThemeGtavi", nil)
 }
 
+// PrefOptAppIconAmber says "Amber"
+// in the language the app shows.
+func PrefOptAppIconAmber() string { return In(i18n.Locale()).PrefOptAppIconAmber() }
+
+// PrefOptAppIconAmber says "Amber"
+// in the language of msgs.
+func (msgs Messages) PrefOptAppIconAmber() string {
+	return Catalog.Format(msgs.locale, "prefOptAppIconAmber", nil)
+}
+
 // PrefOptAppearanceLight says "Light"
 // in the language the app shows.
 func PrefOptAppearanceLight() string { return In(i18n.Locale()).PrefOptAppearanceLight() }
@@ -16548,6 +17124,16 @@ func PrefOptDiffHighlightChar() string { return In(i18n.Locale()).PrefOptDiffHig
 // in the language of msgs.
 func (msgs Messages) PrefOptDiffHighlightChar() string {
 	return Catalog.Format(msgs.locale, "prefOptDiffHighlightChar", nil)
+}
+
+// PrefOptDiffHighlightNone says "None"
+// in the language the app shows.
+func PrefOptDiffHighlightNone() string { return In(i18n.Locale()).PrefOptDiffHighlightNone() }
+
+// PrefOptDiffHighlightNone says "None"
+// in the language of msgs.
+func (msgs Messages) PrefOptDiffHighlightNone() string {
+	return Catalog.Format(msgs.locale, "prefOptDiffHighlightNone", nil)
 }
 
 // PrefOptDiffWhitespaceEol says "Ignore at line ends"
@@ -17834,6 +18420,16 @@ func (msgs Messages) PluginsThemes() string {
 	return Catalog.Format(msgs.locale, "pluginsThemes", nil)
 }
 
+// PluginsIconThemes says "File Icon Themes"
+// in the language the app shows.
+func PluginsIconThemes() string { return In(i18n.Locale()).PluginsIconThemes() }
+
+// PluginsIconThemes says "File Icon Themes"
+// in the language of msgs.
+func (msgs Messages) PluginsIconThemes() string {
+	return Catalog.Format(msgs.locale, "pluginsIconThemes", nil)
+}
+
 // PluginsLanguages says "Languages"
 // in the language the app shows.
 func PluginsLanguages() string { return In(i18n.Locale()).PluginsLanguages() }
@@ -18012,6 +18608,110 @@ func PrefTitleFormatOnSave() string { return In(i18n.Locale()).PrefTitleFormatOn
 // in the language of msgs.
 func (msgs Messages) PrefTitleFormatOnSave() string {
 	return Catalog.Format(msgs.locale, "prefTitleFormatOnSave", nil)
+}
+
+// PrefTitleOrganizeImportsOnSave says "LSP: Organize Imports on Save"
+// in the language the app shows.
+func PrefTitleOrganizeImportsOnSave() string {
+	return In(i18n.Locale()).PrefTitleOrganizeImportsOnSave()
+}
+
+// PrefTitleOrganizeImportsOnSave says "LSP: Organize Imports on Save"
+// in the language of msgs.
+func (msgs Messages) PrefTitleOrganizeImportsOnSave() string {
+	return Catalog.Format(msgs.locale, "prefTitleOrganizeImportsOnSave", nil)
+}
+
+// PrefDescOrganizeImportsOnSave says "Organizes imports through a supporting language server on manual saves, by language, as \"go\": true, or \"*\" for all la…"
+// in the language the app shows.
+func PrefDescOrganizeImportsOnSave() string { return In(i18n.Locale()).PrefDescOrganizeImportsOnSave() }
+
+// PrefDescOrganizeImportsOnSave says "Organizes imports through a supporting language server on manual saves, by language, as \"go\": true, or \"*\" for all la…"
+// in the language of msgs.
+func (msgs Messages) PrefDescOrganizeImportsOnSave() string {
+	return Catalog.Format(msgs.locale, "prefDescOrganizeImportsOnSave", nil)
+}
+
+// PrefTitleFixAllOnSave says "LSP: Fix All on Save"
+// in the language the app shows.
+func PrefTitleFixAllOnSave() string { return In(i18n.Locale()).PrefTitleFixAllOnSave() }
+
+// PrefTitleFixAllOnSave says "LSP: Fix All on Save"
+// in the language of msgs.
+func (msgs Messages) PrefTitleFixAllOnSave() string {
+	return Catalog.Format(msgs.locale, "prefTitleFixAllOnSave", nil)
+}
+
+// PrefDescFixAllOnSave says "Applies automatic fixes through a supporting language server on manual saves, by language, as \"go\": true, or \"*\" for …"
+// in the language the app shows.
+func PrefDescFixAllOnSave() string { return In(i18n.Locale()).PrefDescFixAllOnSave() }
+
+// PrefDescFixAllOnSave says "Applies automatic fixes through a supporting language server on manual saves, by language, as \"go\": true, or \"*\" for …"
+// in the language of msgs.
+func (msgs Messages) PrefDescFixAllOnSave() string {
+	return Catalog.Format(msgs.locale, "prefDescFixAllOnSave", nil)
+}
+
+// SaveActionOrganizeImports says "Organize Imports"
+// in the language the app shows.
+func SaveActionOrganizeImports() string { return In(i18n.Locale()).SaveActionOrganizeImports() }
+
+// SaveActionOrganizeImports says "Organize Imports"
+// in the language of msgs.
+func (msgs Messages) SaveActionOrganizeImports() string {
+	return Catalog.Format(msgs.locale, "saveActionOrganizeImports", nil)
+}
+
+// SaveActionFixAll says "Fix All"
+// in the language the app shows.
+func SaveActionFixAll() string { return In(i18n.Locale()).SaveActionFixAll() }
+
+// SaveActionFixAll says "Fix All"
+// in the language of msgs.
+func (msgs Messages) SaveActionFixAll() string {
+	return Catalog.Format(msgs.locale, "saveActionFixAll", nil)
+}
+
+// SaveActionFailed says "Could not run {action}: {err}"
+// in the language the app shows.
+func SaveActionFailed(action string, err string) string {
+	return In(i18n.Locale()).SaveActionFailed(action, err)
+}
+
+// SaveActionFailed says "Could not run {action}: {err}"
+// in the language of msgs.
+func (msgs Messages) SaveActionFailed(action string, err string) string {
+	return Catalog.Format(msgs.locale, "saveActionFailed", map[string]any{"action": action, "err": err})
+}
+
+// SaveActionUnavailable says "The language server is not ready or does not support this action"
+// in the language the app shows.
+func SaveActionUnavailable() string { return In(i18n.Locale()).SaveActionUnavailable() }
+
+// SaveActionUnavailable says "The language server is not ready or does not support this action"
+// in the language of msgs.
+func (msgs Messages) SaveActionUnavailable() string {
+	return Catalog.Format(msgs.locale, "saveActionUnavailable", nil)
+}
+
+// SaveActionInvalidEdits says "The language server returned invalid or overlapping edits"
+// in the language the app shows.
+func SaveActionInvalidEdits() string { return In(i18n.Locale()).SaveActionInvalidEdits() }
+
+// SaveActionInvalidEdits says "The language server returned invalid or overlapping edits"
+// in the language of msgs.
+func (msgs Messages) SaveActionInvalidEdits() string {
+	return Catalog.Format(msgs.locale, "saveActionInvalidEdits", nil)
+}
+
+// SaveActionTimeout says "The language server did not finish before the save deadline"
+// in the language the app shows.
+func SaveActionTimeout() string { return In(i18n.Locale()).SaveActionTimeout() }
+
+// SaveActionTimeout says "The language server did not finish before the save deadline"
+// in the language of msgs.
+func (msgs Messages) SaveActionTimeout() string {
+	return Catalog.Format(msgs.locale, "saveActionTimeout", nil)
 }
 
 // PrefDescFormatOnSave says "Formats a document with a plugin's formatter as you save it, by language, as \"go\": true, or \"*\" for every language."

@@ -32,6 +32,8 @@ func TestParse(t *testing.T) {
 		}}},
 		{[]string{"-n", "-w", "msg"}, Request{NewWindow: true, Wait: true, Paths: []Target{{Path: abs("msg")}}}},
 		{[]string{"-d", "a", b}, Request{Diff: []string{abs("a"), b}}},
+		{[]string{"-w", "-d", "a", b}, Request{Wait: true, Diff: []string{abs("a"), b}}},
+		{[]string{"-w", "-m", "l", "r", "b", "o"}, Request{Wait: true, Merge: []string{abs("l"), abs("r"), abs("b"), abs("o")}}},
 		{[]string{"--remote", "box:/srv/app"}, Request{Remote: "box:/srv/app"}},
 		{[]string{"--", "-n"}, Request{Paths: []Target{{Path: abs("-n")}}}},
 		{[]string{"run", "view.terminal", "file.openFolder=..", "--window", "p"}, Request{Window: abs("p"), Run: []Command{
@@ -72,7 +74,7 @@ func TestParse(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"-x"}, {"-g"}, {"-d", "a"}, {"run"}, {"run", "=x"}, {"commands", "x"}, {"run", "a", "-n"},
-		{"-w"}, {"--remote", "box"}, {"--remote", "box:rel"}, {"-d", "a", "b", "c"},
+		{"-w"}, {"--remote", "box"}, {"--remote", "box:rel"}, {"-d", "a", "b", "c"}, {"-m", "a", "b", "c"}, {"-m", "a", "b", "c", "d", "e"},
 		{"settings", "gets"}, {"settings", "get"}, {"settings", "set"}, {"settings", "set", "fontSize"},
 		{"settings", "list", "theme"}, {"settings", "get", "theme", "-n"}, {"settings", "--window", "p"},
 		{"-f", "x"}, {"settings", "-g", "a.go"}, {"settings", "unset"}, {"settings", "list", "a=b"},

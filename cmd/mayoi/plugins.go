@@ -254,6 +254,9 @@ func (h *pluginHost) toggled(old, now map[string]json.RawMessage) {
 		}
 		forgetFailedServers(names...)
 		h.syncAgents()
+		// What the plugins bring, as their icon and terminal themes, is
+		// made anew, as when one turns on or off on the Plugins page.
+		h.Changed()
 	}
 	if started {
 		h.startForOpen()
@@ -484,6 +487,10 @@ func (a *app) pluginCommands(t locales.Messages, own []command) []command {
 		id := th.contrib.ID
 		cmds = append(cmds, command{"view.theme." + id, th.contrib.Label, "", func() { a.setTheme(id) }})
 	}
+	for _, th := range pluginIconThemes() {
+		id := th.contrib.ID
+		cmds = append(cmds, command{"view.iconTheme." + id, th.contrib.Label, "", func() { a.setIconTheme(id) }})
+	}
 	cmds = append(cmds,
 		command{"plugins.reload", t.CmdPluginsReload(), "", func() { plugins.reloadAll() }},
 		command{"plugins.log", t.CmdPluginsLog(), "", a.showPluginLog},
@@ -659,8 +666,9 @@ func (a *app) pluginMenuItems(m *ui.Menu, where, arg string, origins ...*plugin.
 var pluginLinkRes sync.Map // string -> *regexp.Regexp
 
 // pluginTerminalLink runs the command of a plugin's terminal link whose
-// pattern a link clicked in a terminal matches, with the match.
-func (a *app) pluginTerminalLink(link string) bool {
+// pattern a link clicked in s matches, with the match, and the folder of
+// s's shell as the context's cwd.
+func (a *app) pluginTerminalLink(s *session, link string) bool {
 	if plugins == nil {
 		return false
 	}
@@ -675,7 +683,13 @@ func (a *app) pluginTerminalLink(link string) bool {
 				v, _ = pluginLinkRes.LoadOrStore(l.Pattern, re)
 			}
 			if match := v.(*regexp.Regexp).FindString(link); match != "" {
-				plugins.runCommand(a, l.Command, match)
+				var doc *document
+				if ed := a.activeEditor(); ed != nil {
+					doc = ed.document
+				}
+				origin := a.pluginContext("command", doc)
+				origin.Cwd = sessionDir(s)
+				plugins.runCommandContext(a, l.Command, match, origin)
 				return true
 			}
 		}

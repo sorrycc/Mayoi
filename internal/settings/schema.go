@@ -18,7 +18,7 @@ const (
 	KindText        // a line of text
 	KindList        // a list of strings
 	KindStyles      // the looks of the projects on the rail, by folder
-	KindJSON        // an object, edited in settings.json
+	KindJSON        // structured JSON, edited in settings.json
 )
 
 // The categories of the preferences, in the order the settings window
@@ -62,6 +62,9 @@ type Field struct {
 var Schema = []Field{
 	{Key: "theme", Category: CatAppearance, Kind: KindEnum, Options: []string{"", "matrix", "claude", "qoder", "grokbot", "cursor", "purplegold", "pumpkin", "witchsbrew", "bloodmoon", "gtavi"}},
 	{Key: "appearance", Category: CatAppearance, Kind: KindEnum, Options: []string{"", "light", "dark"}},
+	{Key: "appIcon", Category: CatAppearance, Kind: KindEnum, Options: []string{"", "amber"}},
+	{Key: "iconTheme", Category: CatAppearance, Kind: KindText},
+	{Key: "iconThemeAssociations", Category: CatAppearance, Kind: KindJSON},
 	{Key: "zoomLevel", Category: CatAppearance, Kind: KindNumber, Min: MinZoomLevel, Max: MaxZoomLevel, Step: 0.5},
 	{Key: "sidebarRight", Category: CatAppearance, Kind: KindBool},
 	{Key: "explorerCompactFolders", Category: CatAppearance, Kind: KindBool},
@@ -77,6 +80,7 @@ var Schema = []Field{
 
 	{Key: "autoSave", Category: CatEditor, Kind: KindBool, Folder: true},
 	{Key: "wordWrap", Category: CatEditor, Kind: KindBool, Folder: true},
+	{Key: "columnGuides", Category: CatEditor, Kind: KindJSON, Folder: true},
 	{Key: "trimTrailingWhitespace", Category: CatEditor, Kind: KindBool, Folder: true},
 	{Key: "tabSize", Category: CatEditor, Kind: KindNumber, Min: 1, Max: 8, Step: 1},
 	{Key: "jsonlMode", Category: CatEditor, Kind: KindEnum, Options: []string{"", "source"}, Folder: true},
@@ -102,10 +106,11 @@ var Schema = []Field{
 	{Key: "agentSessionsClaudeDirs", Category: CatTerminal, Kind: KindList},
 
 	{Key: "diffLayout", Category: CatDiff, Kind: KindEnum, Options: []string{"", "split", "inline"}},
-	{Key: "diffHighlight", Category: CatDiff, Kind: KindEnum, Options: []string{"", "line", "char"}, Folder: true},
+	{Key: "diffHighlight", Category: CatDiff, Kind: KindEnum, Options: []string{"", "line", "char", "none"}, Folder: true},
 	{Key: "diffWhitespace", Category: CatDiff, Kind: KindEnum, Options: []string{"", "eol", "all", "blank"}, Folder: true},
 	{Key: "diffContext", Category: CatDiff, Kind: KindNumber, Min: 0, Max: MaxDiffContext, Step: 1, Folder: true},
 	{Key: "diffFiles", Category: CatDiff, Kind: KindEnum, Options: []string{"", "one"}},
+	{Key: "diffEditMode", Category: CatDiff, Kind: KindBool},
 	{Key: "diffHistoryOnly", Category: CatDiff, Kind: KindBool},
 	{Key: "diffCrossFiles", Category: CatDiff, Kind: KindEnum, Options: []string{"", "always", "never"}, Folder: true},
 	{Key: "diffSyncScroll", Category: CatDiff, Kind: KindBool},
@@ -127,6 +132,8 @@ var Schema = []Field{
 	{Key: "plugins", Category: CatPlugins, Kind: KindJSON},
 	{Key: "languageServers", Category: CatPlugins, Kind: KindJSON},
 	{Key: "formatOnSave", Category: CatPlugins, Kind: KindJSON, Folder: true},
+	{Key: "organizeImportsOnSave", Category: CatPlugins, Kind: KindJSON, Folder: true},
+	{Key: "fixAllOnSave", Category: CatPlugins, Kind: KindJSON, Folder: true},
 	{Key: "formatters", Category: CatPlugins, Kind: KindJSON, Folder: true},
 	{Key: "pluginSources", Category: CatPlugins, Kind: KindJSON, Memory: true},
 

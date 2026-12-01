@@ -155,6 +155,8 @@ reloading from disk can all be undone. Undoing back to the saved text marks the 
 ### Reading aids
 
 - Indent guides, with the caret's block drawn brighter.
+- `columnGuides` marks chosen column widths with vertical lines in ordinary text editors, including Markdown source;
+  Live Preview, Reading, tables, Diff and Merge use their own views.
 - The bracket matching the one at the caret is boxed.
 - Other occurrences of the word at the caret are highlighted.
 - The selection has rounded corners and shows its spaces and tabs. It stays visible, dimmed, while the keyboard is
@@ -335,13 +337,33 @@ file, its header stays at the top of the view with its buttons, and a click ther
 **Git → Compare Two Files…** compares two local files directly, including files outside the current repository. The
 tab names the left and right paths, and each changed block has **Accept Left** and **Accept Right** arrows. Accepting
 a side opens or reuses that file's document and records one undoable edit; save it from the file tab when ready. This
-comparison reads and writes local documents only and does not stage Git changes.
+comparison reads and writes local documents only and does not stage Git changes. In the Explorer, choose two files
+and **Compare Files**, or **Select for Compare** one and **Compare with Selected** on another.
+
+The editor's menu has **Compare With**: **Clipboard** compares the clipboard with the selection, or with the whole file
+when nothing is selected; **Branch…** and **Revision…** pick a branch, or a commit that changed the file, and compare
+the file as it has it with the file as it is. **Compare with Local** on a commit of a file's history does the same for
+that commit. The other side reads only; the file's side is its document, edited in the diff as in its tab. When a file
+with unsaved edits changes on disk, a toast says so once, with **Compare** to see the disk's version beside yours.
+
+**Swap Sides**, in the toolbar or the command palette, shows a comparison of two files, two buffers or two commits the
+other way round. While editing a comparison whose two sides are files, `F6` (**Go to Other Side of Diff**) moves the
+caret across, to the line opposite.
+
+A changed image shows its two versions side by side with their sizes, or, from the toolbar's **Images** menu, one over
+the other: **Swipe** shows the old version left of a line the pointer moves and the new right of it, and **Onion Skin**
+fades the new over the old as far as the pointer is across.
+
+Within a change, a line edited faces the line it was edited from, matched by the words they share, and lines added
+or removed among them stand on their own; each such line, and each run of lines between them, is a change of its own,
+which the navigation, the arrows and staging take alone. Lines with nothing in common stay one change.
 
 Removed and added lines show in one column, or side by side with the lines of a change across from each other. Side by
 side, a gutter between the sides joins each change's lines on the left to its lines on the right with a band, which
 curves where the sides stand apart, and holds the change's arrows; pointing at an arrow lights the lines it takes. The
 layout button in the breadcrumbs chooses side by side, one column, or side by side when each side has room for 80
-columns, which is the default. Words that changed within a line are tinted,
+columns, which is the default. Words that changed within a line are tinted (or characters, the lines alone, or
+nothing, as the toolbar's **Highlight** says),
 and a bar along the left is brightest for the change you are on. Long lines wrap as the editor's do: **Word Wrap**
 sets them all, and ⌥Z or the wrap button just the tab.
 
@@ -350,10 +372,19 @@ of how many you are on, with the lines added and removed. At the last, or first,
 so, and one more press that way goes to the next file with changes, or the last of the previous; **diffCrossFiles** in
 the settings has it cross at once, or never leave the file. At the first or last file it says so, and stops.
 
+For local **Changes** and **Untracked** diffs, `diffEditMode` sets the default edit mode. It is `false`
+by default: browse the diff and press `i` or choose **Edit** to edit the working tree side in place.
+Turn on **Settings → Diffs and Merges → Diff Edit Mode** to start with **Edit** on, then click working
+tree text to place the caret and edit. Toggling **Edit** changes only the current file in that diff and
+leaves the setting unchanged. Switching to another file and back keeps the manual choice. Old-version
+text is always read-only. Staged and commit diffs have no **Edit** button and stay read-only. Save with
+⌘S, undo with ⌘Z and press Escape to leave editing; the diff stays open throughout.
+
 **Layout → One File at a Time** (`diffFiles`) has a diff show one file alone, as VS Code does, and read only that
 file. A single commit's changes always list every file. Clicking a file in Source Control shows it; the next and previous file show the next or
 previous one, and the change navigation goes on into it as **diffCrossFiles** says, never scrolling into another
-file. The file shows whole, every unchanged line too; **Show Full Files** folds it. The tab is named after the file
+file. The whole file shows by default. **Show Full Files** folds or unfolds unchanged lines, and Mayoi remembers the
+choice for the next diff in this mode. The tab is named after the file
 shown. When the file shown is staged, discarded or committed, the next file of its group shows. With the diff focused, keys work as in a pager:
 
 | Key | Does |
@@ -886,7 +917,14 @@ otherwise into `/usr/local/bin`, which asks for your password. On Windows, it in
   tab.
 - `mayoi <file>` opens a file in the window whose folder contains it.
 - `mayoi -g <file:line[:column]>` opens a file with the caret at a line and column.
-- `mayoi -d <file> <file>` compares two files, side by side or inline as the diffs are set to show.
+- `mayoi -d <file> <file>` compares two files, side by side or inline as the diffs are set to show. With `-w` it
+  returns once the diff's tab closes, so that `git config difftool.mayoi.cmd 'mayoi -w -d "$LOCAL" "$REMOTE"'`
+  makes Mayoi `git difftool`.
+- `mayoi -m <local> <remote> <base> <result>` merges two files in Mayoi's three-way merge, the result written to the
+  last file. **Mark Resolved** saves it and closes the tab, which with `-w` returns, so that
+  `git config mergetool.mayoi.cmd 'mayoi -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'` makes Mayoi `git mergetool`.
+  The merge's **Apply** menu also has **Resolve Simple Conflicts**, which merges word by word the conflicts whose
+  sides changed different words, and **Compare Contents**, which compares two of Base, Ours, Theirs and the Result.
 - `mayoi -n [folder or file]...` opens them in a new window, and with nothing, a new empty window.
 - `mayoi -w <file>...` returns once the files are closed, so that `git config core.editor "mayoi -w"` edits commit
   messages in Mayoi.
@@ -1001,7 +1039,11 @@ while Git works, in place of the hop, and go out as a commit clears the changes.
 Theme…** on the welcome page, opens a box of the themes, each with a little window in its colors and its character: the
 window takes each theme as ↑ and ↓ move to it, and ← and → switch the appearance; Return keeps them, and Escape goes
 back to those the box opened on. From one theme or appearance to another, every color of the window fades to the new
-one's, at once when the system asks for reduced motion. **View → Sidebar on Right**
+one's, at once when the system asks for reduced motion. **View → Theme → File Icon Theme** gives files and folders
+the icons of an icon theme a plugin brings, in VS Code's format, such as Material Icon Theme, in their own colors: in
+the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control, with folders open and closed told apart, and
+the theme's light icons in a light window. `iconThemeAssociations` gives a file or folder another icon of the theme.
+**Mayoi** brings Mayoi's own icons back. **View → Sidebar on Right**
 moves the sidebar to the right of the editors. It remembers the sidebar's and the panel's sides, the sidebar and panel
 sizes, and every window with its folder, frame, columns and tabs, each tab with its caret, selection, scroll position
 and own word wrap, and the folders open in the Explorer. Started without a folder, Mayoi reopens the windows that were
@@ -1022,6 +1064,9 @@ language servers, and they work on SSH folders with nothing installed on the hos
 - **Selection → Format Document** (⇧⌥F) formats with a plugin, and `formatOnSave` formats as you save.
 - A language server a plugin declares underlines problems, and answers **Go → Go to Definition** (F12),
   **Go → Show Hover** (⌘K ⌘I, Ctrl+K Ctrl+I on Windows and Linux) and **Selection → Complete Word** (⌃Space).
+- Typing a name offers completions beside the caret after a short pause; a server trigger such as `.` opens them
+  at once. Keep typing to narrow the list; ↑ ↓ choose, Enter or Tab accepts, and Esc closes it. **Complete Word**
+  (⌃Space) reopens the same list after dismissal or movement into existing code.
 - **Go → Go to Type Definition**, **Go to Source Definition**, **Go to Implementation** (⌘F12, Ctrl+F12 on Windows and
   Linux) and **Find References** (⇧F12) ask the server, when it supports them. References always open in a list.
 - Several definitions are offered in a list: ↑ ↓ choose, Return goes, Esc stays. **Go → Go Back** (⌃-, Alt+Left on

@@ -39,11 +39,13 @@ declare module "mayoi" {
   }
 
   export interface CommandContext {
-    source: "command" | "tab/context" | "explorer/context" | "api" | "cli" | "codeLens";
+    source: "command" | "editor/context" | "tab/context" | "explorer/context" | "api" | "cli" | "codeLens";
     windowId: number;
     document?: DocumentRef;
     version?: number;
     position?: Position;
+    /** For a terminal link, the clicked terminal's folder. On an SSH host, /ssh:host/path; in WSL, /wsl:distro/path. */
+    cwd?: string;
   }
 
   export interface Document {

@@ -154,6 +154,9 @@ func (m *mayoi) newFrame(h *desktop) *frame {
 			h.a.shutdown()
 			m.wins = slices.DeleteFunc(m.wins, func(w *desktop) bool { return w == h })
 		}
+		for _, h := range f.tabs {
+			releaseServers(h.a.root)
+		}
 		if m.life != lifeClosing && len(m.wins) > 0 {
 			for _, h := range f.tabs {
 				m.s.Forget(h.a.window)
@@ -377,6 +380,14 @@ func (h *desktop) otherProjects() []*app {
 	return out
 }
 
+func (h *desktop) railProjects() []*app {
+	out := make([]*app, len(h.f.tabs))
+	for i, d := range h.f.tabs {
+		out[i] = d.a
+	}
+	return out
+}
+
 func (h *desktop) projectOf(t *colTab) *app {
 	if d := h.f.owner(t); d != nil && d != h {
 		return d.a
@@ -478,6 +489,7 @@ func (m *mayoi) dropProject(h *desktop) {
 	a.shutdown()
 	a.resetSearch()
 	m.wins = slices.DeleteFunc(m.wins, func(w *desktop) bool { return w == h })
+	releaseServers(a.root)
 	m.s.Forget(a.window)
 	f.tabs = slices.Delete(f.tabs, i, i+1)
 	if f.active == h {

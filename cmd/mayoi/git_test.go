@@ -858,7 +858,7 @@ func diffFileOf(v *diffView, path string, base diffBase) *diffFile {
 func kinds(v *diffView) string {
 	var s strings.Builder
 	for _, r := range v.rows {
-		s.WriteByte("LGHSFNsCc"[r.kind])
+		s.WriteByte("LGHSFNsCcI"[r.kind])
 	}
 	return s.String()
 }
@@ -884,11 +884,11 @@ func TestDiffTab(t *testing.T) {
 	if file == nil {
 		t.Fatalf("files %v", v.files)
 	}
-	want := []linediff.Hunk{hunk(4, 1, 4, 1), hunk(6, 1, 6, 2)}
+	want := []linediff.Hunk{hunk(4, 1, 4, 1), hunk(6, 1, 6, 1), hunk(7, 0, 7, 1)}
 	if !slices.Equal(file.hunks, want) {
 		t.Fatalf("hunks %v, want %v", file.hunks, want)
 	}
-	if s := v.diffStatus(); s != "1 file · 2 changes · +3 −2" {
+	if s := v.diffStatus(); s != "1 file · 3 changes · +3 −2" {
 		t.Errorf("status %q", s)
 	}
 	if got := kinds(v); got != "SFHLLLLLLLLLLL" {
@@ -914,7 +914,7 @@ func TestDiffTab(t *testing.T) {
 	a.activate(col, i, true)
 	time.Sleep(200 * time.Millisecond)
 	hs.settle()
-	if len(file.hunks) != 3 || file.hunks[0] != hunk(0, 0, 0, 1) {
+	if len(file.hunks) != 4 || file.hunks[0] != hunk(0, 0, 0, 1) {
 		t.Errorf("after typing: %v", file.hunks)
 	}
 	// Open Changes in the editor comes back to the same tab.

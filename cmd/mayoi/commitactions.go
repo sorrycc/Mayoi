@@ -31,6 +31,11 @@ func (a *gitContext) commitToolsMenu(m *ui.Menu, cm git.Commit, head bool, actio
 	if m.Item(locales.CommitCompareHereToHead()).Disabled(head).Chosen() {
 		*action = func() { a.compareRevisions(cm.Hash, "HEAD") }
 	}
+	if paths := a.git.historyPaths; len(paths) == 1 && a.fileOf(cm.Hash) != "" && !a.app.isDir(paths[0]) {
+		if m.Item(locales.CommitCompareWithLocal()).Chosen() {
+			*action = func() { a.compareWithLocal(cm, paths[0]) }
+		}
+	}
 	if m.Item(locales.CommitSelectForCompare()).Chosen() {
 		a.app.commitTools = commitTools{repo: a.git.repo, selected: cm.Hash}
 	}

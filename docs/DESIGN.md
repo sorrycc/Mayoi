@@ -78,8 +78,9 @@ The order: it works, then it is easy, then it looks good. Polish never covers a 
 ## Speed
 
 - `TestBudgets` (`cmd/mayoi/budget_test.go`) holds the cost of a frame to a budget: idle, scrolling, typing, typing
-  with find open, Quick Open, the palette, 2,000 sessions scrolled, hovered and filtered, the GitHub view's 500 issues
-  and pull requests scrolled, hovered and filtered, the Table view of 100,000 lines of JSON Lines scrolled, moved
+  with snippet mirrors or find open, Quick Open, the palette, 2,000 sessions scrolled, hovered and filtered,
+  the GitHub view's 500 issues and pull requests scrolled, hovered and filtered, the Table view of 100,000 lines
+  of JSON Lines scrolled, moved
   through and filtered, a Live Preview table of 1,000 rows idle, scrolled and typed in, an editor scrolled under a
   hover, and a terminal printing as fast as it can. CI runs it on macOS.
   A change that needs more raises a budget in the same commit and says why.

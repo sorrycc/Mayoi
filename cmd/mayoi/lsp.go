@@ -967,8 +967,11 @@ func applyCompletion(d *editor, it lsp.CompletionItem) error {
 	}
 	at := s + utf8.RuneCountInString(text)
 	sel := [2]int{at, at}
+	var stops []snippetStop
 	if it.InsertTextFormat == 2 {
-		text, sel = snippetInsertion(d, text, nil, s)
+		text, stops = snippetInsertion(d, text, nil, s)
+		first := stops[firstSnippetStop(stops)]
+		sel = [2]int{first.from, first.to}
 	}
 	main := lsp.TextEdit{Range: lsp.Range{Start: lsp.Position(positionOf(snap, s)), End: lsp.Position(positionOf(snap, e))}, NewText: text}
 	if it.TextEdit != nil {
@@ -990,9 +993,20 @@ func applyCompletion(d *editor, it lsp.CompletionItem) error {
 		if end <= s {
 			delta := utf8.RuneCountInString(edit.NewText) - (end - start)
 			sel[0], sel[1] = sel[0]+delta, sel[1]+delta
+			for i := range stops {
+				stops[i].from += delta
+				stops[i].to += delta
+			}
 		}
 	}
+	if stops != nil {
+		d.endSnippet()
+	}
+	d.collapse()
 	d.edit(sel, edits...)
+	if stops != nil {
+		d.startSnippet(stops)
+	}
 	return nil
 }
 

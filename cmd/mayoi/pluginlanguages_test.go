@@ -42,9 +42,10 @@ func TestPluginSetLanguagePreservesDocument(t *testing.T) {
 	if languageOf(d.document) != "example" || d.buf.String() != "word" || d.buf.Version() != version || d.saved != saved || d.dirty() != dirty {
 		t.Fatal("language changed document state")
 	}
-	if got := string(pluginRun(t, hs, h, "syntax.metadata", nil, nil)); got != `"example"` {
-		t.Fatal("missing metadata: " + got)
-	}
+	// Plugin events are dispatched outside the harness's background queue.
+	hs.until("language metadata delivered", func() bool {
+		return string(pluginRun(t, hs, h, "syntax.metadata", nil, nil)) == `"example"`
+	})
 	if got := highlight.Lex(d.hl.Lexer(), "word")[0].Tokens; len(got) != 1 || got[0].Kind != highlight.Keyword {
 		t.Fatal(got)
 	}

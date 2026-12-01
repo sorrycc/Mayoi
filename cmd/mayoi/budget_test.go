@@ -89,7 +89,7 @@ func TestBudgets(t *testing.T) {
 			hs.a.settings.ColumnGuides = []int{80, 120}
 			d := bigDoc(hs)
 			hs.place(d, 5000, 5000)
-			return func() { hs.tt.Type("a"); step(hs.tt) }
+			return typingBudgetFrame(hs)
 		}},
 		{"idle frame", 2 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
 			bigDoc(hs)
@@ -167,7 +167,22 @@ func TestBudgets(t *testing.T) {
 		{"type frame", 4 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
 			d := bigDoc(hs)
 			hs.place(d, 5000, 5000)
-			return func() { hs.tt.Type("a"); step(hs.tt) }
+			return typingBudgetFrame(hs)
+		}},
+		// App-side mirror edits make the text area refresh its document-wide
+		// paragraph estimates; native typing keeps its separate 4 ms budget.
+		{"type frame with snippet mirrors", 6 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
+			d := bigDoc(hs)
+			hs.place(d, 5000, 5000)
+			insertTestSnippet(hs, d, "${1:name} $1 ${2:value}$0")
+			frame := typingBudgetFrame(hs)
+			t.Cleanup(func() { expectSnippetRanges(t, d) })
+			return func() {
+				frame()
+				if d.snippet == nil {
+					t.Fatal("typing ended the snippet session")
+				}
+			}
 		}},
 		{"type frame with find open", 6 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
 			d := bigDoc(hs)
@@ -176,7 +191,7 @@ func TestBudgets(t *testing.T) {
 			hs.settle()
 			d.vscroll.Focus()
 			hs.place(d, 5000, 5000)
-			return func() { hs.tt.Type("a"); step(hs.tt) }
+			return typingBudgetFrame(hs)
 		}},
 		// Typing at a caret on every "func" of the file: thousands of them,
 		// edited at once in one step of undo.
@@ -188,7 +203,7 @@ func TestBudgets(t *testing.T) {
 			if len(d.cursors) < 1000 {
 				t.Fatalf("%d selections", len(d.cursors)+1)
 			}
-			return func() { hs.tt.Type("a"); step(hs.tt) }
+			return typingBudgetFrame(hs)
 		}},
 		{"select all occurrences", 30 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
 			d := bigDoc(hs)
@@ -539,18 +554,56 @@ func TestBudgets(t *testing.T) {
 	t.Logf("frame costs, medians of %d:\n%s", budgetFrames, report.String())
 }
 
-// bigDoc opens a Go file of some 25,000 lines, scrolled into its middle,
-// and returns its editor.
-func bigDoc(hs *harness) *editor {
-	src, _ := os.ReadFile("editor.go")
-	var big []byte
-	for range 60 {
-		big = append(big, src...)
+func typingBudgetFrame(hs *harness) func() {
+	// Finish the dirty tab marker's first animation before timing input.
+	hs.tt.Type("a")
+	hs.settle()
+	hs.until("typing animation settled", func() bool {
+		was := hs.a.builds
+		step(hs.tt)
+		return hs.a.builds-was <= 8
+	})
+	return func() {
+		was := hs.a.builds
+		hs.tt.Type("a")
+		// Type settles its requested frames; Advance draws only frames due,
+		// unlike step, which forces another frame after input has settled.
+		hs.tt.Advance(16 * time.Millisecond)
+		// Allow input and background builds, but catch
+		// animations repeatedly drawing against the tester's frozen clock.
+		if builds := hs.a.builds - was; builds > 8 {
+			hs.t.Fatalf("typing drew %d builds, want at most 8", builds)
+		}
 	}
-	os.WriteFile(hs.path("big.go"), big, 0o644)
+}
+
+// bigDoc opens a Go file of 25,000 lines, scrolled into its middle.
+func bigDoc(hs *harness) *editor {
+	// Periodic saves would repeatedly animate the dirty tab marker.
+	hs.a.settings.AutoSave = false
+	const lines = 25_000
+	// Keep the workload independent of changes to the editor's source.
+	const block = `func example(value int) int {
+	// A comment alongside code and a string.
+	if value < 0 {
+		return -value
+	}
+	label := "example"
+	_ = label
+	return value + 1
+}
+
+`
+	big := strings.TrimSuffix(strings.Repeat(block, lines/strings.Count(block, "\n")), "\n")
+	if err := os.WriteFile(hs.path("big.go"), []byte(big), 0o644); err != nil {
+		hs.t.Fatal(err)
+	}
 	hs.a.openFile(hs.path("big.go"), true)
 	hs.settle()
 	d := hs.a.activeEditor()
+	if got := d.buf.Snapshot().LineCount(); got != lines {
+		hs.t.Fatalf("budget document has %d lines, want %d", got, lines)
+	}
 	d.vscroll.Y = 4000
 	hs.settle()
 	return d

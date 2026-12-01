@@ -92,12 +92,15 @@ func (d *document) observe() {
 	}
 	// Typed with several selections: the text area typed at one, which
 	// the others wait for while an input method composes (multicursor.go).
-	if len(t.cursors) > 0 && t.holdTyping(h.snap, snap) {
+	if (len(t.cursors) > 0 || t.snippet != nil) && t.holdTyping(h.snap, snap) {
 		return
 	}
 	now := time.Now()
 	old, sel := h.snap, t.sel
-	h.pushTyping(histStep{h.snap, t.sel, slices.Clone(t.cursors)}, now)
+	if t.held && t.snippet != nil {
+		sel = t.heldSel
+	}
+	h.pushTyping(histStep{h.snap, sel, slices.Clone(t.cursors)}, now)
 	h.snap, h.typing, h.at = snap, true, now
 	if len(t.cursors) > 0 && t.typeAtAll(old, snap, sel) {
 		return
@@ -105,6 +108,10 @@ func (d *document) observe() {
 	// Brackets and quotes typed close, in the same step.
 	if t.autoClose(old, snap, sel) {
 		h.snap = d.buf.Snapshot()
+	}
+	if t.snippetTyping(old, h.snap, sel) {
+		t.completionTyped = true
+		return
 	}
 	t.keepClosers(h.snap)
 	t.followChange(old, h.snap, min(sel[0], sel[1]))
@@ -147,13 +154,23 @@ func (d *editor) edit(sel [2]int, edits ...textEdit) {
 // the step of undo they belong to was made. The other selections of the
 // editor, of its other views, its marks and its folds move with them.
 func (d *editor) applyEdits(sel [2]int, edits []textEdit) {
-	h := &d.hist
+	sel, edits = d.snippetEdits(sel, edits)
 	sortEdits(edits)
-	before := h.snap.Len()
 	for _, e := range edits {
 		d.buf.Replace(e.start, e.end, e.text)
 	}
+	d.appliedEdits(sel, edits)
+}
+
+// appliedEdits follows edits already in the buffer; hist.snap must still be
+// the snapshot before them.
+func (d *editor) appliedEdits(sel [2]int, edits []textEdit) {
+	h := &d.hist
+	before := h.snap.Len()
 	h.snap, h.typing = d.buf.Snapshot(), false
+	if d.snippet != nil {
+		d.snippet.version = h.snap.Version()
+	}
 	d.closers = d.closers[:0]
 	n := h.snap.Len()
 	sel = [2]int{min(max(sel[0], 0), n), min(max(sel[1], 0), n)}
@@ -217,6 +234,7 @@ func (d *editor) follow(moved func(x int) int) {
 		if o == d {
 			continue
 		}
+		o.endSnippet()
 		o.sel = [2]int{min(moved(o.sel[0]), n), min(moved(o.sel[1]), n)}
 		o.cursors = o.keepCursors(moved)
 		o.closers = o.closers[:0]
@@ -329,6 +347,9 @@ func (d *editor) redo() bool {
 // restore brings back the text and the selection of a step. The text as
 // it was on disk is clean again.
 func (d *editor) restore(s histStep) {
+	for _, ed := range d.views {
+		ed.endSnippet()
+	}
 	old := d.buf.Snapshot()
 	d.buf.Restore(s.snap)
 	if s.snap == d.savedSnap {

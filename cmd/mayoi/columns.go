@@ -535,6 +535,9 @@ func (a *app) activate(col *column, i int, focus bool) {
 	if i < 0 || i >= len(col.tabs) {
 		return
 	}
+	if old := a.activeEditor(); old != nil && old != col.tabs[i].ed {
+		old.endSnippet()
+	}
 	col.active = i
 	if at := slices.Index(a.cols, col); at >= 0 {
 		a.col = at

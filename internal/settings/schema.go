@@ -106,7 +106,7 @@ var Schema = []Field{
 	{Key: "agentSessionsClaudeDirs", Category: CatTerminal, Kind: KindList},
 
 	{Key: "diffLayout", Category: CatDiff, Kind: KindEnum, Options: []string{"", "split", "inline"}},
-	{Key: "diffHighlight", Category: CatDiff, Kind: KindEnum, Options: []string{"", "line", "char"}, Folder: true},
+	{Key: "diffHighlight", Category: CatDiff, Kind: KindEnum, Options: []string{"", "line", "char", "none"}, Folder: true},
 	{Key: "diffWhitespace", Category: CatDiff, Kind: KindEnum, Options: []string{"", "eol", "all", "blank"}, Folder: true},
 	{Key: "diffContext", Category: CatDiff, Kind: KindNumber, Min: 0, Max: MaxDiffContext, Step: 1, Folder: true},
 	{Key: "diffFiles", Category: CatDiff, Kind: KindEnum, Options: []string{"", "one"}},

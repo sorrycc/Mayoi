@@ -185,6 +185,15 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"git.prevChange", t.CmdGitPrevChange(), "Shift+Alt+F5", func() { a.stepChange(-1) }},
 		{"git.nextFile", t.CmdGitNextFile(), "", func() { a.stepDiffFile(1) }},
 		{"git.prevFile", t.CmdGitPrevFile(), "", func() { a.stepDiffFile(-1) }},
+		{"git.diffOtherSide", t.CmdGitDiffOtherSide(), "F6", a.diffOtherSide},
+		{"git.compareClipboard", t.CmdGitCompareClipboard(), "", a.compareWithClipboard},
+		{"git.compareBranch", t.CmdGitCompareBranch(), "", a.compareWithBranch},
+		{"git.compareRevision", t.CmdGitCompareRevision(), "", a.compareWithRevision},
+		{"git.swapSides", t.CmdGitSwapSides(), "", func() {
+			if tab := a.activeTab(); tab != nil && tab.diff != nil {
+				a.swapSides(tab.diff)
+			}
+		}},
 		{"git.collapseAllFiles", t.CmdGitCollapseAllFiles(), "", func() { a.foldDiffFiles(true) }},
 		{"git.expandAllFiles", t.CmdGitExpandAllFiles(), "", func() { a.foldDiffFiles(false) }},
 		{"git.toggleCommitFiles", t.CmdGitToggleCommitFiles(), "", a.toggleCommitFiles},
@@ -814,7 +823,7 @@ func (a *app) menu(cli bool, run func(id string, win *mygo.Window)) *mygo.Menu {
 		}},
 		{Label: locales.MenuGit(), Submenu: []*mygo.MenuItem{
 			item("git.commit"), item("git.commitPush"), item("git.amend"), item("git.undoCommit"), mygo.Separator(),
-			item("git.openChanges"), item("git.fileHistory"), item("git.folderHistory"), item("git.openAllChanges"), item("git.compareFiles"), item("git.nextChange"), item("git.prevChange"), item("git.nextFile"), item("git.prevFile"),
+			item("git.openChanges"), item("git.fileHistory"), item("git.folderHistory"), item("git.openAllChanges"), item("git.compareFiles"), item("git.compareClipboard"), item("git.compareBranch"), item("git.compareRevision"), item("git.nextChange"), item("git.prevChange"), item("git.nextFile"), item("git.prevFile"),
 			item("git.collapseAllFiles"), item("git.expandAllFiles"), commitFiles, onlyFile, mygo.Separator(),
 			item("git.showChange"), item("git.revertChange"), item("git.appendChange"), item("git.stageChange"), mygo.Separator(),
 			item("git.stageFile"), item("git.unstageFile"), item("git.stageAll"), mygo.Separator(),

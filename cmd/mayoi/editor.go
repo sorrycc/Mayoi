@@ -339,6 +339,7 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 				// Paste and Select All, which ContextMenu would otherwise hide.
 				a.pluginMenuItems(m, "editor/context", d.path, a.pluginContext("editor/context", d.document))
 				m.EditItems()
+				a.compareMenu(m, d)
 			})
 		if !live {
 			if len(g.gaps) > 0 {

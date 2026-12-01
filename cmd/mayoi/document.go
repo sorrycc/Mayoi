@@ -103,6 +103,7 @@ type document struct {
 	widest        int
 	widestVersion uint64
 	diskGone      bool // the file was removed from the disk
+	diskTold      bool // a toast said the file changed on disk under changes of its own
 	autoSave      autoSave
 
 	// sync is where the document is in reading and writing its file, and
@@ -523,6 +524,7 @@ func (d *document) encode() (ui.TextSnapshot, []byte, error) {
 // wrote marks the text snap, with line endings crlf, the file's.
 func (d *document) wrote(snap ui.TextSnapshot, crlf bool) {
 	d.savedSnap, d.saved = snap, snap.Version()
+	d.diskTold = false
 	d.diskCRLF = crlf
 }
 

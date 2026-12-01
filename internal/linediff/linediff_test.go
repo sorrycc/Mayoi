@@ -203,3 +203,72 @@ func TestChars(t *testing.T) {
 		t.Errorf("added %q", got)
 	}
 }
+
+func TestSplitCutsAtLinesAlike(t *testing.T) {
+	cases := []struct {
+		a, b []string
+		want []Hunk
+	}{
+		// Each line edited is a change of its own.
+		{[]string{"a := 1", "b := 2"}, []string{"a := 10", "b := 20"},
+			[]Hunk{{0, 1, 0, 1}, {1, 1, 1, 1}}},
+		// A line inserted among lines edited leaves them across.
+		{[]string{"x := one(a)", "y := two(b)"}, []string{"x := one(a, c)", "fmt.Println()", "y := two(b, c)"},
+			[]Hunk{{0, 1, 0, 1}, {1, 0, 1, 1}, {1, 1, 2, 1}}},
+		// Lines nothing alike stay one change.
+		{[]string{"alpha", "beta"}, []string{"gamma", "delta"},
+			[]Hunk{{0, 2, 0, 2}}},
+	}
+	for _, c := range cases {
+		got := Split(c.a, c.b, Hunks(c.a, c.b))
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q → %q: %v, want %v", c.a, c.b, got, c.want)
+		}
+		if !slices.Equal(Apply(c.a, c.b, got), c.b) {
+			t.Errorf("%q → %q: the pieces do not rebuild b", c.a, c.b)
+		}
+	}
+}
+
+func TestMerge3(t *testing.T) {
+	cases := []struct {
+		base, a, b, want string
+		ok               bool
+	}{
+		// Different words of a line.
+		{"x := f(a, b)", "y := f(a, b)", "x := f(a, c)", "y := f(a, c)", true},
+		// Different lines of a run.
+		{"one\ntwo\nthree", "ONE\ntwo\nthree", "one\ntwo\nTHREE", "ONE\ntwo\nTHREE", true},
+		// The same change on both sides.
+		{"a b", "a c", "a c", "a c", true},
+		// The same word changed two ways.
+		{"a b", "a c", "a d", "", false},
+		// Two insertions at one place.
+		{"a  b", "a x b", "a y b", "", false},
+	}
+	for _, c := range cases {
+		got, ok := Merge3(c.base, c.a, c.b)
+		if ok != c.ok || ok && got != c.want {
+			t.Errorf("%q, %q, %q: %q %v, want %q %v", c.base, c.a, c.b, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestSplitRebuildsTheText(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	words := []string{"a", "b", "c", "x y", "x z", "f(a)", "f(b)", ""}
+	for range 500 {
+		a := make([]string, r.IntN(12))
+		for i := range a {
+			a[i] = words[r.IntN(len(words))]
+		}
+		b := make([]string, r.IntN(12))
+		for i := range b {
+			b[i] = words[r.IntN(len(words))]
+		}
+		hs := Split(a, b, Hunks(a, b))
+		if !slices.Equal(Apply(a, b, hs), b) {
+			t.Fatalf("%q → %q: %v does not rebuild b", a, b, hs)
+		}
+	}
+}

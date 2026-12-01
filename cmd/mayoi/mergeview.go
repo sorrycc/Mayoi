@@ -43,6 +43,11 @@ type mergeView struct {
 	path  string
 	entry git.Entry
 	op    git.Op // the command stopped for the conflict, "" without
+	// files are the files the versions are read from when the merge is
+	// of files a tool hands over, as git mergetool does, rather than of
+	// a conflict of the repository's; path is then the file the result
+	// is written to, which no one stages.
+	files *mergeSources
 
 	// sides are who ours and theirs are, as the command stopped for the
 	// conflict names them; loaded once the versions and the conflicts are
@@ -177,6 +182,9 @@ func (v *mergeView) resultTip() string {
 // mergeResolved reports whether the file is in conflict no more: staged
 // as resolved, committed, or the command undone.
 func (a *app) mergeResolved(v *mergeView) bool {
+	if v.files != nil {
+		return false
+	}
 	e, ok := a.git.entries[v.path]
 	return a.git.looked && a.git.status != nil && (!ok || !e.Conflicted())
 }
@@ -529,6 +537,10 @@ func (a *app) refreshMerge(v *mergeView) {
 	if v.loaded || v.loading {
 		return
 	}
+	if v.files != nil {
+		a.readMergeFiles(v)
+		return
+	}
 	r := a.git.repo
 	if r == nil {
 		return
@@ -545,29 +557,36 @@ func (a *app) refreshMerge(v *mergeView) {
 			if a.git.repo != r {
 				return
 			}
-			v.loaded = true
-			if err != nil {
-				v.err = errorLine(err)
-				a.invalidate()
-				return
-			}
-			v.ours, v.theirs = oursSide, theirsSide
-			v.base, v.oursT, v.theirsT = base.Text, ours.Text, theirs.Text
-			v.baseLines = splitLines(v.base, base.Ok)
-			v.oursLines = splitLines(v.oursT, ours.Ok)
-			v.theirsLines = splitLines(v.theirsT, theirs.Ok)
-			v.oursBuf = ui.NewTextBuffer(v.oursT)
-			v.theirsBuf = ui.NewTextBuffer(v.theirsT)
-			v.binary = isBinary([]byte(v.base)) || isBinary([]byte(v.oursT)) || isBinary([]byte(v.theirsT))
-			// A binary file has no lines to merge, nor a result to edit:
-			// the view only says so.
-			if !v.binary {
-				v.regions = mergeRegions(v.baseLines, v.oursLines, v.theirsLines)
-				a.makeMergeResult(v, data, readErr)
-			}
-			a.invalidate()
+			a.takeMergeVersions(v, base, ours, theirs, oursSide, theirsSide, err, data, readErr)
 		})
 	})
+}
+
+// takeMergeVersions takes the versions of a merge, read, and makes its
+// result: err is what went wrong reading them, and data the file the
+// result goes to, as readErr says it read.
+func (a *app) takeMergeVersions(v *mergeView, base, ours, theirs git.Stage, oursSide, theirsSide git.MergeSide, err error, data []byte, readErr error) {
+	v.loaded = true
+	if err != nil {
+		v.err = errorLine(err)
+		a.invalidate()
+		return
+	}
+	v.ours, v.theirs = oursSide, theirsSide
+	v.base, v.oursT, v.theirsT = base.Text, ours.Text, theirs.Text
+	v.baseLines = splitLines(v.base, base.Ok)
+	v.oursLines = splitLines(v.oursT, ours.Ok)
+	v.theirsLines = splitLines(v.theirsT, theirs.Ok)
+	v.oursBuf = ui.NewTextBuffer(v.oursT)
+	v.theirsBuf = ui.NewTextBuffer(v.theirsT)
+	v.binary = isBinary([]byte(v.base)) || isBinary([]byte(v.oursT)) || isBinary([]byte(v.theirsT))
+	// A binary file has no lines to merge, nor a result to edit: the view
+	// only says so.
+	if !v.binary {
+		v.regions = mergeRegions(v.baseLines, v.oursLines, v.theirsLines)
+		a.makeMergeResult(v, data, readErr)
+	}
+	a.invalidate()
 }
 
 // makeMergeResult makes the document the middle pane edits: the base of
@@ -576,6 +595,7 @@ func (a *app) refreshMerge(v *mergeView) {
 func (a *app) makeMergeResult(v *mergeView, data []byte, diskErr error) {
 	text := v.base
 	fresh := true
+	start := ""
 	if diskErr == nil && !isBinary(data) {
 		work := string(data)
 		crlf := bytes.Contains(data, []byte("\r\n"))
@@ -595,7 +615,14 @@ func (a *app) makeMergeResult(v *mergeView, data []byte, diskErr error) {
 		v.doc.takeText([]byte(text), v.doc.encoding)
 	} else {
 		a.nextID++
-		v.doc = newDocument(a.nextID, v.path, text, highlight.New(highlight.Lexer(v.path), a.invalidate))
+		if v.files != nil && fresh && diskErr == nil && !isBinary(data) {
+			// The file a tool handed over holds the markers of the
+			// conflict: the result differs from it from the start, so that
+			// it is saved, and a late word of the file from the disk does
+			// not read the markers back over it.
+			start = strings.ReplaceAll(string(data), "\r\n", "\n")
+		}
+		v.doc = newDocument(a.nextID, v.path, cmp.Or(start, text), highlight.New(highlight.Lexer(v.path), a.invalidate))
 		v.doc.crlf, v.doc.diskCRLF = v.crlf, v.crlf
 		a.docs = append(a.docs, v.doc)
 		if a.tree != nil {
@@ -603,6 +630,9 @@ func (a *app) makeMergeResult(v *mergeView, data []byte, diskErr error) {
 		}
 	}
 	v.ed = newEditor(v.doc)
+	if start != "" && start != text {
+		v.ed.edit(v.ed.sel, textEdit{0, v.doc.buf.Snapshot().Len(), text})
+	}
 	v.syncRegions()
 	// A result that starts from the base takes the changes that no
 	// conflict holds at once, when the settings have it: the conflicts
@@ -740,6 +770,76 @@ func (a *app) resolveUsingMerge(v *mergeView, left bool) {
 	}
 	v.ed.edit(v.ed.sel, edits...)
 	v.syncRegions()
+}
+
+// resolveSimpleConflicts merges, word by word, each conflict whose
+// sides changed different words of it, or the same words the same way,
+// as one step of undo, and says how many it merged. The conflicts whose
+// sides changed a word two ways stay for a hand.
+func (a *app) resolveSimpleConflicts(v *mergeView) {
+	if v.doc == nil || v.ed == nil {
+		return
+	}
+	snap := v.doc.buf.Snapshot()
+	var edits []textEdit
+	last := -1
+	for _, r := range v.regions {
+		if r.atLo < 0 || r.atLo < last || v.stateOf(r) != regionUndecided {
+			continue
+		}
+		lines, ok := simpleMerge(clipLines(v.baseLines, r.baseLo, r.baseHi),
+			clipLines(v.oursLines, r.oursLo, r.oursHi), clipLines(v.theirsLines, r.theirsLo, r.theirsHi))
+		if !ok {
+			continue
+		}
+		if e, ok := mergeTextEdit(snap, r.atLo, r.atHi, lines); ok {
+			edits = append(edits, e)
+			last = r.atHi
+		}
+	}
+	if len(edits) == 0 {
+		a.tell(note{message: locales.MergeResolvedNone()})
+		return
+	}
+	v.ed.edit(v.ed.sel, edits...)
+	v.syncRegions()
+	a.tell(note{message: locales.MergeResolvedSimple(len(edits))})
+}
+
+// simpleMerge merges the lines of a conflict's sides, word by word, and
+// reports whether it could.
+func simpleMerge(base, ours, theirs []string) ([]string, bool) {
+	text, ok := linediff.Merge3(strings.Join(base, "\n"), strings.Join(ours, "\n"), strings.Join(theirs, "\n"))
+	if !ok {
+		return nil, false
+	}
+	if text == "" && len(ours) == 0 && len(theirs) == 0 {
+		return nil, true
+	}
+	return strings.Split(text, "\n"), true
+}
+
+// compareMergeContents shows two versions of a merged file against each
+// other, of which = "base", "ours", "theirs" or "result", in a diff tab of
+// their own: the result is its document, the others fixed text.
+func (a *app) compareMergeContents(v *mergeView, left, right string) {
+	if v.doc == nil {
+		return
+	}
+	var b bufferComparison
+	for side, of := range [2]string{left, right} {
+		switch of {
+		case "base":
+			b.setText(side, locales.MergeBaseName(), v.path, v.base)
+		case "ours":
+			b.setText(side, v.oursLabel(), v.path, v.oursT)
+		case "theirs":
+			b.setText(side, v.theirsLabel(), v.path, v.theirsT)
+		default:
+			b.ids[side] = v.doc.id
+		}
+	}
+	a.openBufferCompare(b, v.path)
 }
 
 // applySide is the sides whose changes that no conflict holds a batch
@@ -945,8 +1045,18 @@ func (a *app) stageMergeResult(v *mergeView, done func()) {
 }
 
 // completeMerge saves the result and stages the file, which ends its
-// conflict: the command stopped for it goes on once every file is.
+// conflict: the command stopped for it goes on once every file is. The
+// result of files a tool handed over is saved, and its tab closes, which
+// hands the result back to the tool.
 func (a *app) completeMerge(v *mergeView) {
+	if v.files != nil {
+		a.saveDoc(v.doc, func() {
+			if t := a.mergeTab(v.path); t != nil {
+				a.closeTab(t, nil, nil)
+			}
+		})
+		return
+	}
 	a.markMergeResolved(v, nil)
 }
 

@@ -794,6 +794,7 @@ func (a *app) dropTab(t *colTab) {
 		return
 	}
 	col.take(i)
+	a.tabClosed(t)
 	if t.view != nil {
 		t.view.stop()
 	}

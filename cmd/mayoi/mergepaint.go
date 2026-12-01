@@ -87,6 +87,9 @@ func (a *app) mergeHead(c *ui.Context, v *mergeView) {
 	p := a.pal
 	resolved := a.mergeResolved(v)
 	filesResolved, filesTotal := a.mergeResolvedCount()
+	if v.files != nil {
+		filesResolved, filesTotal = 0, 0 // the files of a tool, not of the repository's conflicts
+	}
 	measure := func(s string, size float32) float32 {
 		w, _ := c.MeasureText(0, ui.Span{Text: s, Size: size})
 		return w
@@ -192,6 +195,21 @@ func (a *app) mergeHead(c *ui.Context, v *mergeView) {
 					if m.Item(locales.MergeApplyAuto()).Checked(a.prefs().MergeAutoApply).Chosen() {
 						a.post(func() { a.setMergeAutoApply(!a.prefs().MergeAutoApply) })
 					}
+					m.Separator()
+					if m.Item(locales.MergeResolveSimple()).Disabled(v.unresolved() == 0).Chosen() {
+						a.post(func() { a.resolveSimpleConflicts(v) })
+					}
+					m.Submenu(locales.MergeCompareContents(), func(m *ui.Menu) {
+						base, ours, theirs, result := locales.MergeBaseName(), locales.MergeOursName(), locales.MergeTheirsName(), locales.MergeResultName()
+						for _, pair := range []struct{ left, right, l, r string }{
+							{"base", "ours", base, ours}, {"base", "theirs", base, theirs},
+							{"ours", "theirs", ours, theirs}, {"base", "result", base, result},
+						} {
+							if m.Item(locales.MergeCompareWith(pair.l, pair.r)).Chosen() {
+								a.post(func() { a.compareMergeContents(v, pair.left, pair.right) })
+							}
+						}
+					})
 				})
 				col := p.text
 				b.Children(func() {

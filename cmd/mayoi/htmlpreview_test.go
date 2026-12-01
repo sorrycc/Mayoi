@@ -1,0 +1,214 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// htmlGet fetches a page of a preview's server, failing the test when
+// it cannot.
+func htmlGet(t *testing.T, c *http.Client, url string, host string) (int, string, string) {
+	t.Helper()
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host != "" {
+		req.Host = host
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header.Get("Content-Type"), string(body)
+}
+
+func TestHTMLServer(t *testing.T) {
+	top := t.TempDir()
+	dir := filepath.Join(top, "site")
+	files := map[string]string{
+		"page.html":       "<h1>你好</h1>",
+		"app.js":          "console.log(1)",
+		"sub/index.html":  "<p>sub</p>",
+		"legacy.html":     "<p>\xc4\xe3\xba\xc3</p>", // GBK, which its meta tag would say
+		"../outside.html": "<p>secret</p>",
+	}
+	for name, body := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := htmlServerFor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := htmlServerFor(dir); again != s {
+		t.Fatal("a second server for the folder")
+	}
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	base := "http://" + s.host
+
+	// Without the cookie, with a wrong token, or by another name for the
+	// address, it lets nothing out.
+	if code, _, _ := htmlGet(t, c, base+"/page.html", ""); code != http.StatusForbidden {
+		t.Fatalf("without the cookie: %d", code)
+	}
+	if code, _, _ := htmlGet(t, c, base+"/__mayoi/open?t=wrong&to=/page.html", ""); code != http.StatusForbidden {
+		t.Fatalf("a wrong token: %d", code)
+	}
+	if code, _, _ := htmlGet(t, c, s.openURL("//example.com/"), ""); code != http.StatusForbidden {
+		t.Fatalf("away from the server: %d", code)
+	}
+
+	// The address it gives sets the cookie and shows the page, in UTF-8.
+	code, typ, body := htmlGet(t, c, s.openURL("/page.html"), "")
+	if code != 200 || body != files["page.html"] || typ != "text/html; charset=utf-8" {
+		t.Fatalf("opened: %d %q %q", code, typ, body)
+	}
+	if code, _, _ := htmlGet(t, c, base+"/page.html", "rebound.example"); code != http.StatusForbidden {
+		t.Fatalf("by another name: %d", code)
+	}
+	if _, typ, _ := htmlGet(t, c, base+"/app.js", ""); typ != "text/javascript; charset=utf-8" {
+		t.Fatalf("a script is %q", typ)
+	}
+	// A page in another encoding says it with its meta tag.
+	if _, typ, _ := htmlGet(t, c, base+"/legacy.html", ""); typ != "text/html" {
+		t.Fatalf("a page in GBK is %q", typ)
+	}
+	// A folder shows its index, at its address with a slash.
+	if code, _, body := htmlGet(t, c, base+"/sub", ""); code != 200 || body != files["sub/index.html"] {
+		t.Fatalf("the folder: %d %q", code, body)
+	}
+
+	// Out of the folder is not found.
+	for _, p := range []string{"/../outside.html", "/..%2Foutside.html", "/..%5Coutside.html", "/sub/..%5C..%5Coutside.html"} {
+		if code, _, body := htmlGet(t, c, base+p, ""); code != http.StatusNotFound {
+			t.Errorf("%s: %d %q", p, code, body)
+		}
+	}
+
+	// An editor's unsaved text shows in place of its file, until it goes.
+	h := &htmlPreview{srv: s}
+	s.setTexts(h, map[string]string{htmlKey(filepath.Join(dir, "page.html")): "<p>unsaved</p>"})
+	if _, typ, body := htmlGet(t, c, base+"/page.html", ""); body != "<p>unsaved</p>" || typ != "text/html; charset=utf-8" {
+		t.Fatalf("unsaved: %q %q", typ, body)
+	}
+	s.setTexts(h, nil)
+	if _, _, body := htmlGet(t, c, base+"/page.html", ""); body != files["page.html"] {
+		t.Fatalf("saved: %q", body)
+	}
+}
+
+func TestHTMLServerFileNames(t *testing.T) {
+	dir := t.TempDir()
+	s := &htmlServer{root: dir}
+	if p, ok := s.file("/a/b.html"); !ok || p != filepath.Join(dir, "a", "b.html") {
+		t.Fatalf("a page: %q %v", p, ok)
+	}
+	if p, ok := s.file("/"); !ok || p != dir {
+		t.Fatalf("the folder: %q %v", p, ok)
+	}
+	bad := []string{"/a\\..\\..\\x", "/a\x00.html"}
+	if runtime.GOOS == "windows" {
+		bad = append(bad, "/C:/Windows/win.ini", "/con", "/sub/NUL.html", "/aux.", "/com1.txt", "/page.html:stream")
+	}
+	for _, name := range bad {
+		if p, ok := s.file(name); ok {
+			t.Errorf("%q is %q", name, p)
+		}
+	}
+}
+
+func TestHTMLPreview(t *testing.T) {
+	hs := newHarness(t, true)
+	a, tt := hs.a, hs.tt
+	page, style := hs.path("site/index.html"), hs.path("site/style.css")
+	os.MkdirAll(filepath.Dir(page), 0o755)
+	os.WriteFile(page, []byte(`<link rel="stylesheet" href="style.css"><h1>Hi</h1>`), 0o644)
+	os.WriteFile(style, []byte("h1 { color: red }\n"), 0o644)
+	a.openFile(style, true)
+	hs.settle()
+	css := a.activeEditor()
+	a.openFile(page, true)
+	hs.settle()
+	d := a.activeEditor()
+	if d == nil || d.preview != nil || !tt.HasText("Show Preview (⇧⌘V)") {
+		t.Fatalf("not opened as text: %v", d)
+	}
+	if err := tt.Click("Show Preview (⇧⌘V)"); err != nil {
+		t.Fatal(err)
+	}
+	hs.until("the preview", func() bool { return d.preview != nil && d.preview.html != nil })
+	h := d.preview.html
+	if h.view != nil {
+		t.Fatal("a web view without a window")
+	}
+	if got := a.window.Columns[0].Tabs[len(a.window.Columns[0].Tabs)-1]; !got.Preview {
+		t.Errorf("preview not remembered: %+v", got)
+	}
+
+	// The workspace is the folder served, so that /style.css is its own.
+	root := a.htmlRoot(d.document)
+	if root != filepath.Clean(hs.root) {
+		t.Fatalf("serves %q, not the workspace %q", root, hs.root)
+	}
+	srv, err := htmlServerFor(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.srv = srv
+	a.htmlRecord(h)
+	if changed, _, _ := a.htmlState(h); changed {
+		t.Fatal("changed as it loaded")
+	}
+
+	// An edit of the stylesheet restyles the page, and the server sends
+	// the unsaved text.
+	css.buf.Replace(0, 0, "body { margin: 0 }\n")
+	changed, styles, sig := a.htmlState(h)
+	if !changed || !styles {
+		t.Fatalf("after a style's edit: changed %v, styles %v", changed, styles)
+	}
+	a.htmlRecord(h)
+	if text, ok := srv.text(style); !ok || text != css.buf.String() {
+		t.Fatalf("the unsaved style is %q, %v", text, ok)
+	}
+	if _, ok := srv.text(page); ok {
+		t.Fatal("the saved page sent as unsaved")
+	}
+
+	// An edit of the page loads it again, whole.
+	d.buf.Replace(0, 0, "<!doctype html>\n")
+	if changed, styles, sig2 := a.htmlState(h); !changed || styles || sig2 == sig {
+		t.Fatalf("after the page's edit: changed %v, styles %v", changed, styles)
+	}
+	a.htmlRecord(h)
+
+	// Back to its text, the preview stops serving its texts.
+	a.togglePreview()
+	hs.settle()
+	if d.preview != nil {
+		t.Fatal("still previewed")
+	}
+	if _, ok := srv.text(style); ok || h.seen != nil {
+		t.Fatal("still serving the unsaved texts")
+	}
+
+	// An unsaved document closed loads the page again, from the file.
+	h = &htmlPreview{srv: srv}
+	a.htmlRecord(h)
+	h.seen[&document{}] = htmlSeen{unsaved: true}
+	if changed, styles, _ := a.htmlState(h); !changed || styles {
+		t.Fatalf("after a document closed unsaved: changed %v, styles %v", changed, styles)
+	}
+}

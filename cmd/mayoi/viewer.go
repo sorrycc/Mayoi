@@ -99,16 +99,22 @@ type viewer struct {
 	plugin *pluginPreview
 	// jsonl is the Table view of a file of JSON Lines.
 	jsonl *jsonlTable
+	// html is the preview of a web page, in a web view.
+	html *htmlPreview
 }
 
 // newImageViewer makes the viewer of an image file, which load reads.
 func newImageViewer(path string) *viewer { return &viewer{path: path} }
 
-// newPreviewViewer makes the preview of an SVG, Mermaid or Markdown document.
+// newPreviewViewer makes the preview of an SVG, Mermaid, Markdown or HTML
+// document.
 func newPreviewViewer(d *document) *viewer {
 	v := &viewer{doc: d}
 	if isJSONL(d) {
 		v.jsonl = newJSONLTable()
+	}
+	if isHTML(d) {
+		v.html = &htmlPreview{}
 	}
 	return v
 }
@@ -321,6 +327,9 @@ func (v *viewer) stop() {
 	if v.jsonl != nil {
 		v.jsonl.gen.Add(1)
 	}
+	if v.html != nil {
+		v.html.close()
+	}
 }
 
 // fitMargin is the room a fitted picture leaves around it, in a pane
@@ -478,6 +487,10 @@ func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
 	}
 	if v.jsonl != nil {
 		a.jsonlView(c, v, name)
+		return
+	}
+	if v.html != nil {
+		a.htmlView(c, v, name)
 		return
 	}
 	p := a.pal
@@ -748,6 +761,13 @@ func (a *app) viewerStatus(c *ui.Context, v *viewer, item func(key, label, tip s
 			item("words", locales.PreviewWords(m.words)+" · "+locales.PreviewMinutes(m.minutes), "", nil, nil)
 		}
 		item("preview", locales.PreviewWord(), "", nil, nil)
+		return
+	}
+	if h := v.html; h != nil {
+		item("preview", locales.PreviewWord(), "", nil, nil)
+		if h.srv != nil && h.page != "" {
+			item("browser", locales.OpenInBrowser(), "", iconExternal, func() { a.htmlInBrowser(h) })
+		}
 		return
 	}
 	if v.src == nil {

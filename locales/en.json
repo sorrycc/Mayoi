@@ -1218,7 +1218,7 @@
   "prReviewRequired": "Review required",
   "prTip": "Pull request {number} · {state}: show its changes",
   "previewEmpty": "Nothing to preview",
-  "previewNone": "{name} has no preview: previews show Markdown, SVG and Mermaid files.",
+  "previewNone": "{name} has no preview: previews show Markdown, SVG, Mermaid and HTML files.",
   "previewLiveNone": "{name} has no Live Preview, which shows Markdown files.",
   "liveCellLabel": "Table cell, row {row}, column {column}",
   "liveTableRowAbove": "Insert Row Above",

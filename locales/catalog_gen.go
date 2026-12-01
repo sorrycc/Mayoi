@@ -10018,11 +10018,11 @@ func (msgs Messages) PreviewEmpty() string {
 	return Catalog.Format(msgs.locale, "previewEmpty", nil)
 }
 
-// PreviewNone says "{name} has no preview: previews show Markdown, SVG and Mermaid files."
+// PreviewNone says "{name} has no preview: previews show Markdown, SVG, Mermaid and HTML files."
 // in the language the app shows.
 func PreviewNone(name string) string { return In(i18n.Locale()).PreviewNone(name) }
 
-// PreviewNone says "{name} has no preview: previews show Markdown, SVG and Mermaid files."
+// PreviewNone says "{name} has no preview: previews show Markdown, SVG, Mermaid and HTML files."
 // in the language of msgs.
 func (msgs Messages) PreviewNone(name string) string {
 	return Catalog.Format(msgs.locale, "previewNone", map[string]any{"name": name})

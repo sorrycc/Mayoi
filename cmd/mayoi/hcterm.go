@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -122,8 +123,15 @@ func hcPath() string {
 	if _, err := lookPath("hc"); err == nil {
 		return "hc"
 	}
-	dir := hcLocalBin()
+	return hcInDir(hcLocalBin())
+}
+
+// hcInDir looks for hc under either of its installed names.
+func hcInDir(dir string) string {
 	for _, name := range []string{"hc", "herdr-core"} {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
 		p := filepath.Join(dir, name)
 		if hcExecutable(p) {
 			return p
@@ -162,12 +170,7 @@ func hcPathAt(path string) string {
 		return path
 	}
 	if fi, err := os.Stat(path); err == nil && fi.IsDir() {
-		for _, name := range []string{"hc", "herdr-core"} {
-			p := filepath.Join(path, name)
-			if hcExecutable(p) {
-				return p
-			}
-		}
+		return hcInDir(path)
 	}
 	return ""
 }
@@ -175,7 +178,13 @@ func hcPathAt(path string) string {
 // hcExecutable reports whether path is an executable file.
 func hcExecutable(path string) bool {
 	fi, err := os.Stat(path)
-	return err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0
+	if err != nil || fi.IsDir() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Ext(path), ".exe")
+	}
+	return fi.Mode()&0o111 != 0
 }
 
 // hcExpandPath makes a path that starts with ~ start with the home folder.

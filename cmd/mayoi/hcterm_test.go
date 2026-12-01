@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -103,7 +104,6 @@ func hcSession(t *testing.T, a *app, addr string) *session {
 // With terminalBackendHcPath, hc is found there first, as the program or
 // in the folder that has it, and the old places without a working one.
 func TestHCPathPreference(t *testing.T) {
-	skipOnWindows(t, "herdr has no hc for Windows")
 	hs := newHarness(t, true)
 	a := hs.a
 	oldLook, oldBin := lookPath, hcLocalBin
@@ -115,8 +115,12 @@ func TestHCPathPreference(t *testing.T) {
 		setHCConfig(settings.Prefs{})
 	})
 
-	custom := filepath.Join(dir, "custom-hc")
-	if err := os.WriteFile(custom, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	custom := filepath.Join(dir, "custom hc"+suffix)
+	if err := os.WriteFile(custom, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a.settings.TerminalBackend = "hc"
@@ -130,8 +134,8 @@ func TestHCPathPreference(t *testing.T) {
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	nested := filepath.Join(folder, "herdr-core")
-	if err := os.WriteFile(nested, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	nested := filepath.Join(folder, "herdr-core"+suffix)
+	if err := os.WriteFile(nested, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a.settings.TerminalBackendHcPath = folder
@@ -140,8 +144,8 @@ func TestHCPathPreference(t *testing.T) {
 		t.Errorf("hc %q in a folder, want %q", got, nested)
 	}
 
-	fallback := filepath.Join(dir, "hc")
-	if err := os.WriteFile(fallback, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	fallback := filepath.Join(dir, "hc"+suffix)
+	if err := os.WriteFile(fallback, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a.settings.TerminalBackendHcPath = filepath.Join(dir, "missing")

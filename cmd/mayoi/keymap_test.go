@@ -292,3 +292,26 @@ func TestKeymapChordTypesNothingAndLetsGo(t *testing.T) {
 		t.Errorf("typing after the chord: %q, chording %v", d.buf.String(), a.chording())
 	}
 }
+
+func TestKeymapCommandShortcutWithoutKeyUp(t *testing.T) {
+	onOS(t, "darwin")
+	hs, d := editHarness(t, "list.txt", "foo foo foo\nspare")
+	withKeys(t, hs.a, `[{"key":"cmd+d","command":"sel.addNextOccurrence","when":"editorTextFocus"}]`)
+	hs.place(d, 1, 1)
+
+	// AppKit can swallow D's release while Command is still held.
+	hs.tt.HoldModifiers(ui.Super)
+	for range 3 {
+		ev := ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Super, Key: ui.KeyD}
+		if !hs.a.keyEvent(ev, placeEditor) {
+			t.Fatal("custom shortcut was not handled")
+		}
+		hs.settle()
+	}
+	expectSpans(t, d, [2]int{0, 3}, [2]int{4, 7}, [2]int{8, 11})
+
+	hs.tt.HoldModifiers(0)
+	hs.tt.TypeKey(0, ui.KeyX, "x")
+	hs.settle()
+	expectText(t, d, "x x x\nspare")
+}

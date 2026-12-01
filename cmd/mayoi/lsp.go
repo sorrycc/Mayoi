@@ -1001,8 +1001,8 @@ func applyCompletion(d *editor, it lsp.CompletionItem) error {
 	}
 	if stops != nil {
 		d.endSnippet()
+		d.collapse()
 	}
-	d.collapse()
 	d.edit(sel, edits...)
 	if stops != nil {
 		d.startSnippet(stops)

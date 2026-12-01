@@ -542,6 +542,7 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			// The next frame shows them.
 			d.lateLine, d.lateY = a.runCmds(d)
 		}
+		a.snippetFollow(d)
 		caretLine := snap.LineAt(min(caret, snap.Len()))
 		if vimKeys && d.vim.mode.visual() {
 			// The line of vim's cursor, not of the end of the selection.

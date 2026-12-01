@@ -144,6 +144,8 @@ type editor struct {
 	// closers are the offsets of the closing brackets and quotes the
 	// editor put after the caret, which typing them steps over.
 	closers []int
+	// Numbered ranges must survive edits across frames, separately for each view.
+	snippet *snippetSession
 	// sticky are the lines stuck at the top of the editor in the last
 	// frame, which a click goes to.
 	sticky []int

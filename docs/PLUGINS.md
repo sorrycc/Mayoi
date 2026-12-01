@@ -495,8 +495,20 @@ such as JSON; its names and aliases do not replace globally registered lexers.
 the calling plugin's language declaration before looking up built-in languages. Old manifests
 that only specify `lexer` retain their behavior.
 
-Snippets are VS Code's format, with tab stops,
-placeholders, choices and variables as `TM_FILENAME` and `CURRENT_YEAR`; **Selection → Insert Snippet…** inserts one.
+**Selection → Insert Snippet…** inserts a plugin snippet at the primary selection. Numbered tab stops and
+placeholders use VS Code's syntax, for example `Call(${3:name}, $3, ${9:value})$0`. Tab visits positive numbers
+in ascending order, Shift+Tab goes back, and repeated numbers share their initial value and subsequent edits.
+`$0` ends the session at the final position; without it, the final position is the end of the expanded text.
+Language server snippets use the same session, including completions that add imports in one undo step.
+
+An open completion list takes Tab and Esc first. Otherwise Esc ends the session, preserving the text; moving
+outside the current number's ranges, switching documents, adding cursors, undo/redo, or an edit that cannot be
+tracked within a placeholder ends it too. Ordinary indentation then resumes. Input methods update mirrors only
+when composition ends; Vim uses the session in Insert mode.
+
+Variables include `TM_FILENAME` and `CURRENT_YEAR`. Choices expand their first option without a picker. Nested
+placeholders retain text expansion but do not start a session; transforms are unsupported. This is a subset
+of VS Code's snippet syntax.
 
 ### Language servers
 

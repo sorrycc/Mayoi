@@ -169,6 +169,21 @@ func TestBudgets(t *testing.T) {
 			hs.place(d, 5000, 5000)
 			return func() { hs.tt.Type("a"); step(hs.tt) }
 		}},
+		// App-side mirrors currently refresh the document-wide paragraph cache.
+		// CI measured 6.26-9.40 ms; allow headroom for a shared runner.
+		{"type frame with snippet mirrors", 12 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
+			d := bigDoc(hs)
+			hs.place(d, 5000, 5000)
+			insertTestSnippet(hs, d, "${1:name} $1 ${2:value}$0")
+			t.Cleanup(func() { expectSnippetRanges(t, d) })
+			return func() {
+				hs.tt.Type("a")
+				step(hs.tt)
+				if d.snippet == nil {
+					t.Fatal("typing ended the snippet session")
+				}
+			}
+		}},
 		{"type frame with find open", 6 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
 			d := bigDoc(hs)
 			hs.a.find.query = "func"

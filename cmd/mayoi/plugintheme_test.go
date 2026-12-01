@@ -89,7 +89,9 @@ func TestPluginThemesLanguagesSnippets(t *testing.T) {
 	if len(list) != 2 || list[0].prefix != "box" || list[1].prefix != "shape" {
 		t.Fatalf("snippets = %+v", list)
 	}
-	text, stop := snippetText(list[0].body, map[string]string{})
+	text, stops := snippetText(list[0].body, map[string]string{})
+	first := stops[firstSnippetStop(stops)]
+	stop := [2]int{first.from, first.to}
 	if text != "name: {\n\tshape: rectangle\n}" || text[stop[0]:stop[1]] != "name" {
 		t.Fatalf("snippet text %q, stop %v", text, stop)
 	}

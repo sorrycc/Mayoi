@@ -768,6 +768,11 @@ func (a *app) editorKey(d *editor, ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputKeyDown {
 		return false
 	}
+	// The input method owns these keys until composition ends.
+	if d.snippet != nil && d.composing && (ev.Mods == 0 || ev.Mods == ui.Shift) &&
+		(ev.Key == ui.KeyTab || ev.Key == ui.KeyEnter || ev.Key == ui.KeyEscape) {
+		return true
+	}
 	// The suggestions of a wiki link being typed take the keys that
 	// choose among them.
 	if a.wikiKey(d, ev) {
@@ -800,6 +805,9 @@ func (a *app) editorKey(d *editor, ev ui.InputEvent) bool {
 	// A key goes on from the name the pointer rests on, and its card.
 	if a.rest.ed != nil {
 		a.hushRest()
+	}
+	if a.snippetKey(d, ev) {
+		return true
 	}
 	if ev.Key == ui.KeyEscape && ev.Mods == 0 && d.peek >= 0 {
 		d.peek = -1

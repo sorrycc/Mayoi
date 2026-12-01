@@ -42,7 +42,7 @@ func TestCompletionEditsGopls(t *testing.T) {
 	hs.until("gopls ready", func() bool { return hs.a.lspRunningFor(d.document).live() != nil })
 	at := strings.Index(source, "htt\n") + 3
 	hs.place(d, at, at)
-	item := goplsPackageCompletion(t, hs, d)
+	item := goplsCompletion(t, hs, d, "http")
 	hs.a.queueEdit(d, func(d *editor) { applyCompletion(d, item) })
 	hs.settle()
 	if !strings.Contains(d.buf.String(), `"net/http"`) || !strings.Contains(d.buf.String(), "_ = http") {
@@ -59,7 +59,7 @@ func TestCompletionEditsGopls(t *testing.T) {
 	}
 }
 
-func goplsPackageCompletion(t *testing.T, hs *harness, d *editor) lsp.CompletionItem {
+func goplsCompletion(t *testing.T, hs *harness, d *editor, label string) lsp.CompletionItem {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -82,13 +82,15 @@ func goplsPackageCompletion(t *testing.T, hs *harness, d *editor) lsp.Completion
 		t.Fatal(err)
 	}
 	for _, item := range list.Items {
-		if item.Label == "http" {
-			if len(item.AdditionalTextEdits) == 0 {
+		if item.Label == label {
+			wire, _ := json.Marshal(item)
+			t.Logf("gopls %s: %s", label, wire)
+			if label == "http" && len(item.AdditionalTextEdits) == 0 {
 				t.Fatal("http completion omitted its import")
 			}
 			return item
 		}
 	}
-	t.Fatalf("http is missing from %s", raw)
+	t.Fatalf("%s is missing from %s", label, raw)
 	return lsp.CompletionItem{}
 }

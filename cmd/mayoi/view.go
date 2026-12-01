@@ -1149,6 +1149,10 @@ func (a *app) breadcrumbs(c *ui.Context, col *column, t *colTab) {
 func (a *app) previewButton(c *ui.Context, t *colTab, d *editor) {
 	p := a.pal
 	label, icon := a.withKey(locales.ShowPreview(), "view.togglePreview"), iconImage
+	if isHTML(d.document) {
+		// A page renders, rather than shows a picture.
+		icon = iconEye
+	}
 	if d.preview != nil {
 		label, icon = a.withKey(locales.ShowSource(), "view.togglePreview"), iconFileCode
 	}

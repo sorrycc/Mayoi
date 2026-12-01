@@ -674,6 +674,11 @@ func (a *app) setPreview(d *editor, on bool) {
 	if t := a.activeTab(); t != nil && t.ed == d && a.focus == paneEditor {
 		a.focusTab(t)
 	}
+	if ts := d.restoreTab; ts != nil {
+		// Not read yet, the tab is remembered as it was restored: as it
+		// is shown now, for a page previewed meanwhile.
+		ts.Preview = d.preview != nil
+	}
 	a.rememberTabs()
 }
 

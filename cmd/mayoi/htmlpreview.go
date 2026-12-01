@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"mime"
 	"net"
@@ -37,6 +38,14 @@ func isHTML(d *document) bool {
 	}
 	ext := strings.ToLower(filepath.Ext(d.path))
 	return ext == ".html" || ext == ".htm"
+}
+
+// htmlShowsUnread reports whether an editor previews its page though its
+// text was not read, for a line too long for the editor: the preview takes
+// the file from the disk, and the web view lays the line out, not the
+// editor, whose text stays refused.
+func htmlShowsUnread(d *editor) bool {
+	return d.preview != nil && d.preview.html != nil && d.sync == syncLoadFailed && errors.Is(d.loadErr, errLongLine)
 }
 
 // htmlDelay is how long after the last edit a page's preview loads it
@@ -190,7 +199,8 @@ func htmlNavigate(host string, e *mygo.NavigateEvent) {
 func (a *app) htmlState(h *htmlPreview) (changed, styles bool, sig uint64) {
 	styles = true
 	for _, d := range a.docs {
-		if d.path == "" || !remote.Contains(h.srv.root, d.path) {
+		if d.path == "" || d.unread() || !remote.Contains(h.srv.root, d.path) {
+			// Of one not read, its file is what the page has.
 			continue
 		}
 		ver := d.buf.Version()
@@ -220,7 +230,8 @@ func (a *app) htmlRecord(h *htmlPreview) {
 	seen := map[*document]htmlSeen{}
 	texts := map[string]string{}
 	for _, d := range a.docs {
-		if d.path == "" || !remote.Contains(h.srv.root, d.path) {
+		if d.path == "" || d.unread() || !remote.Contains(h.srv.root, d.path) {
+			// One not read has no text but its file's.
 			continue
 		}
 		unsaved := d.buf.Version() != d.saved

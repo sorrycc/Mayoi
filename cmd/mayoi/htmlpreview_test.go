@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,7 +15,98 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"mayoi/internal/settings"
+	"mayoi/locales"
 )
+
+// longLinePage is a page whose table is on one line, too long for the
+// editor, as a program may write a report.
+func longLinePage() string {
+	return "<!doctype html><title>Report</title>\n<table>" +
+		strings.Repeat("<tr><td>row</td></tr>", maxLineBytes/20+1) + "</table>\n"
+}
+
+func TestHTMLPreviewOfALongLine(t *testing.T) {
+	hs := newHarness(t, true)
+	a, tt := hs.a, hs.tt
+	page := hs.path("report.html")
+	if err := os.WriteFile(page, []byte(longLinePage()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.openFile(page, true)
+	hs.until("the refusal", func() bool { d := a.activeEditor(); return d != nil && d.sync == syncLoadFailed })
+	d := a.activeEditor()
+	refusal := locales.FailLongLine("report.html")
+	if !errors.Is(d.loadErr, errLongLine) || !tt.HasText(refusal) {
+		t.Fatalf("not refused: %v, %q", d.loadErr, tt.Texts())
+	}
+
+	// The preview shows the page, and the text stays refused.
+	if err := tt.Click("Show Preview (⇧⌘V)"); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+	if d.preview == nil || d.preview.html == nil || tt.HasText(refusal) {
+		t.Fatalf("the refusal hides the preview: %q", tt.Texts())
+	}
+	if _, ok := tt.Find(locales.PreviewLabel("report.html")); !ok {
+		t.Fatal("no preview pane")
+	}
+	if d.sync != syncLoadFailed || d.buf.Len() != 0 {
+		t.Fatal("the text was read")
+	}
+
+	// The server sends the file, not the empty text the editor has.
+	h := d.preview.html
+	srv, err := htmlServerFor(a.htmlRoot(d.document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.srv = srv
+	a.htmlRecord(h)
+	if _, ok := srv.text(page); ok {
+		t.Fatal("an empty text sent in place of the file")
+	}
+	if changed, _, _ := a.htmlState(h); changed {
+		t.Fatal("changed as it loaded")
+	}
+
+	// Its source is refused again.
+	a.togglePreview()
+	hs.settle()
+	if d.preview != nil || !tt.HasText(refusal) {
+		t.Fatalf("the source shows: %q", tt.Texts())
+	}
+}
+
+func TestHTMLPreviewOfALongLineRestores(t *testing.T) {
+	root := workspaceFixture(t)
+	page := filepath.Join(root, "report.html")
+	if err := os.WriteFile(page, []byte(longLinePage()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := settings.Default()
+	w := s.NewWindow()
+	w.Folder = root
+	w.Columns = []settings.Column{{Tabs: []settings.Tab{{File: page, Preview: true}}, Active: 0, Weight: 1}}
+	a := newApp(&fakeHost{folder: root}, s, w)
+	t.Cleanup(a.shutdown)
+	tt := ui.NewTester(a.view, 1200, 760)
+	hs := &harness{t: t, a: a, tt: tt}
+	hs.until("the refusal", func() bool { return a.cols[0].tabs[0].ed.sync == syncLoadFailed })
+	d := a.cols[0].tabs[0].ed
+	if d.preview == nil || d.preview.html == nil || tt.HasText(locales.FailLongLine("report.html")) {
+		t.Fatalf("the preview is not restored: %q", tt.Texts())
+	}
+	// Turned off, it is remembered off, though the tab is not read.
+	a.setPreview(d, false)
+	if got := a.window.Columns[0].Tabs[0]; got.Preview {
+		t.Fatalf("remembered previewed: %+v", got)
+	}
+}
 
 // htmlGet fetches a page of a preview's server, failing the test when
 // it cannot.

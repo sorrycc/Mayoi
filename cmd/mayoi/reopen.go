@@ -137,6 +137,12 @@ func (a *app) reopenClosed() {
 				a.setPreview(ed, c.preview)
 			}
 			if ed.unread() {
+				if c.preview && isHTML(ed.document) {
+					// A page's preview takes its file from the disk, not
+					// the text, which may be refused, as for a line too
+					// long for the editor.
+					a.setPreview(ed, true)
+				}
 				ed.loadedTarget = restore
 			} else {
 				restore(ed)

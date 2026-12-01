@@ -722,7 +722,7 @@ func (a *app) columnView(c *ui.Context, col *column) {
 					a.toolViewUI(c, shown.tool)
 				case shown.issue != nil:
 					a.issueViewUI(c, shown.issue)
-				case shown.ed.unread():
+				case shown.ed.unread() && !htmlShowsUnread(shown.ed):
 					a.hideEditor(shown.ed)
 					a.loadingView(c, col, shown.ed)
 				case shown.ed.preview != nil:

@@ -22,6 +22,8 @@ needs a `## <version>` section here, or its build fails.
 - `mayoi -w -d` waits for the diff to close, so Mayoi can be `git difftool`.
 - New untitled documents become unmodified when emptied, so closing them no longer asks to save.
 - Pasting JSON, XML, HTML, a shell script or Go into an empty plain-text document sets its language.
+- A block of math whose line is just `=` or `-` renders again, as a matrix product's does.
+- Math formulas with `\text{...}` outside the math font now render in the window's fonts.
 
 ## 0.23.8
 

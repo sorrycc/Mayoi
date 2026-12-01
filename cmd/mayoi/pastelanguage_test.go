@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -15,8 +16,15 @@ func TestPasteDetectsLanguage(t *testing.T) {
 		{"json", `{"name":"Mayoi","ok":true}`},
 		{"json", " [1, 2, 3] \n"},
 		{"jsonc", "{\n// settings\n\"ok\": true,\n}"},
+		{"jsonc", "// settings\n{\"ok\": true}"},
 		{"go", "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"hello\") }\n"},
+		{"go", "package main\nimport \"os\"\nfunc main() { os.Exit(0) }\n"},
 		{"bash", "#!/bin/bash\necho hello\n"},
+		{"bash", "#!/usr/bin/env sh\necho hello\n"},
+		{"xml", "<?xml version=\"1.0\"?>\n<report />"},
+		{"xml", "<!DOCTYPE report SYSTEM \"report.dtd\">\n<report />"},
+		{"html", "<!DOCTYPE html>\n<html><body>Hello</body></html>"},
+		{"html", "<!doctype HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\">\n<html />"},
 	} {
 		for _, name := range []string{"", "no-extension", "file.unknown"} {
 			t.Run(sample.language+"/"+name, func(t *testing.T) {
@@ -40,6 +48,9 @@ func TestPasteDetectsLanguage(t *testing.T) {
 				if got := languageOf(d.document); got != sample.language {
 					t.Fatalf("detected %q, want %q", got, sample.language)
 				}
+				if d.language != highlight.ID(d.hl.Lexer()) && d.language != "jsonc" {
+					t.Fatalf("language %q does not use the lexer's canonical ID", d.language)
+				}
 				if d.buf.String() != sample.text || d.buf.Version() != version+1 || d.saved != saved || !d.dirty() {
 					t.Fatal("detection changed the paste or saved state")
 				}
@@ -53,7 +64,7 @@ func TestPasteDetectsLanguage(t *testing.T) {
 				if languageOf(d.document) != "plaintext" || d.language != "" {
 					t.Fatal("undo kept an inferred language as a manual choice")
 				}
-				hs.tt.SetClipboard("package main\n")
+				hs.tt.SetClipboard("package main\nimport \"os\"\n")
 				hs.key(ui.Cmd, ui.KeyV)
 				if languageOf(d.document) != "go" {
 					t.Fatal("paste after undo did not detect a new language")
@@ -116,7 +127,19 @@ func TestPasteDetectionIgnoresTypingAndUnknownText(t *testing.T) {
 	}
 	hs.key(ui.Cmd, ui.KeyA)
 	hs.command("delete")
-	for _, text := range []string{"", " \n", "hello world", `{"unfinished":`, "42", "true", "false", "null", `"hello"`, "// comment\n42"} {
+	for _, text := range []string{
+		"", " \n", "hello world", `{"unfinished":`, "42", "true", "false", "null", `"hello"`, "// comment\n42",
+		"Please download the report and check the variance.",
+		"Meeting notes\n- Discussed export pipeline\n- Next steps",
+		"func add(a, b int) int {\n\treturn a + b\n}",
+		"const x = require('x');\nfunction f() { return 1; }",
+		"interface Options { enabled: boolean }\nexport const options: Options = { enabled: true };",
+		"package main\n\nfunc main() {}",
+		"A package main example may import things.",
+		"#!/bin/unknown\nPlease download the report.",
+		"#!/bin/bashful\necho hello",
+		"<!DOCTYPE ",
+	} {
 		hs.tt.SetClipboard(text)
 		hs.key(ui.Cmd, ui.KeyV)
 		if languageOf(d.document) != "plaintext" || d.language != "" {
@@ -134,7 +157,7 @@ func TestPasteKeepsFirstDetectedLanguage(t *testing.T) {
 	d := hs.a.activeEditor()
 	hs.tt.SetClipboard(`{"ok":true}`)
 	hs.key(ui.Cmd, ui.KeyV)
-	hs.tt.SetClipboard("package main\n")
+	hs.tt.SetClipboard("package main\nimport \"os\"\n")
 	hs.key(ui.Cmd, ui.KeyV)
 	if languageOf(d.document) != "json" {
 		t.Fatal("a later paste redetected a nonempty document")
@@ -144,6 +167,71 @@ func TestPasteKeepsFirstDetectedLanguage(t *testing.T) {
 	hs.key(ui.Cmd, ui.KeyV)
 	if languageOf(d.document) != "go" {
 		t.Fatal("paste into the cleared document did not detect its new language")
+	}
+}
+
+func TestPasteRedoKeepsPlainText(t *testing.T) {
+	hs, d := editHarness(t, "new.unknown", "")
+	text := `{"ok":true}`
+	hs.tt.SetClipboard(text)
+	hs.key(ui.Cmd, ui.KeyV)
+	if languageOf(d.document) != "json" {
+		t.Fatal("paste did not detect JSON")
+	}
+	hs.command("undo")
+	hs.command("redo")
+	if d.buf.String() != text || languageOf(d.document) != "plaintext" || d.pastedLanguage {
+		t.Fatal("redo did not restore the text as plain text")
+	}
+}
+
+func TestPasteDetectionLimitsWork(t *testing.T) {
+	for _, tc := range []struct{ name, text, want string }{
+		{"json at limit", `["` + strings.Repeat("a", (64<<10)-4) + `"]`, "json"},
+		{"json over limit", `["` + strings.Repeat("a", (64<<10)-3) + `"]`, ""},
+		{"jsonc over limit", "/*" + strings.Repeat("a", 64<<10) + "*/[1]", ""},
+		{"leading whitespace", strings.Repeat(" ", 8<<20) + `[1]`, ""},
+		{"trailing whitespace", `[1]` + strings.Repeat(" ", 8<<20), ""},
+		{"large prose", strings.Repeat("Please download the report.\n", 320000), ""},
+		{"go within prefix", "package main\nimport \"os\"\n" + strings.Repeat("// comment\n", 1000), "go"},
+		{"go beyond prefix", strings.Repeat("// comment\n", 1000) + "package main\nimport \"os\"\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := pastedLanguage(tc.text); got != tc.want {
+				t.Fatalf("detected %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func BenchmarkPasteDetection(b *testing.B) {
+	for _, size := range []struct {
+		name string
+		n    int
+	}{{"64KiB", 64 << 10}, {"1MiB", 1 << 20}, {"8MiB", 8 << 20}} {
+		for _, kind := range []string{"prose", "json", "jsonc", "whitespace"} {
+			b.Run(kind+"/"+size.name, func(b *testing.B) {
+				text := strings.Repeat("download variance export ", size.n/25+1)[:size.n]
+				switch kind {
+				case "json":
+					text = `["` + strings.Repeat("a", size.n-4) + `"]`
+				case "jsonc":
+					text = "/*" + strings.Repeat("a", size.n-7) + "*/[1]"
+				case "whitespace":
+					text = strings.Repeat(" ", size.n)
+				}
+				hs := newHarness(b, false)
+				hs.a.newFile()
+				hs.settle()
+				d := hs.a.activeEditor().document
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					hs.a.detectPastedLanguage(d, text)
+					hs.a.clearDocumentLanguage(d)
+				}
+			})
+		}
 	}
 }
 

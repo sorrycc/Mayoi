@@ -10,6 +10,7 @@ needs a `## <version>` section here, or its build fails.
 - Completing a package or symbol also applies imports supplied by its language server.
 - Language servers of a project stop when its last window or project tab closes, or its folder changes.
 - Pasting into an empty, unrecognized document detects its language; clearing it allows a new detection.
+- Pastes over 64 KiB keep the document's language.
 
 ## 0.23.7
 

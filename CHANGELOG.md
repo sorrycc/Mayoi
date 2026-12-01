@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- A development build of Mayoi leaves the installed Mayoi's `mayoi` command and Explorer menu as they are.
 - Diffs pair each edited line with its old line, so a line inserted mid-change no longer shifts the rest.
 - A big change splits into smaller ones that `]` `[`, the arrows and staging each take on their own.
 - The diff toolbar names its Layout, Whitespace and Highlight choices, and counts differences when wide.

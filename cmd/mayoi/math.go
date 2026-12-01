@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	_ "embed"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"regexp"
@@ -39,6 +40,10 @@ type mathFormula struct {
 	// hasText is whether MathJax set text in the formula's SVG for the
 	// characters its math font lacks, as the 或 of \text{或}.
 	hasText bool
+	// source is the SVG of a formula that holds text, and tinted its
+	// pictures in the colors it was drawn in, as a quote's or a heading's.
+	source string
+	tinted map[[4]uint8]*ui.SVG
 	// err is why the formula could not be drawn, "" when it was.
 	err string
 }
@@ -48,18 +53,43 @@ type mathFormula struct {
 // An icon is drawn from a mask, which the text system rasterizes without
 // fonts: a formula whose SVG holds text would show a gap where the text
 // belongs. Those draw as a picture instead, whose text MyGo sets in the
-// window's fonts. A picture takes its currentColor from the window's text
-// color rather than color, so a formula that holds text draws in the
-// window's text color even where surrounding text has another color.
+// window's fonts. A picture's currentColor is the window's text color, so
+// the picture is of the SVG with color in its place, and a formula in a
+// quote or a heading takes their color as the formulas without text do.
 func (f *mathFormula) draw(pt *ui.Painter, r ui.Rect, color ui.Color) {
 	if f.svg == nil || r.W <= 0 {
 		return
 	}
 	if f.hasText {
-		pt.Image(f.svg, r, ui.FillBox)
+		pt.Image(f.tint(color), r, ui.FillBox)
 		return
 	}
 	pt.Icon(f.svg, r, color)
+}
+
+// mathTints is how many colors a formula that holds text keeps pictures
+// of: those of text, quotes and headings, and a few to spare.
+const mathTints = 8
+
+// tint returns the formula's SVG with color for its currentColor, as a
+// picture draws it in its own colors. A color's alpha is left out: the
+// colors text is drawn in are opaque.
+func (f *mathFormula) tint(color ui.Color) *ui.SVG {
+	c := color.SRGB()
+	key := [4]uint8{c.R, c.G, c.B}
+	if s, ok := f.tinted[key]; ok {
+		return s
+	}
+	hex := fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
+	s, err := ui.ParseSVG([]byte(strings.ReplaceAll(f.source, "currentColor", hex)))
+	if err != nil {
+		s = f.svg
+	}
+	if f.tinted == nil || len(f.tinted) >= mathTints {
+		f.tinted = map[[4]uint8]*ui.SVG{}
+	}
+	f.tinted[key] = s
+	return s
 }
 
 // mathKey is a formula's TeX and whether it is in display style.
@@ -165,8 +195,12 @@ func renderMath(tex string, display bool) *mathFormula {
 	if err != nil {
 		return &mathFormula{display: display, err: err.Error()}
 	}
+	source := ""
+	if hasText {
+		source = root + svg[end:]
+	}
 	// The view box starts its height above the baseline.
-	return &mathFormula{svg: s, display: display, hasText: hasText, w: float32(v[2] / 1000), ascent: float32(-v[1] / 1000), depth: float32((v[1] + v[3]) / 1000)}
+	return &mathFormula{svg: s, display: display, hasText: hasText, source: source, w: float32(v[2] / 1000), ascent: float32(-v[1] / 1000), depth: float32((v[1] + v[3]) / 1000)}
 }
 
 // mathSpan is the span of a formula within text of size: a box it is
@@ -259,17 +293,33 @@ type mathGuardParser struct {
 }
 
 func (p mathGuardParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
-	if mathFormulaOpen(pc.LastOpenedBlock().Node, parent, reader.Source()) {
+	if mathFormulaOpen(pc, pc.LastOpenedBlock().Node, parent, reader.Source()) {
 		return nil, parser.NoChildren
 	}
 	return p.BlockParser.Open(parent, reader, pc)
+}
+
+// mathOpenKey keeps, while a document parses, how far mathFormulaOpen
+// looked through the lines of the paragraph it was last asked of.
+var mathOpenKey = parser.NewContextKey()
+
+// mathOpenLines is how far mathFormulaOpen looked through para's lines,
+// and whether a $$ among them closed its formula.
+type mathOpenLines struct {
+	para   *ast.Paragraph
+	seen   int
+	closed bool
 }
 
 // mathFormulaOpen reports whether para is a paragraph whose display formula
 // the line about to open would end: it opens with a $$ of its own, and the
 // $$ that closes it comes after that line. The line that closes a formula
 // ends it, so the parsers work again below it.
-func mathFormulaOpen(para ast.Node, parent ast.Node, source []byte) bool {
+//
+// It is asked of each line of = or - the paragraph takes, so it looks at
+// each of its lines once: a $$ left open over thousands of lines of - would
+// otherwise take seconds to parse.
+func mathFormulaOpen(pc parser.Context, para ast.Node, parent ast.Node, source []byte) bool {
 	p, ok := para.(*ast.Paragraph)
 	if !ok || p.Parent() != parent {
 		return false
@@ -280,18 +330,21 @@ func mathFormulaOpen(para ast.Node, parent ast.Node, source []byte) bool {
 	}
 	// Every line the paragraph has taken so far, the last of them the one
 	// to end: a $$ among them closes the formula before it.
-	for i := 1; i < lines.Len(); i++ {
-		if isMathFenceLine(lines.At(i), source) {
-			return false
-		}
+	at, _ := pc.Get(mathOpenKey).(*mathOpenLines)
+	if at == nil || at.para != p || at.seen > lines.Len() {
+		at = &mathOpenLines{para: p, seen: 1}
+		pc.Set(mathOpenKey, at)
 	}
-	return true
+	for ; !at.closed && at.seen < lines.Len(); at.seen++ {
+		at.closed = isMathFenceLine(lines.At(at.seen), source)
+	}
+	return !at.closed
 }
 
 // isMathFenceLine reports whether seg, a line of source, is a $$ of its own,
 // which opens or ends a display formula.
 func isMathFenceLine(seg text.Segment, source []byte) bool {
-	return seg.Len() > 0 && strings.TrimSpace(string(seg.Value(source))) == "$$"
+	return seg.Len() > 0 && bytes.Equal(bytes.TrimSpace(seg.Value(source)), []byte("$$"))
 }
 
 // mathParser parses the formulas of text as GitHub does: $$ to $$, or $

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -571,5 +572,58 @@ func TestLivePreviewMathFence(t *testing.T) {
 	table := "| a | b |\n| - | - |\n| 1 | 2 |"
 	if live := liveParse("$$\n" + table + "\n"); len(live.blocks) != 1 || live.blocks[0].source != table {
 		t.Errorf("an unclosed formula over a table: %+v", live.blocks)
+	}
+}
+
+// TestMarkdownMathTextTakesItsColor: a formula that holds text draws as a
+// picture, whose currentColor is the window's text color, and still in the
+// color it is drawn in, as a quote's or a heading's, all of it: its text
+// and its math alike.
+func TestMarkdownMathTextTakesItsColor(t *testing.T) {
+	red := ui.RGB(220, 0, 0)
+	f := renderMath(`x + \text{é}`, true)
+	if f.err != "" || !f.hasText {
+		t.Fatalf(`x + \text{é}: %+v`, f)
+	}
+	const w, h = 240, 80
+	for range 2 {
+		img := ui.Render(func(c *ui.Context) {
+			ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
+				ui.Box(c).Width(w).Height(h).Draw(func(pt *ui.Painter, r ui.Rect) { f.draw(pt, r, red) })
+			})
+		}, w, h, 1)
+		reds, darks := 0, 0
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				switch px := img.RGBAAt(x, y); {
+				case px.R > 150 && px.G < 90 && px.B < 90:
+					reds++
+				case px.R < 100 && px.G < 100 && px.B < 100:
+					darks++
+				}
+			}
+		}
+		if reds == 0 || darks != 0 {
+			t.Errorf("%d pixels in the color it is drawn in, %d in the window's text color", reds, darks)
+		}
+	}
+	if len(f.tinted) != 1 {
+		t.Errorf("%d pictures kept of one color", len(f.tinted))
+	}
+}
+
+// TestMarkdownMathOpenOverManyLines: a $$ no line closes, over thousands
+// of lines of - alone, parses in about the time the same lines take with
+// math off, not seconds: whether the formula is still open is looked up
+// once per line, not once per line for each line of - below it.
+func TestMarkdownMathOpenOverManyLines(t *testing.T) {
+	src := []byte("$$\n" + strings.Repeat("x\n-\n", 32000))
+	start := time.Now()
+	blocks := parseMarkdown(src, "", "", nil, &markdownCache{math: true})
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("parsing took %v", took)
+	}
+	if len(blocks) != 1 || blocks[0].kind != markdownParagraph {
+		t.Errorf("%d blocks, want one paragraph", len(blocks))
 	}
 }

@@ -68,6 +68,30 @@ func TestSaveCodeActionsSettings(t *testing.T) {
 func TestSaveCodeActionsOrder(t *testing.T) {
 	hs, d := sourceActionHarness(t, "")
 	a := hs.a
+	hs.settle()
+	c := serverOf(a.root + "\x00fake.server").live()
+	var data json.RawMessage
+	var snapshot struct {
+		Events     []string
+		SavedTexts map[string]string
+	}
+	readSnapshot := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		var err error
+		data, err = c.Call(ctx, "test/snapshot", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &snapshot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Initial loading can notify the server of saved text before this save.
+	a.lspDoc("save", d.document)
+	readSnapshot()
+	start := len(snapshot.Events)
 	a.settings.OrganizeImportsOnSave = map[string]bool{"fake": true}
 	a.settings.FixAllOnSave = map[string]bool{"fake": true}
 	a.settings.FormatOnSave = map[string]bool{"fake": true}
@@ -76,25 +100,13 @@ func TestSaveCodeActionsOrder(t *testing.T) {
 		t.Fatalf("saved %q, want %q", got, want)
 	}
 	hs.settle()
-	c := serverOf(a.root + "\x00fake.server").live()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	data, err := c.Call(ctx, "test/snapshot", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snapshot struct {
-		Events     []string
-		SavedTexts map[string]string
-	}
-	if err := json.Unmarshal(data, &snapshot); err != nil {
-		t.Fatal(err)
-	}
+	readSnapshot()
+	events := snapshot.Events[start:]
 	previous := -1
 	for _, event := range []string{"source.organizeImports", "source.fixAll", "textDocument/formatting", "textDocument/didSave"} {
-		at := slices.Index(snapshot.Events, event)
+		at := slices.Index(events, event)
 		if at <= previous {
-			t.Fatalf("save order: %v", snapshot.Events)
+			t.Fatalf("save order: %v", events)
 		}
 		previous = at
 	}

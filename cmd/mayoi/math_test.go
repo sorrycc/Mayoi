@@ -613,15 +613,20 @@ func TestMarkdownMathTextTakesItsColor(t *testing.T) {
 }
 
 // TestMarkdownMathOpenOverManyLines: a $$ no line closes, over thousands
-// of lines of - alone, parses in about the time the same lines take with
-// math off, not seconds: whether the formula is still open is looked up
-// once per line, not once per line for each line of - below it.
+// of lines of - alone, parses in about the time as many lines of text
+// take, not many times it: whether the formula is still open is looked up
+// once per line, not once per line for each line of - below it. Both are
+// timed here, so that a slow machine is slow for both.
 func TestMarkdownMathOpenOverManyLines(t *testing.T) {
-	src := []byte("$$\n" + strings.Repeat("x\n-\n", 32000))
-	start := time.Now()
-	blocks := parseMarkdown(src, "", "", nil, &markdownCache{math: true})
-	if took := time.Since(start); took > 4*time.Second {
-		t.Errorf("parsing took %v", took)
+	parse := func(src string) ([]markdownBlock, time.Duration) {
+		start := time.Now()
+		blocks := parseMarkdown([]byte(src), "", "", nil, &markdownCache{math: true})
+		return blocks, time.Since(start)
+	}
+	_, text := parse("$$\n" + strings.Repeat("x\ny\n", 32000))
+	blocks, dashes := parse("$$\n" + strings.Repeat("x\n-\n", 32000))
+	if dashes > 4*text+time.Second {
+		t.Errorf("lines of - took %v, as many lines of text %v", dashes, text)
 	}
 	if len(blocks) != 1 || blocks[0].kind != markdownParagraph {
 		t.Errorf("%d blocks, want one paragraph", len(blocks))

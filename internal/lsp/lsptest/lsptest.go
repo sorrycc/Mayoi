@@ -30,6 +30,8 @@ func Serve(in io.Reader, out io.Writer) {
 	var initialize, document, navigation, completion json.RawMessage
 	var codeActions []json.RawMessage
 	var completionRequests []json.RawMessage
+	var signatureRequests []json.RawMessage
+	var cancellations []json.RawMessage
 	var events []string
 	versions := map[string]int{}
 	savedTexts := map[string]string{}
@@ -42,6 +44,10 @@ func Serve(in io.Reader, out io.Writer) {
 		SourceActions  bool            `json:"sourceActions"`
 		ActionMode     string          `json:"actionMode"`
 		Completion     json.RawMessage `json:"completion"`
+
+		SignatureHelp     json.RawMessage `json:"signatureHelp"`
+		SignatureProvider json.RawMessage `json:"signatureHelpProvider"`
+		SignatureMode     string          `json:"signatureMode"`
 	}
 	for {
 		n := -1
@@ -105,6 +111,9 @@ func Serve(in io.Reader, out io.Writer) {
 				"documentFormattingProvider": true, "textDocumentSync": 1,
 				"typeDefinitionProvider": map[string]any{}, "implementationProvider": true, "referencesProvider": true,
 				"executeCommandProvider": map[string]any{"commands": []string{"fake.sourceDefinition"}},
+			}
+			if len(options.SignatureProvider) > 0 {
+				caps["signatureHelpProvider"] = options.SignatureProvider
 			}
 			if options.SourceActions {
 				caps["codeActionProvider"] = map[string]any{"codeActionKinds": []string{"source.organizeImports", "source.fixAll"}}
@@ -179,7 +188,7 @@ func Serve(in io.Reader, out io.Writer) {
 			}
 		case "test/snapshot":
 			reply(map[string]any{"initialize": initialize, "document": document, "navigation": navigation, "completion": completion, "languages": languages,
-				"completionRequests": completionRequests, "codeActions": codeActions, "events": events, "savedTexts": savedTexts})
+				"completionRequests": completionRequests, "signatureRequests": signatureRequests, "cancellations": cancellations, "codeActions": codeActions, "events": events, "savedTexts": savedTexts})
 		case "textDocument/codeAction":
 			codeActions = append(codeActions, append(json.RawMessage(nil), m.Params...))
 			var p struct {
@@ -239,6 +248,22 @@ func Serve(in io.Reader, out io.Writer) {
 				late = nil
 			}
 			reply(nil)
+		case "$/cancelRequest":
+			cancellations = append(cancellations, append(json.RawMessage(nil), m.Params...))
+		case "test/setSignatureHelp":
+			options.SignatureHelp = append(json.RawMessage(nil), m.Params...)
+			reply(nil)
+		case "textDocument/signatureHelp":
+			signatureRequests = append(signatureRequests, append(json.RawMessage(nil), m.Params...))
+			var result any = options.SignatureHelp
+			if len(options.SignatureHelp) == 0 {
+				result = signatureAt(texts, m.Params)
+			}
+			if options.SignatureMode == "holdFirst" && len(signatureRequests) == 1 {
+				late = func() { reply(result) }
+			} else {
+				reply(result)
+			}
 		case "test/setCompletions":
 			options.Completion = append(json.RawMessage(nil), m.Params...)
 			reply(nil)

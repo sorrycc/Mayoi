@@ -1067,6 +1067,13 @@ language servers, and they work on SSH folders with nothing installed on the hos
 - Typing a name offers completions beside the caret after a short pause; a server trigger such as `.` opens them
   at once. Keep typing to narrow the list; ↑ ↓ choose, Enter or Tab accepts, and Esc closes it. **Complete Word**
   (⌃Space) reopens the same list after dismissal or movement into existing code.
+- Function signatures appear on a language server's trigger characters, or with **Go → Show Signature Help**
+  (`Ctrl+Shift+Space`). The current parameter is highlighted; parameter and function documentation follow it.
+  Typing and moving within a call refresh the hint, including nested and multiline calls. The server decides
+  which call and parameter apply. **Go → Previous Signature** / **Next Signature**, or the card's arrows, switch overloads.
+- Signature help shares the editor's input focus with completion and snippets. Completion takes ↑ ↓, Enter and Tab;
+  otherwise these keys keep editing or navigating snippet placeholders. Esc closes completion first, then signature
+  help, then a snippet session. An explicit **Show Hover** replaces signature help; automatic hover waits until it closes.
 - **Go → Go to Type Definition**, **Go to Source Definition**, **Go to Implementation** (⌘F12, Ctrl+F12 on Windows and
   Linux) and **Find References** (⇧F12) ask the server, when it supports them. References always open in a list.
 - Several definitions are offered in a list: ↑ ↓ choose, Return goes, Esc stays. **Go → Go Back** (⌃-, Alt+Left on
@@ -1081,8 +1088,8 @@ language servers, and they work on SSH folders with nothing installed on the hos
 - **Selection → Insert Snippet…** inserts a snippet of a plugin's. It shares placeholder editing with language
   server completions: Tab visits numbered placeholders in order, Shift+Tab goes back, and matching numbers edit
   together. Numbers may skip; `$0` is the final position, or the snippet's end when omitted.
-- A completion list takes Tab and Esc first. Otherwise Esc ends placeholder editing and keeps the text. Moving
-  outside the current placeholder or its mirrors, switching documents, adding cursors, undoing or redoing, and
+- A completion list takes Tab first. Esc closes completion, then signature help, then placeholder editing, keeping
+  the text. Moving outside the current placeholder or its mirrors, switching documents, adding cursors, undoing or redoing, and
   edits that cross a placeholder's boundary end it too. Tab then indents normally. Snippets insert at the primary
   selection; Vim uses placeholder navigation in Insert mode, where the first Esc ends the snippet session.
 - Input methods update mirrors when composition ends. Choices expand their first option; nested placeholders

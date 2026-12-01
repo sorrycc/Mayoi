@@ -126,6 +126,10 @@ type Client struct {
 		CodeActions        bool
 		CodeActionKinds    []string
 		CompletionTriggers []string
+
+		SignatureHelp       bool
+		SignatureTriggers   []string
+		SignatureRetriggers []string
 	}
 
 	wonce   sync.Once
@@ -255,6 +259,10 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 				"codeAction": map[string]any{"codeActionLiteralSupport": map[string]any{
 					"codeActionKind": map[string]any{"valueSet": []string{OrganizeImports, FixAll}},
 				}},
+				"signatureHelp": map[string]any{"contextSupport": true, "signatureInformation": map[string]any{
+					"documentationFormat": []string{"markdown", "plaintext"}, "activeParameterSupport": true,
+					"parameterInformation": map[string]any{"labelOffsetSupport": true},
+				}},
 			},
 			"workspace": workspaceCaps,
 		},
@@ -283,6 +291,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 			ExecuteCommandProvider struct {
 				Commands []string `json:"commands"`
 			} `json:"executeCommandProvider"`
+			SignatureHelpProvider      json.RawMessage `json:"signatureHelpProvider"`
 			CompletionProvider         json.RawMessage `json:"completionProvider"`
 			DocumentFormattingProvider json.RawMessage `json:"documentFormattingProvider"`
 			CodeActionProvider         json.RawMessage `json:"codeActionProvider"`
@@ -300,6 +309,13 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	}
 	_ = json.Unmarshal(cp.CompletionProvider, &completion)
 	c.caps.CompletionTriggers = completion.TriggerCharacters
+	c.caps.SignatureHelp = on(cp.SignatureHelpProvider)
+	var signature struct {
+		Triggers   []string `json:"triggerCharacters"`
+		Retriggers []string `json:"retriggerCharacters"`
+	}
+	_ = json.Unmarshal(cp.SignatureHelpProvider, &signature)
+	c.caps.SignatureTriggers, c.caps.SignatureRetriggers = signature.Triggers, signature.Retriggers
 	c.caps.TypeDefinition = on(cp.TypeDefinitionProvider)
 	c.caps.Implementation = on(cp.ImplementationProvider)
 	c.caps.References = on(cp.ReferencesProvider)
@@ -332,6 +348,10 @@ func (c *Client) Definition() bool             { return c.caps.Definition }
 func (c *Client) Completion() bool             { return c.caps.Completion }
 func (c *Client) CompletionTriggers() []string { return c.caps.CompletionTriggers }
 func (c *Client) Formatting() bool             { return c.caps.Formatting }
+
+func (c *Client) SignatureHelp() bool           { return c.caps.SignatureHelp }
+func (c *Client) SignatureTriggers() []string   { return c.caps.SignatureTriggers }
+func (c *Client) SignatureRetriggers() []string { return c.caps.SignatureRetriggers }
 
 // Done is closed once the server stopped.
 func (c *Client) Done() <-chan struct{} { return c.done }
@@ -680,13 +700,13 @@ func (c *Client) HoverAt(ctx context.Context, uri string, pos Position) (Hover, 
 		Range    *Range          `json:"range"`
 	}
 	json.Unmarshal(res, &h)
-	return Hover{Markdown: markupText(h.Contents), Range: h.Range}, nil
+	return Hover{Markdown: MarkupText(h.Contents), Range: h.Range}, nil
 }
 
-// markupText reads hover contents as Markdown: MarkupContent, its
+// MarkupText reads documentation and hover contents as Markdown: MarkupContent, its
 // plaintext escaped; a MarkedString, a string of Markdown or code in a
 // language; or a list of them.
-func markupText(raw json.RawMessage) string {
+func MarkupText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s
@@ -709,7 +729,7 @@ func markupText(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &list) == nil {
 		var parts []string
 		for _, item := range list {
-			if t := markupText(item); t != "" {
+			if t := MarkupText(item); t != "" {
 				parts = append(parts, t)
 			}
 		}

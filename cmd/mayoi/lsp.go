@@ -601,6 +601,7 @@ func caretPosition(d *editor) position {
 // what is at the caret, and shows it. Asked again while its card shows,
 // it gives the card the keys that scroll it.
 func (a *app) showHover() {
+	a.closeSignature()
 	d := a.textEditor()
 	if d == nil {
 		return

@@ -22350,6 +22350,76 @@ func (msgs Messages) PrefDescDiffHistoryOnly() string {
 	return Catalog.Format(msgs.locale, "prefDescDiffHistoryOnly", nil)
 }
 
+// CmdSignatureHelp says "Show Signature Help"
+// in the language the app shows.
+func CmdSignatureHelp() string { return In(i18n.Locale()).CmdSignatureHelp() }
+
+// CmdSignatureHelp says "Show Signature Help"
+// in the language of msgs.
+func (msgs Messages) CmdSignatureHelp() string {
+	return Catalog.Format(msgs.locale, "cmdSignatureHelp", nil)
+}
+
+// CmdSignatureNext says "Next Signature"
+// in the language the app shows.
+func CmdSignatureNext() string { return In(i18n.Locale()).CmdSignatureNext() }
+
+// CmdSignatureNext says "Next Signature"
+// in the language of msgs.
+func (msgs Messages) CmdSignatureNext() string {
+	return Catalog.Format(msgs.locale, "cmdSignatureNext", nil)
+}
+
+// CmdSignaturePrevious says "Previous Signature"
+// in the language the app shows.
+func CmdSignaturePrevious() string { return In(i18n.Locale()).CmdSignaturePrevious() }
+
+// CmdSignaturePrevious says "Previous Signature"
+// in the language of msgs.
+func (msgs Messages) CmdSignaturePrevious() string {
+	return Catalog.Format(msgs.locale, "cmdSignaturePrevious", nil)
+}
+
+// SignatureNone says "No signature help here"
+// in the language the app shows.
+func SignatureNone() string { return In(i18n.Locale()).SignatureNone() }
+
+// SignatureNone says "No signature help here"
+// in the language of msgs.
+func (msgs Messages) SignatureNone() string {
+	return Catalog.Format(msgs.locale, "signatureNone", nil)
+}
+
+// SignatureUnsupported says "The language server does not provide signature help"
+// in the language the app shows.
+func SignatureUnsupported() string { return In(i18n.Locale()).SignatureUnsupported() }
+
+// SignatureUnsupported says "The language server does not provide signature help"
+// in the language of msgs.
+func (msgs Messages) SignatureUnsupported() string {
+	return Catalog.Format(msgs.locale, "signatureUnsupported", nil)
+}
+
+// SignatureFailed says "Couldn't load signature help"
+// in the language the app shows.
+func SignatureFailed() string { return In(i18n.Locale()).SignatureFailed() }
+
+// SignatureFailed says "Couldn't load signature help"
+// in the language of msgs.
+func (msgs Messages) SignatureFailed() string {
+	return Catalog.Format(msgs.locale, "signatureFailed", nil)
+}
+
+// SignatureLoading says "Reading signature help…"
+// in the language the app shows.
+func SignatureLoading() string { return In(i18n.Locale()).SignatureLoading() }
+
+// SignatureLoading says "Reading signature help…"
+// in the language of msgs.
+func (msgs Messages) SignatureLoading() string {
+	return Catalog.Format(msgs.locale, "signatureLoading", nil)
+}
+
 // ScmPathHistoryMore says "… and {count, plural, one {# more} other {# more}}"
 // in the language the app shows.
 func ScmPathHistoryMore(count int) string { return In(i18n.Locale()).ScmPathHistoryMore(count) }

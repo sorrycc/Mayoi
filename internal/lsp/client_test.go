@@ -109,7 +109,7 @@ func TestURIs(t *testing.T) {
 	if p := Path("file:///a%20b/c.go"); p != filepath.FromSlash("/a b/c.go") {
 		t.Fatalf("Path = %s", p)
 	}
-	if markupText(json.RawMessage(`[{"language":"go","value":"func f()"},"doc"]`)) != "```go\nfunc f()\n```\n\ndoc" {
+	if MarkupText(json.RawMessage(`[{"language":"go","value":"func f()"},"doc"]`)) != "```go\nfunc f()\n```\n\ndoc" {
 		t.Fatal("marked strings")
 	}
 }
@@ -123,7 +123,7 @@ func TestHoverMarkup(t *testing.T) {
 		{`"_md_"`, "_md_"},
 		{`{"language":"go","value":"func f()"}`, "```go\nfunc f()\n```"},
 	} {
-		if got := markupText(json.RawMessage(c.raw)); got != c.want {
+		if got := MarkupText(json.RawMessage(c.raw)); got != c.want {
 			t.Errorf("%s: %q, want %q", c.raw, got, c.want)
 		}
 	}

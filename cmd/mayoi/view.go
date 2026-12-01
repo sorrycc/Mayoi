@@ -216,6 +216,7 @@ func (a *app) view(c *ui.Context) {
 	a.repositoryPickerView(c)
 	a.recentPickerView(c)
 	a.pluginPickerView(c)
+	a.signatureView(c)
 	a.hoverView(c)
 	a.themePickerView(c)
 	a.remotePickerView(c)
@@ -764,6 +765,7 @@ func (a *app) columnView(c *ui.Context, col *column) {
 					}
 					a.vimLineView(c, shown.ed)
 					a.wikiSuggestView(c, shown.ed)
+					a.signatureFollow(c, shown.ed)
 					a.completionView(c, shown.ed)
 				}
 			})

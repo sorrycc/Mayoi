@@ -27,6 +27,7 @@ type completionSuggest struct {
 	sel                int
 	moved              bool
 	list               ui.ListState
+	rect               ui.Rect
 	cancel             context.CancelFunc
 	wait               *bg.Timer
 	due                time.Time
@@ -55,6 +56,7 @@ func (a *app) closeCompletion() {
 	s := &a.completion
 	s.ed, s.server, s.all, s.keys, s.items, s.current, s.valid = nil, nil, nil, nil, nil, nil, nil
 	s.snap = ui.TextSnapshot{}
+	s.rect = ui.Rect{}
 }
 
 func (a *app) completionFollow(c *ui.Context, d *editor) {
@@ -356,6 +358,7 @@ func (a *app) completionView(c *ui.Context, d *editor) {
 	if box == nil {
 		return
 	}
+	s.rect = box.Bounds()
 	box.Children(func() {
 		if s.moved {
 			s.list.ScrollIntoView(s.sel)

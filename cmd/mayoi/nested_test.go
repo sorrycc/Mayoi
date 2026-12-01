@@ -114,3 +114,32 @@ func TestNoNestedRepositories(t *testing.T) {
 		t.Fatalf("source control: %q", hs.tt.Texts())
 	}
 }
+
+// A folder made a work tree by git init in a terminal shows it in Source
+// Control, without the folder opened again.
+func TestGitInitInTerminal(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	hs := newHarness(t, true)
+	a := hs.a
+	a.showSourceControl()
+	hs.settle()
+	if a.git.repo != nil || !hs.tt.HasText(locales.ScmNoRepo()) {
+		t.Fatalf("source control: %q", hs.tt.Texts())
+	}
+	// A file saved is no reason to look again.
+	a.diskChanged([]string{hs.path("notes.txt")}, nil)
+	if a.git.again {
+		t.Fatal("a file saved looks the folder up again")
+	}
+	gitIn(t, hs.root, "init", "-q", "-b", "main")
+	a.diskChanged([]string{hs.path(".git")}, nil)
+	// The view of no work tree stays until the lookup answers.
+	if !a.git.looked || !a.git.again {
+		t.Fatalf("looked %v, again %v", a.git.looked, a.git.again)
+	}
+	hs.settle()
+	if a.git.repo == nil || hs.tt.HasText(locales.ScmNoRepo()) {
+		t.Fatalf("source control: %q", hs.tt.Texts())
+	}
+}

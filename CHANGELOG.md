@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Running `git init` or `git clone` in a folder that is open shows its repository in Source Control.
 - Diffs pair each edited line with its old line, so a line inserted mid-change no longer shifts the rest.
 - A big change splits into smaller ones that `]` `[`, the arrows and staging each take on their own.
 - The diff toolbar names its Layout, Whitespace and Highlight choices, and counts differences when wide.

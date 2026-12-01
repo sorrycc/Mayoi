@@ -809,6 +809,10 @@ func (a *app) diskChanged(changed, removed []string) {
 			a.repositories.scan.Invalidate()
 		}
 	}
+	// git init or git clone in a terminal makes the folder a work tree.
+	if a.git.repo == nil && slices.ContainsFunc(changed, a.isFolderGit) {
+		a.git.again = true
+	}
 	a.indexRead.Invalidate()
 	a.ignoredRead.Invalidate()
 	// A note made or removed may be one a wiki link names: the previews
@@ -867,6 +871,16 @@ func (a *app) diskChanged(changed, removed []string) {
 		}
 	}
 	a.gitChanged()
+}
+
+// isFolderGit reports whether path is the .git of the folder itself, which
+// makes it a work tree.
+func (a *app) isFolderGit(path string) bool {
+	if filepath.Base(path) != ".git" {
+		return false
+	}
+	rel, err := filepath.Rel(a.root, path)
+	return err == nil && rel == ".git"
 }
 
 // mayHoldWorkTree reports whether a path made or gone under a folder that

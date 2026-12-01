@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 // htmlGet fetches a page of a preview's server, failing the test when
@@ -106,6 +110,41 @@ func TestHTMLServer(t *testing.T) {
 	s.setTexts(h, nil)
 	if _, _, body := htmlGet(t, c, base+"/page.html", ""); body != files["page.html"] {
 		t.Fatalf("saved: %q", body)
+	}
+}
+
+func TestHTMLServerClosesIdleConnections(t *testing.T) {
+	idle := htmlIdle
+	htmlIdle = 200 * time.Millisecond
+	t.Cleanup(func() { htmlIdle = idle })
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "page.html"), []byte("<p>hi</p>"), 0o644)
+	s, err := htmlServerFor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.Dial("tcp", s.host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "GET /page.html HTTP/1.1\r\nHost: %s\r\nCookie: %s=%s\r\n\r\n", s.host, s.cookie, htmlToken())
+	r := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(r, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "<p>hi</p>" || resp.Close {
+		t.Fatalf("not kept alive: %d %q, close %v", resp.StatusCode, body, resp.Close)
+	}
+	// Kept alive and asking for nothing more, the connection is closed by
+	// the server, not left to the browser.
+	start := time.Now()
+	conn.SetReadDeadline(start.Add(5 * time.Second))
+	if _, err := r.ReadByte(); err != io.EOF {
+		t.Fatalf("still open after %v: %v", time.Since(start), err)
 	}
 }
 

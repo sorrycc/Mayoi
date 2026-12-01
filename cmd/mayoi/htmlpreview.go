@@ -45,6 +45,10 @@ const htmlDelay = 300 * time.Millisecond
 // htmlServeMax is the largest file the preview's server sends.
 const htmlServeMax = 256 << 20
 
+// htmlIdle is how long the preview's server keeps a connection that asks
+// for nothing: a browser the page was opened in keeps its own for minutes.
+var htmlIdle = 30 * time.Second
+
 // htmlPreview is the preview of a web page: the page, as a server of this
 // machine serves it from its folder, in a web view of the window, loaded
 // again a moment after an edit of a file of the folder. The web view is
@@ -383,7 +387,7 @@ func htmlServerFor(root string) (*htmlServer, error) {
 		cookie: "mayoi-preview-" + port,
 		texts:  map[*htmlPreview]map[string]string{},
 	}
-	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: htmlIdle}
 	go srv.Serve(ln)
 	htmlServers.byRoot[root] = s
 	return s, nil

@@ -53,8 +53,14 @@ func (a *app) keyEvent(ev ui.InputEvent, where keyPlace) bool {
 	}
 	if a.keyInput(ev, where) {
 		if where != placeTerminal {
-			k := ev.Key
-			a.held = &k
+			// MyGo does not send text for Command-modified keys on macOS,
+			// and AppKit may not deliver their key-up while Command is held.
+			if macKeys() && ev.Mods&ui.Super != 0 {
+				a.held = nil
+			} else {
+				k := ev.Key
+				a.held = &k
+			}
 		}
 		return true
 	}

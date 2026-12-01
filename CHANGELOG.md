@@ -25,6 +25,7 @@ needs a `## <version>` section here, or its build fails.
 - A block of math whose line is just `=` or `-` renders again, as a matrix product's does.
 - Math formulas with `\text{...}` outside the math font now render in the window's fonts.
 - Snippets support `Tab` / `Shift+Tab` navigation and keep matching placeholders in sync.
+- On macOS, custom shortcuts such as `Cmd+D` no longer block typing after they run.
 
 ## 0.23.8
 

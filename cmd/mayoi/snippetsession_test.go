@@ -418,3 +418,40 @@ func TestSnippetCompositionDocumentSwitch(t *testing.T) {
 		t.Fatal("document switch retained session input")
 	}
 }
+
+func TestSnippetEscapesAndEarlyFinal(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "")
+	insertTestSnippet(hs, d, `${2:b} $0 ${1:a\}} $1 \$0 ${10:z} ${3:c}`)
+	expectText(t, d, `b  a} a} $0 z c`)
+	expectSnippet(t, d, 1, "a}")
+	for _, want := range []struct {
+		number int
+		text   string
+	}{{2, "b"}, {3, "c"}, {10, "z"}} {
+		hs.key(0, ui.KeyTab)
+		expectSnippet(t, d, want.number, want.text)
+	}
+	hs.key(0, ui.KeyTab)
+	expectSel(t, d, 2, 2)
+	if d.snippet != nil {
+		t.Fatal("$0 kept the session")
+	}
+}
+
+func TestSnippetEditFromOtherView(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "")
+	insertTestSnippet(hs, d, "${1:name} $1$0")
+	hs.a.splitRight()
+	hs.settle()
+	other := hs.a.activeEditor()
+	if other == d || d.snippet != nil {
+		t.Fatal("switching to the split kept the first view's session")
+	}
+	insertTestSnippet(hs, other, "${1:p} $1$0")
+	expectSnippet(t, other, 1, "p")
+	hs.a.queueEdit(d, func(d *editor) { d.edit([2]int{0, 0}, textEdit{0, 0, "z"}) })
+	hs.settle()
+	if other.snippet != nil {
+		t.Fatalf("an edit in another view kept session %+v", other.snippet)
+	}
+}

@@ -20,6 +20,7 @@ type signatureSession struct {
 	server    *lspServer
 	client    *lsp.Client
 	asked     int
+	manual    bool
 	version   uint64
 	waitingAt time.Time
 	sel       [2]int
@@ -67,7 +68,7 @@ func (a *app) signatureFollow(c *ui.Context, d *editor) {
 		a.closeSignature()
 	}
 	if !d.vscroll.Focused(c) || a.blurred || d.locked() || len(d.cursors) > 0 ||
-		a.wikiSug.open || a.prefs().Vim && d.vim.mode != vimInsert {
+		a.wikiSug.open || a.prefs().Vim && d.vim.mode != vimInsert && !s.manual {
 		a.closeSignature()
 		return
 	}
@@ -119,6 +120,7 @@ func (a *app) askSignature(d *editor, server *lspServer, trigger lsp.SignatureHe
 	s.ed, s.server, s.version, s.sel = d, server, d.buf.Version(), d.sel
 	s.client = server.live()
 	if manual {
+		s.manual = true
 		s.waitingAt = a.frameAt
 	}
 	root, path, language, picks := a.root, d.path, languageOf(d.document), a.picksOpened
@@ -262,7 +264,8 @@ func signatureParameterSpan(sig lsp.SignatureInformation, active int) (int, int)
 	if active < 0 || active >= len(sig.Parameters) {
 		return 0, 0
 	}
-	from := 0
+	// A string label may also name the function itself.
+	from := strings.IndexByte(sig.Label, '(') + 1
 	for i := 0; i <= active; i++ {
 		var label string
 		start, end := 0, 0
@@ -335,23 +338,36 @@ func (a *app) signatureView(c *ui.Context) {
 			return
 		}
 		h = &hoverCard{ed: s.ed}
+		s.card = h
 	}
 	h.at, h.xKnown = s.ed.sel[1], false
 	at, shows := a.hoverAnchor(h)
 	if !shows {
 		return
 	}
+	a.signaturePopup(c, h, at)
+}
+
+func (a *app) signaturePopup(c *ui.Context, h *hoverCard, at ui.Rect) {
+	s := &a.signature
 	winW, winH := c.Size()
 	comp := ui.Rect{}
 	if a.completion.ed == s.ed && len(a.completion.items) > 0 {
 		comp = a.completion.rect
 	}
-	x, w, edge, maxH, above := signaturePlace(at, s.ed.lastView, winW, h.rect.W, comp)
-	if maxH <= 0 {
-		return
+	key := [4]any{"signature-help"}
+	if len(s.help.Signatures) > 0 {
+		key[1], key[2], key[3] = s.help.Signatures[s.help.ActiveSignature].Label, h.tree.Text, signatureParameter(s.help)
 	}
 	ui.Overlay(c, func() {
-		box := a.floating(c, ui.Column(c.Key("signature-help")).Absolute().Left(x).MaxWidth(w).MaxHeight(maxH).Radius(8).Clip(), false).
+		// A new signature or its docs need their own measured width before paint.
+		box := ui.Column(c.Key(key)).Absolute().Radius(8).Clip()
+		measured := box.Bounds()
+		x, w, edge, maxH, above := signaturePlace(at, s.ed.lastView, winW, measured.W, comp)
+		if maxH <= 0 {
+			return
+		}
+		box = a.floating(c, box.Left(x).MaxWidth(w).MaxHeight(maxH), false).
 			KeepFocus().Role(ui.RoleTooltip).Label(locales.CmdSignatureHelp())
 		if above {
 			box.Bottom(winH - edge)
@@ -359,15 +375,17 @@ func (a *app) signatureView(c *ui.Context) {
 			box.Top(edge)
 		}
 		box.Children(func() {
-			if s.card == nil {
+			if len(s.help.Signatures) == 0 {
 				ui.Text(c, locales.SignatureLoading()).Padding(8, 12).FontSize(12.5).TextColor(a.pal.muted)
 			} else {
 				a.signatureContents(c)
 			}
 		})
-		if b := box.Bounds(); b.W > 0 {
-			h.rect = b
+		if measured.W == 0 && x < at.X {
+			box.Opacity(0)
+			a.invalidate()
 		}
+		h.rect = measured
 	})
 }
 

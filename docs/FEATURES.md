@@ -1074,6 +1074,7 @@ language servers, and they work on SSH folders with nothing installed on the hos
 - Signature help shares the editor's input focus with completion and snippets. Completion takes ↑ ↓, Enter and Tab;
   otherwise these keys keep editing or navigating snippet placeholders. Esc closes completion first, then signature
   help, then a snippet session. An explicit **Show Hover** replaces signature help; automatic hover waits until it closes.
+  In Vim, automatic hints use Insert mode; **Show Signature Help** also works in Normal mode.
 - **Go → Go to Type Definition**, **Go to Source Definition**, **Go to Implementation** (⌘F12, Ctrl+F12 on Windows and
   Linux) and **Find References** (⇧F12) ask the server, when it supports them. References always open in a list.
 - Several definitions are offered in a list: ↑ ↓ choose, Return goes, Esc stays. **Go → Go Back** (⌃-, Alt+Left on

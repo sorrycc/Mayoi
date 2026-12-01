@@ -47,7 +47,7 @@ func waitSignature(hs *harness, label string, parameter int) {
 	hs.t.Helper()
 	hs.until("signature "+label, func() bool {
 		s := &hs.a.signature
-		return s.cancel == nil && s.card != nil && strings.HasPrefix(s.help.Signatures[s.help.ActiveSignature].Label, label) && signatureParameter(s.help) == parameter
+		return s.cancel == nil && s.card != nil && len(s.help.Signatures) > 0 && strings.HasPrefix(s.help.Signatures[s.help.ActiveSignature].Label, label) && signatureParameter(s.help) == parameter
 	})
 }
 
@@ -177,6 +177,9 @@ func TestSignatureHelpParameterLabels(t *testing.T) {
 		{"函数(😀, 名字)", `[{"label":[3,5]},{"label":[7,9]}]`, "😀", 0},
 		{"函数(😀, 名字)", `[{"label":[3,5]},{"label":[7,9]}]`, "名字", 1},
 		{"f(x int, x int)", `[{"label":"x int"},{"label":"x int"}]`, "x int", 1},
+		{"format(format, options)", `[{"label":"format"},{"label":"options"}]`, "format", 0},
+		{"format(format, options)", `[{"label":"format"},{"label":"options"}]`, "options", 1},
+		{"name: value", `[{"label":"value"}]`, "value", 0},
 		{"f(😀)", `[{"label":[3,4]}]`, "", 0},
 		{"f(x)", `[{"label":[1,99]}]`, "", 0},
 		{"f(x)", `[{"label":[2]}]`, "", 0},
@@ -196,6 +199,9 @@ func TestSignatureHelpParameterLabels(t *testing.T) {
 			}
 			if tc.active == 1 && tc.label == "f(x int, x int)" && from != 9 {
 				t.Fatalf("duplicate label highlighted at %d", from)
+			}
+			if tc.label == "format(format, options)" && from < 7 {
+				t.Fatalf("function name highlighted at %d", from)
 			}
 		})
 	}
@@ -514,4 +520,105 @@ func TestSignatureHelpCommands(t *testing.T) {
 	if hs.a.signature.help.ActiveSignature != 1 {
 		t.Fatal("custom signature switching key did not run")
 	}
+}
+
+func TestSignatureHelpVimManual(t *testing.T) {
+	for _, entry := range []string{"command", "shortcut"} {
+		t.Run(entry, func(t *testing.T) {
+			hs, d := signatureHarness(t, "outer(1,2)", signatureOptions)
+			hs.a.settings.Vim = true
+			d.vim.mode = vimNormal
+			hs.place(d, 6, 6)
+			if entry == "command" {
+				hs.a.run("go.signatureHelp")
+			} else {
+				hs.key(ui.Ctrl|ui.Shift, ui.KeySpace)
+			}
+			waitSignature(hs, "outer(", 0)
+			hs.vim("ll")
+			waitSignature(hs, "outer(", 1)
+			if d.vim.mode != vimNormal || d.buf.String() != "outer(1,2)" {
+				t.Fatal("manual signature help changed Vim mode or input")
+			}
+			hs.key(0, ui.KeyEscape)
+			if hs.a.signature.ed != nil || d.vim.mode != vimNormal {
+				t.Fatal("Escape did not close manual signature help alone")
+			}
+		})
+	}
+}
+
+func TestSignatureHelpVimAutoLeavesInsert(t *testing.T) {
+	hs, d := signatureHarness(t, "outer(1", signatureOptions)
+	hs.a.settings.Vim = true
+	d.vim.mode = vimInsert
+	hs.insert(",")
+	waitSignature(hs, "outer(", 1)
+	hs.key(ui.Ctrl, ui.KeyBracketLeft)
+	if d.vim.mode != vimNormal || hs.a.signature.ed != nil {
+		t.Fatal("automatic signature help survived leaving Insert mode")
+	}
+}
+
+func TestSignatureHelpCardRefreshPosition(t *testing.T) {
+	hs, d := editHarness(t, "right.txt", strings.Repeat("x", 125)+"(")
+	hs.a.window.SidebarClosed = true
+	hs.place(d, 126, 126)
+	hs.a.signature = signatureSession{ed: d, version: d.buf.Version(), sel: d.sel, valid: func() bool { return true }}
+	for refresh, tc := range []struct {
+		label string
+		docs  string
+	}{
+		{label: "f(x)"}, {label: "f(x)"},
+		{label: "f(first int, second string, third any)"},
+		{label: "f(x)", docs: `"A longer description of the current parameter and the function result."`},
+		{label: "f(x)"},
+	} {
+		help := lsp.SignatureHelp{Signatures: []lsp.SignatureInformation{{Label: tc.label, Documentation: json.RawMessage(tc.docs)}}}
+		hs.a.receiveSignature(help, nil, false)
+		var previous ui.Rect
+		for frame := range 4 {
+			step(hs.tt)
+			r, ok := hs.tt.Find(locales.CmdSignatureHelp())
+			anchor, visible := hs.a.hoverAnchor(hs.a.signature.card)
+			want := min(anchor.X, 1200-hoverMargin-r.W)
+			if !ok || !visible || r.X != want || frame > 0 && r != previous {
+				t.Fatalf("refresh %d frame %d: card %+v anchor %+v previous %+v", refresh, frame, r, anchor, previous)
+			}
+			previous = r
+		}
+	}
+	hs.shot("signature-right-edge")
+}
+
+func TestSignatureHelpCompletionResize(t *testing.T) {
+	hs, d := editHarness(t, "flip.txt", strings.Repeat("\n", 14)+"outer(")
+	hs.tt.SetSize(800, 620)
+	hs.a.window.SidebarClosed = true
+	hs.place(d, d.buf.Snapshot().Len(), d.buf.Snapshot().Len())
+	hs.a.signature = signatureSession{ed: d, version: d.buf.Version(), sel: d.sel, valid: func() bool { return true }}
+	hs.a.receiveSignature(lsp.SignatureHelp{Signatures: []lsp.SignatureInformation{{Label: "outer(x)"}}}, nil, false)
+	hs.a.completion = completionSuggest{ed: d, from: d.sel[1], caret: d.sel[1], current: func() bool { return true }, items: []lsp.CompletionItem{{Label: "one"}, {Label: "two"}}}
+	hs.settle()
+	for _, count := range []int{8, 2, 8, 2} {
+		hs.a.completion.items = make([]lsp.CompletionItem, count)
+		for i := range count {
+			hs.a.completion.items[i].Label = "value"
+		}
+		for frame := range 3 {
+			step(hs.tt)
+			r, sigOK := hs.tt.Find(locales.CmdSignatureHelp())
+			comp, compOK := hs.tt.Find(locales.CompletionPlaceholder())
+			if !sigOK || !compOK {
+				t.Fatal("resizing completion closed a card")
+			}
+			if comp != hs.a.completion.rect {
+				t.Fatalf("count %d frame %d: predicted completion %+v rendered %+v", count, frame, hs.a.completion.rect, comp)
+			}
+			if r.X < comp.X+comp.W && comp.X < r.X+r.W && r.Y < comp.Y+comp.H && comp.Y < r.Y+r.H {
+				t.Fatalf("count %d frame %d: signature %+v overlaps completion %+v", count, frame, r, comp)
+			}
+		}
+	}
+	hs.shot("signature-completion-resized")
 }

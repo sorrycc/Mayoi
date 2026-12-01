@@ -21,6 +21,7 @@ needs a `## <version>` section here, or its build fails.
 - `mayoi -m local remote base result` merges files, so Mayoi can be `git mergetool`.
 - `mayoi -w -d` waits for the diff to close, so Mayoi can be `git difftool`.
 - New untitled documents become unmodified when emptied, so closing them no longer asks to save.
+- Pasting JSON, XML, HTML, a shell script or Go into an empty plain-text document sets its language.
 
 ## 0.23.8
 

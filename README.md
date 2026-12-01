@@ -33,8 +33,8 @@ https://github.com/user-attachments/assets/673e7907-2b2c-4ed6-9093-1ba9633cd61c
 - **Remote SSH:** open a folder on another machine with the system's `ssh`, nothing installed there: the Explorer,
   search, Git and terminals run on the host, and its ports forward to this machine
 - **Image viewer:** PNG, JPEG, GIF, WebP and BMP
-- **Previews:** a live preview of Markdown, SVG and Mermaid beside the source (⇧⌘V), with the Markdown's Mermaid
-  blocks drawn as diagrams and its LaTeX math as formulas
+- **Previews:** a live preview of Markdown, SVG, Mermaid and HTML beside the source (⇧⌘V), with the Markdown's Mermaid
+  blocks drawn as diagrams and its LaTeX math as formulas, and HTML pages in the system's web view
 - **Windows:** a window per folder or every folder in one window as project tabs, a welcome page with the recent
   folders and hosts, Open Recent (⌃R), and a `mayoi` shell command that opens files at a line, compares them, waits
   for them to close and runs any command
@@ -168,7 +168,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing.
 | ⇧⌘K / ⌘↵ / ⇧⌘↵ | Delete line / insert line below / insert line above |
 | ⌘L / ⇧⌘\\ | Select line / go to bracket |
 | ⌘= / ⌘- / ⌘0 | Zoom the whole window in / out / reset |
-| ⇧⌘V | Toggle SVG preview |
+| ⇧⌘V | Toggle preview |
 | ⌥Z | Toggle word wrap for the current tab |
 
 ## Privacy

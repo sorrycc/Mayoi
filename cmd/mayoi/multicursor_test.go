@@ -130,6 +130,34 @@ func TestAddNextOccurrence(t *testing.T) {
 	expectSpans(t, d, [2]int{0, 2}, [2]int{2, 4})
 }
 
+func TestMultiTypingReplacesMatchAtEndOfFile(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		start int
+		caret int
+	}{
+		{"primary at end", 1, 3},
+		{"primary wraps to start", 5, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hs, d := editHarness(t, "a.txt", "foo\nfoo")
+			hs.place(d, tc.start, tc.start)
+			hs.key(ui.Ctrl|multiKey, ui.KeyG)
+			hs.key(ui.Ctrl|multiKey, ui.KeyG)
+			expectSpans(t, d, [2]int{0, 3}, [2]int{4, 7})
+
+			hs.tt.Type("x")
+			hs.settle()
+			expectText(t, d, "x\nx")
+			expectSpans(t, d, [2]int{1, 1}, [2]int{3, 3})
+			expectSel(t, d, tc.caret, tc.caret)
+			hs.key(ui.Cmd, ui.KeyZ)
+			expectText(t, d, "foo\nfoo")
+			expectSpans(t, d, [2]int{0, 3}, [2]int{4, 7})
+		})
+	}
+}
+
 func TestSelectAllOccurrences(t *testing.T) {
 	hs, d := editHarness(t, "a.txt", "let 名 = 1; 名 + 名; 名名\n")
 	hs.place(d, 5, 5)

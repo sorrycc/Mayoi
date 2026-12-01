@@ -26,6 +26,7 @@ needs a `## <version>` section here, or its build fails.
 - Math formulas with `\text{...}` outside the math font now render in the window's fonts.
 - Snippets support `Tab` / `Shift+Tab` navigation and keep matching placeholders in sync.
 - On macOS, custom shortcuts such as `Cmd+D` no longer block typing after they run.
+- Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 
 ## 0.23.8
 

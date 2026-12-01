@@ -7,9 +7,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -145,6 +147,82 @@ func TestHTMLServerClosesIdleConnections(t *testing.T) {
 	conn.SetReadDeadline(start.Add(5 * time.Second))
 	if _, err := r.ReadByte(); err != io.EOF {
 		t.Fatalf("still open after %v: %v", time.Since(start), err)
+	}
+}
+
+// htmlDiscard is a response written nowhere, which counts its bytes.
+type htmlDiscard struct {
+	header http.Header
+	code   int
+	n      int64
+	sum    []byte // its first bytes, to compare
+}
+
+func (d *htmlDiscard) Header() http.Header  { return d.header }
+func (d *htmlDiscard) WriteHeader(code int) { d.code = code }
+func (d *htmlDiscard) Write(b []byte) (int, error) {
+	if d.n == 0 {
+		d.sum = append(d.sum, b[:min(len(b), 16)]...)
+	}
+	d.n += int64(len(b))
+	return len(b), nil
+}
+
+func TestHTMLServerLargeText(t *testing.T) {
+	dir := t.TempDir()
+	row := `{"id":1,"name":"ok"},` + "\n"
+	ascii := strings.Repeat(row, htmlSniff/len(row)+1)[:htmlSniff-1]
+	files := map[string]string{
+		// Large: its start alone tells, here with a rune across its end.
+		"big.json": ascii + "铭" + strings.Repeat(row, (htmlSniffAll+1<<20)/len(row)),
+		// Large, and in another encoding from its start.
+		"legacy.csv": "\xc4\xe3\xba\xc3\n" + strings.Repeat("a,b\n", htmlSniffAll/4+1),
+		// Small: all of it tells, past where a large one's start ends.
+		"small.css": ascii + "a{}" + "\n/* \xc4\xe3 */\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := htmlServerFor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(name string) *htmlDiscard {
+		req := httptest.NewRequest("GET", "/"+name, nil)
+		req.Host = s.host
+		req.AddCookie(&http.Cookie{Name: s.cookie, Value: htmlToken()})
+		d := &htmlDiscard{header: http.Header{}, code: 200}
+		s.ServeHTTP(d, req)
+		return d
+	}
+	for name, want := range map[string]string{
+		"big.json":   "application/json; charset=utf-8",
+		"legacy.csv": "text/csv",
+		"small.css":  "text/css",
+	} {
+		d := get(name)
+		body := files[name]
+		if d.code != 200 || d.n != int64(len(body)) || string(d.sum) != body[:16] {
+			t.Errorf("%s: %d, %d of %d bytes", name, d.code, d.n, len(body))
+		}
+		if got := d.header.Get("Content-Type"); got != want {
+			t.Errorf("%s is %q, want %q", name, got, want)
+		}
+	}
+
+	// A large file streams: what it takes does not grow with it.
+	big := filepath.Join(dir, "huge.json")
+	if err := os.WriteFile(big, []byte(strings.Repeat(row, (16<<20)/len(row))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	d := get("huge.json")
+	runtime.ReadMemStats(&m1)
+	if alloc := m1.TotalAlloc - m0.TotalAlloc; d.n < int64(16<<20-len(row)) || alloc > 4<<20 {
+		t.Fatalf("sent %d bytes, taking %d", d.n, alloc)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"mime"
 	"net"
 	"net/http"
@@ -504,7 +505,8 @@ func (s *htmlServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t, ok := s.text(p); ok {
-		htmlServeBytes(w, r, p, time.Time{}, []byte(t))
+		// An editor's text is UTF-8.
+		htmlServe(w, r, p, time.Time{}, strings.NewReader(t), true)
 		return
 	}
 	info, err := vfs.Stat(p)
@@ -515,7 +517,7 @@ func (s *htmlServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		p = remote.Join(p, "index.html")
 		if t, ok := s.text(p); ok {
-			htmlServeBytes(w, r, p, time.Time{}, []byte(t))
+			htmlServe(w, r, p, time.Time{}, strings.NewReader(t), true)
 			return
 		}
 		info, err = vfs.Stat(p)
@@ -528,33 +530,78 @@ func (s *htmlServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Too Large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	if !remote.Is(p) && !htmlTextFile(p) {
-		// Pictures, sounds and videos stream, in ranges as asked.
-		f, err := os.Open(p)
+	if remote.Is(p) {
+		// A host's file comes whole, in one round trip.
+		_, data, err := vfs.ReadFileInfo(p, htmlServeMax)
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		defer f.Close()
-		if t := htmlContentType(p, nil); t != "" {
-			w.Header().Set("Content-Type", t)
-		}
-		http.ServeContent(w, r, path.Base(filepath.ToSlash(p)), info.ModTime(), f)
+		htmlServe(w, r, p, info.ModTime(), bytes.NewReader(data), htmlTextFile(p) && utf8.Valid(data))
 		return
 	}
-	_, data, err := vfs.ReadFileInfo(p, htmlServeMax)
+	// A file of this machine streams, in ranges as asked, so that a large
+	// one takes no more memory than a small one.
+	f, err := os.Open(p)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	htmlServeBytes(w, r, p, info.ModTime(), data)
+	defer f.Close()
+	utf := false
+	if htmlTextFile(p) {
+		if utf, err = htmlUTF8(f, info.Size()); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	htmlServe(w, r, p, info.ModTime(), f, utf)
 }
 
-// htmlServeBytes sends a file's bytes, its type from its name, and from
-// the bytes when the name says nothing.
-func htmlServeBytes(w http.ResponseWriter, r *http.Request, p string, mod time.Time, data []byte) {
-	w.Header().Set("Content-Type", htmlContentType(p, data))
-	http.ServeContent(w, r, path.Base(filepath.ToSlash(p)), mod, bytes.NewReader(data))
+// htmlServe sends a file, its type from its name, with the charset of
+// text in UTF-8, or from its first bytes when the name says nothing.
+func htmlServe(w http.ResponseWriter, r *http.Request, p string, mod time.Time, content io.ReadSeeker, utf bool) {
+	if t := htmlContentType(p, utf); t != "" {
+		w.Header().Set("Content-Type", t)
+	}
+	http.ServeContent(w, r, path.Base(filepath.ToSlash(p)), mod, content)
+}
+
+// htmlSniffAll is the largest text file all of whose bytes tell whether
+// it is UTF-8; of a larger one, its first htmlSniff bytes do.
+const (
+	htmlSniffAll = 1 << 20
+	htmlSniff    = 64 << 10
+)
+
+// htmlUTF8 reports whether a text file of size bytes is UTF-8, reading
+// all of a small one, and the start of a larger one: the output of a
+// program, such as JSON, which is always UTF-8, or a bundle of scripts.
+// It leaves f at its start.
+func htmlUTF8(f io.ReadSeeker, size int64) (bool, error) {
+	n := size
+	if size > htmlSniffAll {
+		n = htmlSniff
+	}
+	head := make([]byte, n)
+	m, err := io.ReadFull(f, head)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return false, err
+	}
+	head = head[:m]
+	if size > htmlSniffAll {
+		// The start may end within a rune, whose bytes are left out.
+		for i := 1; i < utf8.UTFMax && i <= len(head); i++ {
+			if utf8.RuneStart(head[len(head)-i]) {
+				if !utf8.FullRune(head[len(head)-i:]) {
+					head = head[:len(head)-i]
+				}
+				break
+			}
+		}
+	}
+	_, err = f.Seek(0, io.SeekStart)
+	return utf8.Valid(head), err
 }
 
 // htmlTypes are the types of the files of the web, whatever the system
@@ -572,29 +619,23 @@ var htmlTypes = map[string]string{
 	".wasm": "application/wasm", ".pdf": "application/pdf",
 }
 
-// htmlTextFile reports whether a file is text, which is read whole to
-// tell its encoding.
+// htmlTextFile reports whether a file is text, whose charset the server
+// tells when it is UTF-8.
 func htmlTextFile(p string) bool {
 	t := htmlTypes[strings.ToLower(path.Ext(filepath.ToSlash(p)))]
 	return strings.HasPrefix(t, "text/") || strings.HasSuffix(t, "json") || strings.HasSuffix(t, "xml")
 }
 
-// htmlContentType is the type of a file of the server, with the charset of
-// text in UTF-8, which an editor's unsaved text always is. A page's meta
+// htmlContentType is the type of a file of the server by its name, "" when
+// the name says nothing, with the charset of text in UTF-8. A page's meta
 // tag then says the charset only of a file in another encoding.
-func htmlContentType(p string, data []byte) string {
+func htmlContentType(p string, utf bool) string {
 	ext := strings.ToLower(path.Ext(filepath.ToSlash(p)))
 	t := htmlTypes[ext]
 	if t == "" {
 		t = mime.TypeByExtension(ext)
 	}
-	if t == "" {
-		if data == nil {
-			return ""
-		}
-		t = http.DetectContentType(data)
-	}
-	if data != nil && !strings.Contains(t, "charset") && htmlTextFile(p) && utf8.Valid(data) {
+	if t != "" && utf && !strings.Contains(t, "charset") && htmlTextFile(p) {
 		t += "; charset=utf-8"
 	}
 	return t

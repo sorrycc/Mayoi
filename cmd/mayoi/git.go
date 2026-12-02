@@ -24,8 +24,10 @@ import (
 type gitState struct {
 	repo *git.Repo // nil outside a work tree
 	// looked is set once the folder was looked up, looking while it is.
-	looked, looking bool
-	lookup          *int // the lookup running, which a reset drops
+	// again has a folder found no work tree looked up once more, as a .git
+	// made in it may make it one, the view of none staying until then.
+	looked, looking, again bool
+	lookup                 *int // the lookup running, which a reset drops
 
 	status   *git.Status
 	branches []string    // the local branches, read with the status
@@ -229,10 +231,10 @@ func (a *app) gitNow() time.Time {
 // lookUpRepo finds the work tree of the folder in the background.
 func (a *app) lookUpRepo() {
 	g := &a.git
-	if a.root == "" || g.looked || g.looking || !a.online() {
+	if a.root == "" || g.looked && !g.again || g.looking || !a.online() {
 		return
 	}
-	g.looking = true
+	g.looking, g.again = true, false
 	root := a.root
 	// The lookup, which a folder opened anew, the same one or not, drops:
 	// it found what was there before.
@@ -245,10 +247,16 @@ func (a *app) lookUpRepo() {
 			if a.root != root || g.lookup != tok {
 				return
 			}
+			made := g.looked
 			g.looking, g.looked = false, true
 			if err == nil {
-				g.repo, g.remotesStale = r, true
+				g.repo, g.remotesStale, g.again = r, true, false
 				g.statusRead.Invalidate()
+				// Made a work tree since it was looked up: what Git ignores
+				// was read while it had none. A folder opened has it read.
+				if made {
+					a.ignoredRead.Invalidate()
+				}
 			}
 		})
 	})

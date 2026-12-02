@@ -83,16 +83,21 @@ type document struct {
 	// maxLineBytes, 0 for none. Only a file of JSON Lines has one: its
 	// table shows it, and in place of its source the editor says why not.
 	longLine int
-	// logProgress is how much of a file too big for the usual read has
-	// been read, 0 to 1, 0 when none is being read. The loading view
-	// shows it as a bar. logStop stops the read under way, closed as
-	// the document closes; logSwap says a read under way keeps the text
-	// it has — a reload of a clean whole-file document — rather than
-	// show the loading view.
+	// log is the file read in windows, too large to hold whole: the
+	// buffer holds a window of it, which the app moves. logProgress is
+	// how much of a file too big for the usual read has been read, 0 to
+	// 1, 0 when none is being read; the loading view shows it as a bar.
+	// logStop stops the read under way, closed as the document closes;
+	// logSwap says a read under way keeps the text it has — a reload of
+	// a clean whole-file document — rather than show the loading view;
+	// logLongLine says the read was asked for by a line too long for the
+	// usual read, so a file too small to read whole keeps the editor's
+	// guard instead.
 	log         *logDoc
 	logProgress float32
 	logStop     chan struct{}
 	logSwap     bool
+	logLongLine bool
 	// logWhole says the document was read by the whole-file path, for a
 	// file over the log threshold: its text is the whole file.
 	logWhole bool

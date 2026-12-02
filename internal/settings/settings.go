@@ -191,8 +191,10 @@ type Prefs struct {
 	MarkdownMode string `json:"markdownMode,omitempty"`
 	// LargeFileModeMB is the size in MB over which a local file opens by
 	// a whole-file read in the background, or in windows when it is too
-	// big for that: 0 has it off, the largest 1024. It is written even
-	// as 0, which is a setting rather than the absence of one.
+	// big for that: 0 has it off, the largest 1024. A value above 64
+	// also takes the files past 64 MB, too large for the usual read,
+	// this way. It is written even as 0, which is a setting rather than
+	// the absence of one.
 	LargeFileModeMB int `json:"largeFileModeMB"`
 	// JSONLMode is how a file of JSON Lines, .jsonl or .ndjson, opens: ""
 	// as a table of its rows, or "source".

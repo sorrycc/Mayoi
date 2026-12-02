@@ -33,17 +33,6 @@ func (a *app) logThreshold() int64 {
 
 // longLineWhole reports whether a file with a line too long for the
 // usual read is over the threshold, so that it is read whole instead of
-// refused: a big file shows all of its text, a small one keeps the
-// editor's guard.
-func (a *app) longLineWhole(path string) bool {
-	threshold := a.logThreshold()
-	if threshold <= 0 {
-		return false
-	}
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir() && info.Size() > threshold
-}
-
 // loadLog reads a document's file in the background: a file over the
 // threshold and within logWholeMax is read whole, with its progress in
 // the loading view; a larger one opens in windows, of an index of its
@@ -61,8 +50,9 @@ func (a *app) loadLog(d *document) {
 }
 
 // logWholeMax is the largest file that opens whole, over the threshold;
-// a larger one opens in windows instead, its whole text never held.
-const logWholeMax = 512 << 20
+// a larger one opens in windows instead, its whole text never held. It
+// is a variable so a test can bring it down and drive that path.
+var logWholeMax = int64(512 << 20)
 
 // pumpLog starts the reads the queue holds, one at a time.
 func (a *app) pumpLog() {
@@ -82,6 +72,10 @@ func (a *app) pumpLog() {
 	d.logStop = stop
 	path := d.path
 	root := a.root
+	// The threshold and the long-line guard are read here, on the UI
+	// thread, so the read below decides on its own.
+	threshold, longLine := a.logThreshold(), d.logLongLine
+	d.logLongLine = false
 	progress := func(read, total int64) {
 		a.post(func() {
 			if d.sync == syncLoading && total > 0 {
@@ -92,12 +86,18 @@ func (a *app) pumpLog() {
 	bg.Go(func() {
 		var got wholeFile
 		var l *logDoc
-		if info, err := os.Stat(path); err != nil {
+		info, err := os.Stat(path)
+		switch {
+		case err != nil:
 			got.err = err
-		} else if info.Size() > logWholeMax {
+		case longLine && threshold > 0 && info.Size() <= threshold && info.Size() <= maxOpenBytes:
+			// A line too long in a file not big enough to read whole:
+			// the editor's guard holds, as it does without the setting.
+			got.err = errLongLine
+		case info.Size() > logWholeMax:
 			// Too much to hold whole: the file opens in windows.
 			l, got.err = openLogDocRead(path, stop, progress)
-		} else {
+		default:
 			got = readWholeFile(path, stop, progress)
 		}
 		var buf *ui.TextBuffer
@@ -506,8 +506,11 @@ func (a *app) writeLog(d *document) {
 			if slices.Contains(a.docs, d) && d.path == path && d.log == l {
 				// The file is the text: its index is the base now, and
 				// the edits made since the save began move onto it. The
-				// undo steps are of the base that was.
+				// undo steps are of the base that was. A save to a new
+				// path, as Save As chose, is the file of the document
+				// from now on: its windows read it.
 				l.takeFile(nf, saved)
+				l.setPath(path)
 				d.hist.undo, d.hist.redo = nil, nil
 				d.stamp = nf.stamp
 				d.diskCRLF = crlf
@@ -682,7 +685,7 @@ func (a *app) logSaveConflict(d *document) {
 			}
 			d.sync = syncIdle
 			a.answerSaves(d, errNotSaved)
-			a.reloadDoc(d)
+			a.revertLocal(d)
 		},
 		cancel: func() {
 			if d.sync == syncConflict {
@@ -690,4 +693,19 @@ func (a *app) logSaveConflict(d *document) {
 			}
 		},
 	})
+}
+
+// revertLocal makes a local big document the file's on disk again, as the
+// conflict question's other choice: its changes are let go and the file
+// is read once more in the background, off the UI thread, whole or in
+// windows as its size asks.
+func (a *app) revertLocal(d *document) {
+	if d.log != nil {
+		d.log.close()
+		d.log = nil
+	}
+	d.hist.undo, d.hist.redo = nil, nil
+	d.markSaved()
+	d.logSwap = false // the file's text replaces what shows, when it is read
+	a.loadLog(d)
 }

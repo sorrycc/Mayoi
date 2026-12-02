@@ -168,6 +168,8 @@ func openLogDocRead(path string, stop <-chan struct{}, progress func(read, total
 
 // close marks the document closed, so that its windows are not built any
 // more. The file itself is opened by each read of its own: there is
+// close marks the document closed, so that its windows are not built any
+// more. The file itself is opened by each read of its own: there is
 // nothing to let go of here.
 func (l *logDoc) close() {
 	l.mu.Lock()
@@ -175,7 +177,14 @@ func (l *logDoc) close() {
 	l.mu.Unlock()
 }
 
-// fileOf returns the index of the file as it is, for a read that works on
+// setPath takes a file saved elsewhere, as Save As chose, as the file the
+// document reads from now on.
+func (l *logDoc) setPath(path string) {
+	l.mu.Lock()
+	l.path = path
+	l.mu.Unlock()
+}
+
 // it on its own.
 func (l *logDoc) fileOf() *logFile {
 	l.mu.Lock()
@@ -1069,8 +1078,10 @@ func (l *logDoc) saveTo(path string, crlf bool, saved []logEdit) (fs.FileInfo, *
 	// The file is not as it was read: a save would put the text over what
 	// stands there now, cutting what was appended to it and writing past
 	// where it was taken short. It fails where the person sees it, as a
-	// remote conflict does, rather than write the file away.
-	if rd.file.stamp != nil {
+	// remote conflict does, rather than write the file away. A save to a
+	// path it was not read from, as Save As chooses, has no file of its
+	// own to be changed under it.
+	if path == l.path && rd.file.stamp != nil {
 		info, err := os.Stat(path)
 		if err != nil {
 			return nil, nil, err

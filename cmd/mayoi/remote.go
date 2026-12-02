@@ -353,10 +353,12 @@ func (a *app) remoteLoaded(d *document, path string, info fs.FileInfo, data []by
 		data, enc, long, err = decodeDocument(path, data)
 	}
 	if err != nil {
-		if !remote.Is(path) && errors.Is(err, errLongLine) && a.longLineWhole(path) {
-			// A file over the threshold with a line too long for the
-			// usual read is read whole instead: its text shows, long
-			// lines and all. A smaller one keeps the editor's guard.
+		if !remote.Is(path) && a.logThreshold() > 0 && (errors.Is(err, errLongLine) || errors.Is(err, remote.ErrTooLarge)) {
+			// A local file too long, or too large, for the usual read is
+			// read in the background instead: whole, or in windows when
+			// it is too big for that. A file too small to read whole
+			// keeps the editor's guard, as the read decides.
+			d.logLongLine = errors.Is(err, errLongLine)
 			d.sync = syncIdle
 			a.loadLog(d)
 			return

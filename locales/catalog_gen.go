@@ -12874,6 +12874,16 @@ func (msgs Messages) SearchResultsIn(n int, files int) string {
 	return Catalog.Format(msgs.locale, "searchResultsIn", map[string]any{"n": n, "files": files})
 }
 
+// SearchWindowedDoc says "Skipped {name}: it is open in windows, too large to replace in as a whole"
+// in the language the app shows.
+func SearchWindowedDoc(name string) string { return In(i18n.Locale()).SearchWindowedDoc(name) }
+
+// SearchWindowedDoc says "Skipped {name}: it is open in windows, too large to replace in as a whole"
+// in the language of msgs.
+func (msgs Messages) SearchWindowedDoc(name string) string {
+	return Catalog.Format(msgs.locale, "searchWindowedDoc", map[string]any{"name": name})
+}
+
 // SearchSearching says "Searching"
 // in the language the app shows.
 func SearchSearching() string { return In(i18n.Locale()).SearchSearching() }

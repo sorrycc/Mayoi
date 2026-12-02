@@ -31,21 +31,45 @@ func (a *app) loadFile(d *document) {
 	if d.sync == syncLoading || a.loadsClosed || d.dirty() {
 		return
 	}
-	// A local file over the size the settings names is read in the
-	// background: whole, or in windows when it is too big for that.
-	if a.logThreshold() > 0 {
-		if info, err := os.Stat(d.path); err == nil && !info.IsDir() && info.Size() > a.logThreshold() {
-			a.loadLog(d)
-			return
-		}
+	// A local file may be over the size the settings name, or too large
+	// for the usual read. Which it is is told by a stat off the UI
+	// thread, so that a slow mount holds no frame and the ordinary read
+	// keeps its turn and its stuck detection. A retry of an ordinary
+	// read stays ordinary: its file was under the sizes, and one grown
+	// past them says so and is read the big way.
+	if a.logThreshold() > 0 && d.sync != syncLoadFailed {
+		d.sync, d.readingAt = syncLoading, time.Time{}
+		path, root := d.path, a.root
+		bg.Go(func() {
+			info, err := os.Stat(path)
+			a.post(func() {
+				if !slices.Contains(a.docs, d) || d.path != path || a.root != root || d.sync != syncLoading {
+					d.readDone()
+					return
+				}
+				if err == nil && !info.IsDir() && (info.Size() > a.logThreshold() || info.Size() > maxOpenBytes) {
+					a.loadLog(d)
+					return
+				}
+				// The ordinary read takes it from here.
+				d.localQueued = true
+				a.startLocalReads(a.localReaderOf())
+			})
+		})
+		return
 	}
 	// Keep the previous error available while a retry is running.
 	d.sync, d.localQueued, d.readingAt = syncLoading, true, time.Time{}
-	read := a.localRead
-	if read == nil {
-		read = vfs.ReadFileInfo
+	a.startLocalReads(a.localReaderOf())
+}
+
+// localReaderOf is the reader the ordinary local path uses, for tests
+// to take the place of.
+func (a *app) localReaderOf() localReader {
+	if a.localRead != nil {
+		return a.localRead
 	}
-	a.startLocalReads(read)
+	return vfs.ReadFileInfo
 }
 
 // readDone answers what waits for the document's read, as it ends or the

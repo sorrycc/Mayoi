@@ -37,6 +37,7 @@ func blockLocalReads(t *testing.T, a *app) (func(), *atomic.Int32) {
 func TestLocalOpenBoundedAndClosed(t *testing.T) {
 	hs := newHarness(t, true)
 	a := hs.a
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	release, started := blockLocalReads(t, a)
 	for i := range 8 {
 		path := hs.path(fmt.Sprintf("queued-%d.txt", i))
@@ -73,6 +74,7 @@ func TestLocalOpenBoundedAndClosed(t *testing.T) {
 func TestLocalOpenTargetsAndSharedBuffer(t *testing.T) {
 	hs := newHarness(t, true)
 	a := hs.a
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	a.settings.AutoSave = false
 	release, _ := blockLocalReads(t, a)
 	path := hs.path("target.txt")
@@ -125,6 +127,7 @@ func TestLocalOpenTargetsAndSharedBuffer(t *testing.T) {
 func TestLocalOpenFailureRetry(t *testing.T) {
 	hs := newHarness(t, true)
 	a := hs.a
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	path := hs.path("missing.txt")
 	a.openFile(path, true)
 	hs.settle()
@@ -158,6 +161,7 @@ func TestLocalOpenRejectsStaleProject(t *testing.T) {
 		t.Run(fmt.Sprint(shutdown), func(t *testing.T) {
 			hs := newHarness(t, true)
 			a := hs.a
+			a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 			release, _ := blockLocalReads(t, a)
 			a.openFile(hs.path("main.go"), true)
 			d := a.activeEditor()
@@ -181,6 +185,7 @@ func TestLocalOpenBlockedFrameBudget(t *testing.T) {
 	}
 	hs := newHarness(t, true)
 	a := hs.a
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	release, _ := blockLocalReads(t, a)
 	a.openFile(hs.path("main.go"), true)
 	median := medianFrame(60, func() { step(hs.tt) }, nil)
@@ -236,6 +241,7 @@ func TestLocalOpenReadingShowsLate(t *testing.T) {
 func TestLocalOpenStuckReadsLetOthersOpen(t *testing.T) {
 	hs := newHarness(t, true)
 	a := hs.a
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	a.localStuck = time.Millisecond
 	gate := make(chan struct{})
 	t.Cleanup(func() { close(gate) })
@@ -312,6 +318,7 @@ func failedBeside(t *testing.T, name string, data []byte) (*harness, *column, *e
 	t.Helper()
 	hs := newHarness(t, true)
 	a := hs.a
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	other := hs.path("other.txt")
 	if err := os.WriteFile(other, []byte("other\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -381,6 +388,7 @@ func TestLocalOpenFailurePressActivates(t *testing.T) {
 func TestLocalOpenFailureRetryActivates(t *testing.T) {
 	hs, failCol, failed, _ := failedBeside(t, "report.md", nil)
 	a := hs.a
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	release, _ := blockLocalReads(t, a)
 	os.WriteFile(failed.path, []byte("recovered\n"), 0600)
 	if err := hs.tt.Click("Try Again"); err != nil {
@@ -407,6 +415,7 @@ func TestLocalOpenFailureRetryActivates(t *testing.T) {
 func TestLocalOpenFailureRetryLeftAlone(t *testing.T) {
 	hs, failCol, failed, kept := failedBeside(t, "report.md", nil)
 	a := hs.a
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	release, _ := blockLocalReads(t, a)
 	os.WriteFile(failed.path, []byte("recovered\n"), 0600)
 	if err := hs.tt.Click("Try Again"); err != nil {

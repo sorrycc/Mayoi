@@ -564,6 +564,78 @@ func logFirstLineOf(s string) string {
 	return s
 }
 
+// A file past the whole-file cap opens in windows of an index of its
+// lines: its first window lands, a line can be gone to, an edit saves,
+// a save as writes a new file the document reads from then on, and a
+// change on disk reloads its index.
+func TestLogWindowModeOpenSaveAsReload(t *testing.T) {
+	old := logWholeMax
+	logWholeMax = 1024 // 1 KB: the 2 MB file opens in windows
+	t.Cleanup(func() { logWholeMax = old })
+	hs := newHarness(t, true)
+	hs.a.settings.AutoSave = false
+	hs.a.settings.LargeFileModeMB = 1
+	path, _ := writeBigLog(t, hs.root, 20000, 100) // 2 MB
+	hs.a.openFile(path, true)
+	hs.until("the window", func() bool { return hs.a.activeEditor().sync != syncLoading })
+	d := hs.a.activeEditor()
+	if d == nil || d.log == nil || d.logWhole {
+		t.Fatal("the file did not open in windows")
+	}
+	if d.buf.Len() == 0 || d.log.win.lines == 0 {
+		t.Fatal("the first window did not land")
+	}
+	// A line far past the window is had by a jump.
+	// A line far past the window is had by a jump.
+	hs.a.goToLine(15000, 1)
+	hs.settle()
+	if l := d.log; l.win.first > 15000-1 || l.win.first+l.win.lines <= 15000-1 {
+		t.Fatalf("goToLine(15000) left the window at %d..%d", l.win.first, l.win.first+l.win.lines)
+	}
+	if at := d.log.lineAt(d.log.win.start + int64(d.sel[1])); at != 15000-1 {
+		t.Fatalf("goToLine(15000) left the caret on line %d of the text", at+1)
+	}
+	// An edit saves, and the file holds it.
+	sel := d.sel
+	d.edit(sel, textEdit{sel[0] + 4, sel[0] + 4, "EDITED "})
+	step(hs.tt)
+	hs.a.saveDoc(d.document, nil)
+	hs.settle()
+	if d.sync != syncIdle {
+		t.Fatalf("the save did not settle, sync %d", d.sync)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "EDITED ") {
+		t.Fatal("the save did not write the edit")
+	}
+	// A save as writes a new file, which the document reads from then.
+	other := filepath.Join(hs.root, "other.log")
+	hs.a.saveDocAs(d.document, other)
+	hs.settle()
+	if d.sync != syncIdle {
+		t.Fatalf("the save as did not settle, sync %d", d.sync)
+	}
+	data, err = os.ReadFile(other)
+	if err != nil || !strings.Contains(string(data), "EDITED ") {
+		t.Fatal("the save as did not write the new file")
+	}
+	if d.path != other || d.log.path != other {
+		t.Fatalf("the document reads %q, want %q", d.log.path, other)
+	}
+	// A change on disk reloads the index of the file it now is.
+	if err := os.WriteFile(other, []byte(strings.Repeat("r", 5000)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hs.a.reloadDoc(d.document)
+	hs.settle()
+	if d.sync != syncIdle || d.log.lineCount() != 2 {
+		t.Fatalf("reload left sync %d, %d lines", d.sync, d.log.lineCount())
+	}
+	if info, err := os.Stat(other); err != nil || d.stamp == nil || *d.stamp != *stampOf(info) {
+		t.Fatal("the reload did not take the file's stamp")
+	}
+}
+
 // A file under the threshold whose line is too long for the usual read
 // keeps the editor's guard and fails to open, as it does without the
 // whole-file read; only a file over the threshold is read whole.

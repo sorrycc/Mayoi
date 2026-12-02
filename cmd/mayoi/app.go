@@ -738,7 +738,11 @@ func (a *app) saveDocElse(d *document, then, cancelled func()) {
 	// Save actions and formatting share one bounded preparation before writing.
 	a.requestSave(d, saveWaiter{done: saved, failed: failed, format: a.formatsOnSave(d), actions: len(a.saveActions(d)) > 0})
 	if d.sync == syncConflict && !asked {
-		a.saveConflict(d)
+		if remote.Is(d.path) {
+			a.saveConflict(d)
+		} else {
+			a.logSaveConflict(d)
+		}
 	}
 }
 

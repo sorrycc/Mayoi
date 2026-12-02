@@ -861,6 +861,13 @@ func (a *app) replaceMatches(files []*searchFile, only *searchMatch) {
 	var closed []string
 	for _, f := range files {
 		if d := docs[f.rel]; d != nil {
+			if d.log != nil {
+				// A windowed document's buffer holds a window of its
+				// text: replacing there would miss the matches outside
+				// it. Say so, rather than skip it silently.
+				a.tell(note{message: locales.SearchWindowedDoc(f.rel)})
+				continue
+			}
 			if k := replaceInDoc(d, re, tmpl, only); k > 0 {
 				n += k
 				changed++

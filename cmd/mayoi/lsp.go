@@ -940,7 +940,7 @@ func (a *app) complete() {
 	if server == nil {
 		a.tell(note{message: locales.LspNone(languageOf(d.document))})
 		return
-}
+	}
 	from, _ := completionWord(d.buf.Snapshot(), d.sel[1])
 	a.askCompletion(d, server, from, lsp.CompletionContext{TriggerKind: 1}, true)
 }

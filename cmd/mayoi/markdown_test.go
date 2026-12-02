@@ -437,7 +437,7 @@ func TestMarkdownPreview(t *testing.T) {
 	if d.preview != nil || d.live {
 		t.Fatal("the Source button did not show the source")
 	}
-	for _, name := range []string{"main.go", "web/index.html"} {
+	for _, name := range []string{"main.go", "web/style.css"} {
 		a.openFile(hs.path(name), true)
 		a.run("view.togglePreview")
 		if a.activeEditor().preview != nil {

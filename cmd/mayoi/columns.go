@@ -1286,6 +1286,12 @@ func (a *app) restoreTab(t *colTab, ts settings.Tab) {
 	}
 	if ed := t.ed; ed != nil {
 		if ed.unread() {
+			if ts.Preview && isHTML(ed.document) {
+				// A page's preview takes its file from the disk, not the
+				// text, which may be refused, as for a line too long for
+				// the editor.
+				a.setPreview(ed, true)
+			}
 			// Once it is read.
 			ed.restored = true
 			ed.restoreTab = &ts

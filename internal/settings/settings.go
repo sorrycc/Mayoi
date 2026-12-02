@@ -325,8 +325,15 @@ type Prefs struct {
 	// for the one the system's languages prefer.
 	Locale string `json:"locale,omitempty"`
 	// AIModel is the model of Mon's AI gateway that writes commit
-	// messages, "" for Mayoi's choice.
+	// messages, or of AIBaseURL's endpoint, "" for Mayoi's choice.
 	AIModel string `json:"aiModel,omitempty"`
+	// AIBaseURL is an OpenAI-compatible endpoint, as
+	// https://api.openai.com/v1, whose chat completions write commit
+	// messages instead of Mon's AI gateway, "" for Mon.
+	AIBaseURL string `json:"aiBaseURL,omitempty"`
+	// AIAPIKey is the key of AIBaseURL's endpoint. It stays on this
+	// machine, never synced.
+	AIAPIKey string `json:"aiAPIKey,omitempty"`
 	// AISecretFiles are patterns of files whose lines a commit message's
 	// AI never sees, after Mayoi's own: a name, or the end of a path with
 	// "/", its start with "/" first, "**" for any folders, "/" last for a
@@ -1246,9 +1253,10 @@ func (s *Settings) OnPrefsWritten(fn func()) {
 // chooses, what the person keeps on the machine, the looks of the
 // projects on the rail, by folders of this machine, and the hc to run
 // with its environment, which may hold secrets and runs as a terminal
-// opens, and the folders of Claude Code of this machine, and whether its
-// Claude Code takes Mayoi's theme, which writes the config of this machine.
-var unsynced = []string{"scmRepositoryOpen", "scmRemotes", "syncIgnored", "projectTabStyle", "terminalShell", "terminalShellArgs", "terminalBackendHcPath", "terminalBackendHcEnv", "agentSessionsClaudeDirs", "terminalClaudeTheme"}
+// opens, the folders of Claude Code of this machine, whether its Claude
+// Code takes Mayoi's theme, which writes the config of this machine, and
+// the key of the AI endpoint, which is a secret.
+var unsynced = []string{"scmRepositoryOpen", "scmRemotes", "syncIgnored", "projectTabStyle", "terminalShell", "terminalShellArgs", "terminalBackendHcPath", "terminalBackendHcEnv", "agentSessionsClaudeDirs", "terminalClaudeTheme", "aiAPIKey"}
 
 // PrefKeys are the keys of the preferences in the settings' file.
 var PrefKeys = func() []string {

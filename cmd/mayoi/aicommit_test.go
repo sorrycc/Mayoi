@@ -76,6 +76,57 @@ func newFakeGateway(t *testing.T) *fakeGateway {
 	return f
 }
 
+// fakeOpenAI is an OpenAI-compatible endpoint, answering with the pieces
+// of answer, or with status and body when status is set.
+type fakeOpenAI struct {
+	*httptest.Server
+	answer []string
+	status int
+	body   string
+	header http.Header
+	auth   string
+	// asked is the last request.
+	asked struct {
+		Model     string        `json:"model"`
+		MaxTokens int           `json:"max_tokens"`
+		Stream    bool          `json:"stream"`
+		Messages  []mon.Message `json:"messages"`
+	}
+}
+
+func newFakeOpenAI(t *testing.T) *fakeOpenAI {
+	f := &fakeOpenAI{}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		f.auth = r.Header.Get("Authorization")
+		b, _ := io.ReadAll(r.Body)
+		json.Unmarshal(b, &f.asked)
+		if f.status != 0 {
+			for k, v := range f.header {
+				w.Header()[k] = v
+			}
+			w.WriteHeader(f.status)
+			io.WriteString(w, f.body)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		send := func(data string) {
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			w.(http.Flusher).Flush()
+		}
+		for _, s := range f.answer {
+			q, _ := json.Marshal(s)
+			send(`{"choices":[{"delta":{"content":` + string(q) + `}}]}`)
+		}
+		send(`[DONE]`)
+	}))
+	t.Cleanup(f.Close)
+	return f
+}
+
 // signInTo has the harness's account signed in with token, Mon being f.
 func (hs *harness) signInTo(f *fakeGateway, token string) {
 	c := mon.New(f.URL)
@@ -199,6 +250,57 @@ func TestWriteCommitMessage(t *testing.T) {
 	hs.settleWriting()
 	if hs.h.aiSignOuts != 1 {
 		t.Errorf("signed out %d times", hs.h.aiSignOuts)
+	}
+}
+
+// With an OpenAI-compatible endpoint of the settings, the AI writes
+// without signing in to Mon.
+func TestWriteCommitMessageCustomEndpoint(t *testing.T) {
+	hs := newHarness(t, true)
+	hs.gitRepo()
+	a := hs.a
+	f := newFakeOpenAI(t)
+	a.settings.AIBaseURL = f.URL + "/v1"
+	a.settings.AIAPIKey = "sk-test"
+	a.settings.AIModel = "gpt-test"
+	a.run("view.scm")
+	hs.settleGit()
+
+	// Signed out, the endpoint has the button show.
+	if _, ok := hs.tt.Find("Write the Message with AI"); !ok {
+		t.Fatal("no button with an endpoint")
+	}
+	os.WriteFile(hs.path("main.go"), []byte("package main\n\nfunc main() { println(1) }\n"), 0o644)
+	hs.settleGit()
+	f.answer = []string{"Print", " one"}
+	if err := hs.tt.Click("Write the Message with AI"); err != nil {
+		t.Fatal(err)
+	}
+	hs.settleWriting()
+	if hs.h.signIns != 0 {
+		t.Errorf("asked to sign in %d times", hs.h.signIns)
+	}
+	if a.git.message != "Print one" {
+		t.Errorf("message %q", a.git.message)
+	}
+	if f.auth != "Bearer sk-test" || f.asked.Model != "gpt-test" || !f.asked.Stream || f.asked.MaxTokens != aiMaxTokens {
+		t.Errorf("asked %+v with %q", f.asked, f.auth)
+	}
+	if len(f.asked.Messages) != 2 || f.asked.Messages[0].Role != "system" || f.asked.Messages[0].Content != aiSystem ||
+		f.asked.Messages[1].Role != "user" || !strings.Contains(f.asked.Messages[1].Content, "+func main() { println(1) }") {
+		t.Errorf("messages %+v", f.asked.Messages)
+	}
+
+	// Its refusal does not sign Mon out.
+	f.status, f.body = http.StatusUnauthorized, `{"error":{"message":"bad key"}}`
+	a.git.message = ""
+	a.writeMessage()
+	hs.settleWriting()
+	if hs.h.aiSignOuts != 0 {
+		t.Errorf("signed Mon out %d times", hs.h.aiSignOuts)
+	}
+	if !hs.tt.HasText("Couldn't write the message") || a.git.message != "" {
+		t.Errorf("refused: %q, message %q", hs.tt.Texts(), a.git.message)
 	}
 }
 

@@ -130,6 +130,53 @@ func TestAddNextOccurrence(t *testing.T) {
 	expectSpans(t, d, [2]int{0, 2}, [2]int{2, 4})
 }
 
+func TestMultiTypingReplacesMatchAtEndOfFile(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		start int
+		caret int
+	}{
+		{"primary at end", 1, 3},
+		{"primary wraps to start", 5, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hs, d := editHarness(t, "a.txt", "foo\nfoo")
+			hs.place(d, tc.start, tc.start)
+			hs.key(ui.Ctrl|multiKey, ui.KeyG)
+			hs.key(ui.Ctrl|multiKey, ui.KeyG)
+			expectSpans(t, d, [2]int{0, 3}, [2]int{4, 7})
+
+			hs.tt.Type("x")
+			hs.settle()
+			expectText(t, d, "x\nx")
+			expectSpans(t, d, [2]int{1, 1}, [2]int{3, 3})
+			expectSel(t, d, tc.caret, tc.caret)
+			hs.key(ui.Cmd, ui.KeyZ)
+			expectText(t, d, "foo\nfoo")
+			expectSpans(t, d, [2]int{0, 3}, [2]int{4, 7})
+		})
+	}
+}
+
+func TestMultiTypingShorterTextAtEndOfFile(t *testing.T) {
+	for _, tc := range []struct{ text, typed, want string }{
+		{"foo foo", "x", "x x"},
+		{"foo foo\n", "x", "x x\n"},
+		{"foo foo", "ab", "ab ab"},
+		{"名字名 名字名", "名", "名 名"},
+	} {
+		t.Run(tc.text+"/"+tc.typed, func(t *testing.T) {
+			hs, d := editHarness(t, "a.txt", tc.text)
+			hs.place(d, 1, 1)
+			hs.key(ui.Ctrl|multiKey, ui.KeyG)
+			hs.key(ui.Ctrl|multiKey, ui.KeyG)
+			hs.tt.Type(tc.typed)
+			hs.settle()
+			expectText(t, d, tc.want)
+		})
+	}
+}
+
 func TestSelectAllOccurrences(t *testing.T) {
 	hs, d := editHarness(t, "a.txt", "let 名 = 1; 名 + 名; 名名\n")
 	hs.place(d, 5, 5)
@@ -247,6 +294,103 @@ func TestMultiMovesAndExtends(t *testing.T) {
 	hs.key(0, ui.KeyUp)
 	hs.key(0, ui.KeyUp)
 	expectSpans(t, d, [2]int{0, 0})
+}
+
+func TestMultiMoveLinesKeepsSelections(t *testing.T) {
+	const before = "foo 1\n留下\nfoo 2\nlast"
+	const after = "留下\nfoo 1\nlast\nfoo 2"
+	hs, d := editHarness(t, "a.txt", before)
+	hs.place(d, 1, 1)
+	hs.key(ui.Ctrl|multiKey, ui.KeyG)
+	hs.key(ui.Ctrl|multiKey, ui.KeyG)
+	expectSpans(t, d, [2]int{0, 3}, [2]int{9, 12})
+
+	hs.key(ui.Alt, ui.KeyDown)
+	expectText(t, d, after)
+	expectSpans(t, d, [2]int{3, 6}, [2]int{14, 17})
+	expectSel(t, d, 14, 17)
+
+	hs.key(ui.Cmd, ui.KeyZ)
+	expectText(t, d, before)
+	expectSpans(t, d, [2]int{0, 3}, [2]int{9, 12})
+	expectSel(t, d, 9, 12)
+	hs.key(ui.Cmd|ui.Shift, ui.KeyZ)
+	expectText(t, d, after)
+	expectSpans(t, d, [2]int{3, 6}, [2]int{14, 17})
+	expectSel(t, d, 14, 17)
+
+	hs.tt.Type("x")
+	hs.settle()
+	expectText(t, d, "留下\nx 1\nlast\nx 2")
+}
+
+func TestMultiMoveAdjacentLinesAsABlock(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "abcde\nfg\nhi\nlast\ntail")
+	// Two carets on the same line and a backwards selection of the next
+	// two lines, ending at the start of the fourth line.
+	hs.setSpans(d, [2]int{1, 1}, [2]int{3, 3}, [2]int{12, 7})
+	hs.a.run("sel.moveDown")
+	hs.settle()
+	expectText(t, d, "last\nabcde\nfg\nhi\ntail")
+	expectSpans(t, d, [2]int{6, 6}, [2]int{8, 8}, [2]int{17, 12})
+	expectSel(t, d, 17, 12)
+}
+
+func TestMultiMoveLinesWithQueuedKeys(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "aa\nbbb\nc\ndddd\nEE\nFF\n")
+	hs.setSpans(d, [2]int{0, 2}, [2]int{10, 12})
+	hs.tt.Key(ui.Alt, ui.KeyDown)
+	hs.tt.Key(ui.Alt, ui.KeyDown)
+	hs.settle()
+	expectText(t, d, "bbb\nc\naa\nEE\nFF\ndddd\n")
+	expectSpans(t, d, [2]int{6, 8}, [2]int{16, 18})
+	expectSel(t, d, 16, 18)
+}
+
+func TestMultiMoveLinesAtDocumentEdges(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "foo 1\nkeep\nfoo 2")
+	hs.setSpans(d, [2]int{0, 3}, [2]int{14, 11})
+	hs.key(ui.Alt, ui.KeyDown)
+	expectText(t, d, "keep\nfoo 1\nfoo 2")
+	expectSpans(t, d, [2]int{5, 8}, [2]int{14, 11})
+	expectSel(t, d, 14, 11)
+	// Both selected lines are now in a block at the bottom.
+	hs.key(ui.Alt, ui.KeyDown)
+	expectText(t, d, "keep\nfoo 1\nfoo 2")
+	expectSpans(t, d, [2]int{5, 8}, [2]int{14, 11})
+	hs.key(ui.Cmd, ui.KeyZ)
+	expectText(t, d, "foo 1\nkeep\nfoo 2")
+
+	withKeys(t, hs.a, `[{"key":"ctrl+j","command":"editor.action.moveLinesUpAction"}]`)
+	hs.setSpans(d, [2]int{14, 11}, [2]int{0, 3})
+	hs.key(ui.Ctrl, ui.KeyJ)
+	expectText(t, d, "foo 1\nfoo 2\nkeep")
+	expectSpans(t, d, [2]int{0, 3}, [2]int{9, 6})
+	expectSel(t, d, 0, 3)
+}
+
+func TestMultiMoveIdenticalLinesKeepsFileClean(t *testing.T) {
+	const text = "foo\nfoo\nfoo"
+	hs, d := editHarness(t, "a.txt", text)
+	hs.setSpans(d, [2]int{0, 3}, [2]int{4, 7})
+
+	hs.key(ui.Alt, ui.KeyDown)
+	expectText(t, d, text)
+	expectSpans(t, d, [2]int{4, 7}, [2]int{8, 11})
+	expectSel(t, d, 8, 11)
+	if d.dirty() || len(d.hist.undo) != 0 {
+		t.Error("moving identical lines recorded a text edit")
+	}
+
+	hs.tt.Type("x")
+	hs.settle()
+	expectText(t, d, "foo\nx\nx")
+	hs.key(ui.Cmd, ui.KeyZ)
+	expectText(t, d, text)
+	expectSpans(t, d, [2]int{4, 7}, [2]int{8, 11})
+	if d.dirty() {
+		t.Error("undo marked the file dirty")
+	}
 }
 
 func TestMultiCopyCutAndPaste(t *testing.T) {

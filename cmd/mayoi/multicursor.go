@@ -974,6 +974,8 @@ func (a *app) multiKey(d *editor, ev ui.InputEvent) bool {
 			dir = -1
 		}
 		return queue(func(d *editor) { a.moveSpans(d, moveVertical, dir, extend) })
+	case (k == ui.KeyUp || k == ui.KeyDown) && m == ui.Alt:
+		return false // the editor's line move takes all selections
 	case (k == ui.KeyHome || k == ui.KeyEnd) && base == 0:
 		dir := 1
 		if k == ui.KeyHome {

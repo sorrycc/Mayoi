@@ -89,8 +89,8 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"sel.outdent", t.CmdSelOutdent(), "CmdOrCtrl+[", a.editActive(func(d *editor) { indentLines(d, true) })},
 		// The arrows with Alt are the editor's own keys, which the terminal
 		// takes too.
-		{"sel.moveUp", t.CmdSelMoveUp(), "", a.editActive(func(d *editor) { moveLines(d, false) })},
-		{"sel.moveDown", t.CmdSelMoveDown(), "", a.editActive(func(d *editor) { moveLines(d, true) })},
+		{"sel.moveUp", t.CmdSelMoveUp(), "", a.editAll(func(d *editor) { moveLines(d, false) })},
+		{"sel.moveDown", t.CmdSelMoveDown(), "", a.editAll(func(d *editor) { moveLines(d, true) })},
 		{"sel.copyUp", t.CmdSelCopyUp(), "", a.editActive(func(d *editor) { copyLines(d, false) })},
 		{"sel.copyDown", t.CmdSelCopyDown(), "", a.editActive(func(d *editor) { copyLines(d, true) })},
 		{"sel.deleteLine", t.CmdSelDeleteLine(), "Shift+CmdOrCtrl+K", a.editActive(deleteLines)},

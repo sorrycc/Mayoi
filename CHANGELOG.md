@@ -6,6 +6,7 @@ needs a `## <version>` section here, or its build fails.
 ## Unreleased
 
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
+- The pointer shows an arrow over the editor's line numbers.
 
 ## 0.23.11
 

@@ -158,6 +158,25 @@ func TestMultiTypingReplacesMatchAtEndOfFile(t *testing.T) {
 	}
 }
 
+func TestMultiTypingShorterTextAtEndOfFile(t *testing.T) {
+	for _, tc := range []struct{ text, typed, want string }{
+		{"foo foo", "x", "x x"},
+		{"foo foo\n", "x", "x x\n"},
+		{"foo foo", "ab", "ab ab"},
+		{"名字名 名字名", "名", "名 名"},
+	} {
+		t.Run(tc.text+"/"+tc.typed, func(t *testing.T) {
+			hs, d := editHarness(t, "a.txt", tc.text)
+			hs.place(d, 1, 1)
+			hs.key(ui.Ctrl|multiKey, ui.KeyG)
+			hs.key(ui.Ctrl|multiKey, ui.KeyG)
+			hs.tt.Type(tc.typed)
+			hs.settle()
+			expectText(t, d, tc.want)
+		})
+	}
+}
+
 func TestSelectAllOccurrences(t *testing.T) {
 	hs, d := editHarness(t, "a.txt", "let 名 = 1; 名 + 名; 名名\n")
 	hs.place(d, 5, 5)

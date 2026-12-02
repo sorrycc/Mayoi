@@ -51,6 +51,23 @@ func TestVueDirectiveOverLines(t *testing.T) {
 	}
 }
 
+func TestVueUnpairedQuoteInText(t *testing.T) {
+	src := "<template>\n" +
+		"  <p class=\"cic-desc\">任务人每月1日收到\"商圈信息提报任务\"，任务人可在任务截止前通过\"提报任务录入商圈信息；</p>\n" +
+		"  <div class=\"next\">next</div>\n" +
+		"</template>\n"
+	lines := Lex(Lexer("x.vue"), src)
+	// The unpaired quote colors only itself: the closing tag after it and
+	// the tags of the next line still highlight.
+	p := len([]rune("  <p class=\"cic-desc\">任务人每月1日收到\"商圈信息提报任务\"，任务人可在任务截止前通过\"提报任务录入商圈信息；"))
+	if !slices.Contains(lines[1].Tokens, Token{p + 2, p + 3, Tag}) {
+		t.Errorf("closing tag after the quote: %v", lines[1].Tokens)
+	}
+	if !slices.Contains(lines[2].Tokens, Token{3, 6, Tag}) {
+		t.Errorf("tag on the next line: %v", lines[2].Tokens)
+	}
+}
+
 // Markdown's marks count between CJK characters, with no space before
 // them, as the preview has them, and == highlights only as a pair.
 func TestMarkdownInlineMarks(t *testing.T) {

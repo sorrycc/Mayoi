@@ -71,8 +71,9 @@ type Line struct {
 const MaxLineRunes = 4000
 
 // vueXML is Chroma's Vue lexer with its v- directive values ending at
-// their closing quote: Chroma's own run on, over lines, to a later quote,
-// as in a value prettier wraps.
+// their closing quote, and its quoted strings at their line: Chroma's own
+// run on, over lines, to a later quote, as in a value prettier wraps or a
+// quote in text left unpaired.
 //
 //go:embed vue.xml
 var vueXML embed.FS

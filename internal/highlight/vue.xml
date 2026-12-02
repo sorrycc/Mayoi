@@ -230,10 +230,10 @@
       <rule pattern="(?:[$_\p{L}\p{N}]|\\u[a-fA-F0-9]{4})(?:(?:[$\p{L}\p{N}]|\\u[a-fA-F0-9]{4}))*">
         <token type="NameOther"/>
       </rule>
-      <rule pattern="&#34;(\\\\|\\&#34;|[^&#34;])*&#34;">
+      <rule pattern="&#34;(\\\\|\\&#34;|[^&#34;\n])*&#34;">
         <token type="LiteralStringDouble"/>
       </rule>
-      <rule pattern="&#39;(\\\\|\\&#39;|[^&#39;])*&#39;">
+      <rule pattern="&#39;(\\\\|\\&#39;|[^&#39;\n])*&#39;">
         <token type="LiteralStringSingle"/>
       </rule>
       <rule pattern="`">

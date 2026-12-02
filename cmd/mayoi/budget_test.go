@@ -193,7 +193,7 @@ func TestBudgets(t *testing.T) {
 			hs.a.showSignatureHelp()
 			waitSignature(hs, "outer(", 0)
 			return func() {
-				hs.tt.Type("a")
+				hs.tt.Type("1")
 				step(hs.tt)
 				if hs.a.signature.ed != d || hs.a.signature.card == nil {
 					t.Fatal("typing closed signature help")

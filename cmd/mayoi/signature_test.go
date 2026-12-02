@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -492,7 +493,7 @@ func TestSignatureHelpVimAndMultiCursor(t *testing.T) {
 	hs.place(d, d.buf.Snapshot().Len(), d.buf.Snapshot().Len())
 	hs.a.showSignatureHelp()
 	waitSignature(hs, "outer(", 0)
-	hs.key(ui.Alt|ui.Cmd, ui.KeyUp)
+	hs.key(ui.Alt|multiKey, ui.KeyUp)
 	hs.settle()
 	if hs.a.signature.ed != nil || len(d.cursors) == 0 {
 		t.Fatal("multiple-cursor key did not dismiss signature help")
@@ -621,4 +622,40 @@ func TestSignatureHelpCompletionResize(t *testing.T) {
 		}
 	}
 	hs.shot("signature-completion-resized")
+}
+
+func TestSignatureHelpRapidTyping(t *testing.T) {
+	// A single core keeps large document writes in flight across input frames.
+	before := runtime.GOMAXPROCS(1)
+	t.Cleanup(func() { runtime.GOMAXPROCS(before) })
+	text := strings.Repeat("// padding\n", 200000) + "outer("
+	hs, d := signatureHarness(t, text, `{"signatureHelpProvider":{},"signatureHelp":{"signatures":[{"label":"outer(first int)","parameters":[{"label":"first int"}]}]}}`)
+	hs.a.showSignatureHelp()
+	waitSignature(hs, "outer(", 0)
+	server := hs.a.signature.server
+	for range 240 {
+		hs.tt.Type("1")
+		step(hs.tt)
+		if hs.a.signature.ed != d || hs.a.signature.card == nil {
+			t.Fatalf("typing closed signature help; server state %v", server.state())
+		}
+	}
+	hs.settle()
+	waitSignature(hs, "outer(", 0)
+	var doc struct {
+		ContentChanges []struct{ Text string }
+	}
+	log := signatureSnapshot(t, hs)
+	if err := json.Unmarshal(log.Document, &doc); err != nil || len(doc.ContentChanges) != 1 || doc.ContentChanges[0].Text != d.buf.String() {
+		t.Fatal("server did not receive the final text")
+	}
+	hs.tt.Type("1")
+	step(hs.tt)
+	hs.key(0, ui.KeyEscape)
+	if hs.a.signature.ed != nil || server.live() == nil {
+		t.Fatal("Escape reopened signature help or stopped the server")
+	}
+	if _, err := server.live().Call(context.Background(), "test/snapshot", nil); err != nil {
+		t.Fatal("signature cancellation closed the transport:", err)
+	}
 }

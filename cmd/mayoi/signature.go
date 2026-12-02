@@ -153,9 +153,13 @@ func (a *app) startSignatureRequest(d *editor, server *lspServer, trigger lsp.Si
 		var help lsp.SignatureHelp
 		var err error
 		unsupported := cl != nil && !cl.SignatureHelp()
-		if cl != nil && cl.SignatureHelp() {
-			_, err = cl.OpenContext(ctx, uri, language, snap.String())
-			if err == nil {
+		if cl != nil && cl.SignatureHelp() && ctx.Err() == nil {
+			// Retriggering must not cancel a partially written didChange and
+			// close the shared server transport. Keep the synchronization bounded.
+			syncCtx, synced := context.WithTimeout(context.Background(), 5*time.Second)
+			_, err = cl.OpenContext(syncCtx, uri, language, snap.String())
+			synced()
+			if err == nil && ctx.Err() == nil {
 				help, err = cl.SignatureHelpAt(ctx, uri, lsp.Position(pos), trigger)
 			}
 		}

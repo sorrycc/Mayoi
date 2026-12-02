@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"fmt"
 	"image"
@@ -21,7 +22,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
-	"mayoi/internal/highlight"
 	"mayoi/internal/remote"
 	"mayoi/locales"
 )
@@ -55,10 +55,15 @@ func (a *app) view(c *ui.Context) {
 		a.start()
 	}
 	a.drain()
+	for _, d := range a.docs {
+		if d.pastedLanguage && d.buf.Snapshot().Len() == 0 {
+			a.clearDocumentLanguage(d)
+		}
+	}
 	a.pumpChain()
 	// The key the keymap took is let go of where its release does not
 	// come: in a place with no text, or another window.
-	if a.held != nil && (a.blurred || a.keyFocus != placeEditor && a.keyFocus != placeInput) {
+	if a.held != nil && (a.blurred || a.keyFocus != placeEditor && a.keyFocus != placeInput && a.keyFocus != placeDiff) {
 		a.held = nil
 	}
 	// The places that take the keys say so as they are built.
@@ -131,6 +136,9 @@ func (a *app) view(c *ui.Context) {
 		a.focus = paneTerminal
 	case a.files.List.FocusWithin(c):
 		a.focus = paneFiles
+	}
+	if s := &a.completion; s.ed != nil && (a.activeEditor() != s.ed || !s.ed.vscroll.Focused(c) || a.blurred) {
+		a.closeCompletion()
 	}
 
 	ui.Column(c).Fill().Background(p.chrome).Children(func() {
@@ -742,6 +750,11 @@ func (a *app) columnView(c *ui.Context, col *column) {
 						a.hideEditor(ed)
 					}
 					shown.ed.areaCol, shown.ed.areaBuild, shown.ed.seenBuild = col, a.builds, a.builds
+					if col == a.findCol {
+						// A match stepped to in the pass before, as by a find
+						// arrow, is where the editor goes in this one.
+						a.findReveal(shown.ed)
+					}
 					a.editorView(c, shown.ed)
 					a.hunkPeekView(c, shown.ed)
 					a.reviewBoxView(c, shown.ed)
@@ -751,6 +764,7 @@ func (a *app) columnView(c *ui.Context, col *column) {
 					}
 					a.vimLineView(c, shown.ed)
 					a.wikiSuggestView(c, shown.ed)
+					a.completionView(c, shown.ed)
 				}
 			})
 		}
@@ -1018,7 +1032,7 @@ func (a *app) breadcrumbs(c *ui.Context, col *column, t *colTab) {
 		for i, part := range parts {
 			last := i == len(parts)-1
 			if last {
-				icon, col := fileIcon(p, part.name)
+				icon, col := fileIcon(p, cmp.Or(t.path(), part.name))
 				switch {
 				case t.diff != nil && t.diff.commit != nil && t.diff.commit.pr != nil:
 					icon, col = iconPullRequest, p.accent
@@ -1027,7 +1041,7 @@ func (a *app) breadcrumbs(c *ui.Context, col *column, t *colTab) {
 				case t.diff != nil:
 					icon, col = iconDiff, p.changed
 				}
-				ui.Icon(c, icon).FontSize(13).TextColor(col)
+				iconElement(c, icon, 13, col)
 			}
 			if part.dir != "" && t.diff == nil {
 				// A folder: its files in a box below it.
@@ -1312,7 +1326,7 @@ func (a *app) statusFit(c *ui.Context, width float32) statusVisibility {
 		add(&v.lines, measure(locales.LinesCount(n), false))
 		add(&v.eol, measure(eol, false))
 		add(&v.indent, measure(d.indent.String(), false))
-		add(&v.language, measure(highlight.DisplayName(d.hl.Lexer()), false))
+		add(&v.language, measure(documentLanguageName(d.document), false))
 	}
 	if a.host.account() != "" {
 		used += syncStatusW
@@ -1658,7 +1672,7 @@ func (a *app) statusBar(c *ui.Context) {
 			}
 		})
 		if visible.language {
-			item("lang", highlight.DisplayName(d.hl.Lexer()), "", nil, nil)
+			item("lang", documentLanguageName(d.document), locales.CmdEditorChangeLanguage(), nil, a.openLanguagePicker)
 		}
 	})
 }

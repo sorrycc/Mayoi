@@ -285,6 +285,14 @@ func (a *app) reconnected() {
 
 // reconnect connects the folder's host again.
 func (a *app) reconnect() {
+	if windowsSSH(a.conn) && a.link.kind == linkOnline {
+		for _, s := range a.terms {
+			if a.waitingSSH(s) {
+				a.restartTerminal(s)
+			}
+		}
+		return
+	}
 	if a.conn != nil && a.link.offline() {
 		a.link.stopTimer()
 		a.link = link{kind: linkConnecting}
@@ -741,7 +749,8 @@ func (a *app) remoteStatus(c *ui.Context, text func(string) ui.Element) {
 		text(label)
 	})
 	b.Menu(func(m *ui.Menu) {
-		if m.Item(locales.RemoteReconnect()).Disabled(!a.link.offline()).Chosen() {
+		canReconnect := a.link.offline() || a.link.kind == linkOnline && slices.ContainsFunc(a.terms, a.waitingSSH)
+		if m.Item(locales.RemoteReconnect()).Disabled(!canReconnect).Chosen() {
 			a.reconnect()
 		}
 		if m.Item(locales.RemoteDisconnect()).Disabled(a.link.offline()).Chosen() {
@@ -828,6 +837,7 @@ func (a *app) loadingView(c *ui.Context, col *column, d *editor) {
 // shutdown stops watching the folder and lets go of its connection, as
 // the project closes for good.
 func (a *app) shutdown() {
+	a.closeCompletion()
 	a.closePluginWindow()
 	a.loadsClosed = true
 	a.docClosed(nil)

@@ -122,6 +122,7 @@ func (d *editor) setSpans(all []cursor, p int, jump bool) {
 	if len(all) == 1 {
 		d.cursors = nil
 	} else {
+		d.endSnippet()
 		d.cursors = make([]cursor, 0, len(all)-1)
 		d.cursors = append(append(d.cursors, all[:p]...), all[p+1:]...)
 	}

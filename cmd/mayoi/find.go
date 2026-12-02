@@ -425,11 +425,11 @@ func (a *app) findView(c *ui.Context, d *editor) {
 	if !f.open {
 		return
 	}
-	a.searchIn(d, true)
-	if f.reveal && f.cur >= 0 {
-		m := f.matches[f.cur]
-		d.selectRange(m[0], m[1], true)
-		f.reveal = false
+	if a.findReveal(d) {
+		// Asked for after d was built, as by a match typed: the editor
+		// goes there in the next frame built, which nothing else may ask
+		// for.
+		c.Invalidate()
 	}
 	a.findBoxView(c, findBox{
 		n: len(f.matches), cur: f.cur, err: f.err,
@@ -437,6 +437,24 @@ func (a *app) findView(c *ui.Context, d *editor) {
 		replaceOne: func(by int) { a.replaceOne(d, by) },
 		replaceAll: func() { a.replaceAll(d) },
 	})
+}
+
+// findReveal finds the matches of find in d, as it is open, and has d
+// select the match find goes to, reporting whether it asked it to. Built
+// before d, the pass a find arrow is clicked in ends having d go there.
+func (a *app) findReveal(d *editor) bool {
+	f := &a.find
+	if !f.open {
+		return false
+	}
+	a.searchIn(d, true)
+	if !f.reveal || f.cur < 0 {
+		return false
+	}
+	m := f.matches[f.cur]
+	d.selectRange(m[0], m[1], true)
+	f.reveal = false
+	return true
 }
 
 // findBox is what the find widget finds in: its n matches, cur the

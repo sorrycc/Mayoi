@@ -117,6 +117,7 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"sel.sortAsc", t.CmdSelSortAsc(), "", a.editActive(func(d *editor) { sortLines(d, false) })},
 		{"sel.sortDesc", t.CmdSelSortDesc(), "", a.editActive(func(d *editor) { sortLines(d, true) })},
 		{"sel.format", t.CmdSelFormat(), "Shift+Alt+F", a.formatActive},
+		{"editor.changeLanguage", t.CmdEditorChangeLanguage(), "", a.openLanguagePicker},
 		{"sel.trimWhitespace", t.CmdSelTrimWhitespace(), "", a.editActive(a.trimActive)},
 		{"sel.insertSnippet", t.CmdSelInsertSnippet(), "", a.insertSnippet},
 		// ⌃Space, which the editor takes itself, so that a terminal keeps it.
@@ -174,6 +175,8 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"git.amend", t.CmdGitAmend(), "", func() { a.showSourceControl(); a.startAmend() }},
 		{"git.writeMessage", t.CmdGitWriteMessage(), "", func() { a.showSourceControl(); a.writeMessage() }},
 		{"git.openChanges", t.CmdGitOpenChanges(), "", a.openChanges},
+		{"git.fileHistory", t.CmdGitFileHistory(), "", a.openFileHistory},
+		{"git.folderHistory", t.CmdGitFolderHistory(), "", a.openFolderHistory},
 		{"git.openAllChanges", t.CmdGitOpenAllChanges(), "", func() { a.openChangesTab(true) }},
 		{"git.compareFiles", t.CmdGitCompareFiles(), "", a.compareLocalFiles},
 		{"git.solveConflicts", t.CmdGitSolveConflicts(), "", a.solveActiveConflicts},
@@ -182,9 +185,19 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"git.prevChange", t.CmdGitPrevChange(), "Shift+Alt+F5", func() { a.stepChange(-1) }},
 		{"git.nextFile", t.CmdGitNextFile(), "", func() { a.stepDiffFile(1) }},
 		{"git.prevFile", t.CmdGitPrevFile(), "", func() { a.stepDiffFile(-1) }},
+		{"git.diffOtherSide", t.CmdGitDiffOtherSide(), "F6", a.diffOtherSide},
+		{"git.compareClipboard", t.CmdGitCompareClipboard(), "", a.compareWithClipboard},
+		{"git.compareBranch", t.CmdGitCompareBranch(), "", a.compareWithBranch},
+		{"git.compareRevision", t.CmdGitCompareRevision(), "", a.compareWithRevision},
+		{"git.swapSides", t.CmdGitSwapSides(), "", func() {
+			if tab := a.activeTab(); tab != nil && tab.diff != nil {
+				a.swapSides(tab.diff)
+			}
+		}},
 		{"git.collapseAllFiles", t.CmdGitCollapseAllFiles(), "", func() { a.foldDiffFiles(true) }},
 		{"git.expandAllFiles", t.CmdGitExpandAllFiles(), "", func() { a.foldDiffFiles(false) }},
 		{"git.toggleCommitFiles", t.CmdGitToggleCommitFiles(), "", a.toggleCommitFiles},
+		{"git.onlyPaths", t.CmdGitOnlySelectedPaths(), "", a.toggleOnlyPaths},
 		{"git.appendChange", t.CmdGitAppendChange(), "", a.appendAtCursor},
 		{"git.showChange", t.CmdGitShowChange(), "", a.editActive(func(d *editor) { d.peekHunk(caretLine(d)) })},
 		{"git.revertChange", t.CmdGitRevertChange(), "", a.editActive(func(d *editor) { a.onCaretHunk(d, a.revertHunk) })},
@@ -289,6 +302,7 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"view.theme.witchsbrew", t.CmdViewThemeWitchsBrew(), "", func() { a.setTheme(themeWitchsBrew) }},
 		{"view.theme.bloodmoon", t.CmdViewThemeBloodMoon(), "", func() { a.setTheme(themeBloodMoon) }},
 		{"view.theme.gtavi", "GTA VI", "", func() { a.setTheme(themeGTAVI) }},
+		{"view.iconTheme.mayoi", "Mayoi", "", func() { a.setIconTheme("") }},
 		{localeCommand + "system", t.CmdViewLocaleSystem(), "", func() { a.setLocale("") }},
 	}
 	// The languages, each named in itself.
@@ -459,6 +473,15 @@ func (a *app) setTheme(theme string) {
 	a.themeChanged()
 }
 
+// setIconTheme gives files and folders the icons of the icon theme of id,
+// or Mayoi's own for "".
+func (a *app) setIconTheme(id string) {
+	a.settings.IconTheme = id
+	a.settings.Changed()
+	a.host.redrawWindows()
+	a.host.menuChanged()
+}
+
 func (a *app) themeChanged() {
 	a.settings.Changed()
 	a.host.setTheme(a.settings.Theme, a.settings.Appearance)
@@ -586,6 +609,11 @@ func (a *app) menu(cli bool, run func(id string, win *mygo.Window)) *mygo.Menu {
 		return it
 	}
 	theme := func(id, th string) *mygo.MenuItem { return radio(id, a.settings.Theme == th) }
+	// Mayoi's icons, then the icon themes of the plugins.
+	icons := []*mygo.MenuItem{radio("view.iconTheme.mayoi", a.settings.IconTheme == "")}
+	for _, t := range pluginIconThemes() {
+		icons = append(icons, radio("view.iconTheme."+t.contrib.ID, a.settings.IconTheme == t.contrib.ID))
+	}
 	// The system's language, then each of the app's.
 	languages := []*mygo.MenuItem{radio(localeCommand+"system", a.localeOn("system")), mygo.Separator()}
 	for _, tag := range mygo.App.Languages() {
@@ -684,6 +712,12 @@ func (a *app) menu(cli bool, run func(id string, win *mygo.Window)) *mygo.Menu {
 			item("file.quit"),
 		})}
 	}
+	// The paths of a history shown alone, off unless a commit opened from
+	// one shows; the panel of a commit's files is off while they show.
+	onlyFile := checkbox("git.onlyPaths", a.activeDiffOnly())
+	onlyFile.Disabled = a.activeDiff() == nil || a.activeDiff().commit == nil || len(a.activeDiff().paths) == 0
+	commitFiles := checkbox("git.toggleCommitFiles", a.window.CommitFilesOpen)
+	commitFiles.Disabled = a.activeDiffOnly()
 	// The items of the review comments, off while there are none.
 	reviewItem := func(id string) *mygo.MenuItem {
 		it := item(id)
@@ -773,7 +807,8 @@ func (a *app) menu(cli bool, run func(id string, win *mygo.Window)) *mygo.Menu {
 				theme("view.theme.qoder", themeQoder), theme("view.theme.grokbot", themeGrokBot), theme("view.theme.cursor", themeCursor),
 				theme("view.theme.purplegold", themePurpleGold), theme("view.theme.pumpkin", themePumpkin),
 				theme("view.theme.witchsbrew", themeWitchsBrew), theme("view.theme.bloodmoon", themeBloodMoon),
-				theme("view.theme.gtavi", themeGTAVI),
+				theme("view.theme.gtavi", themeGTAVI), mygo.Separator(),
+				{Label: locales.MenuFileIconTheme(), Submenu: icons},
 			}},
 			{Label: locales.MenuLanguage(), Submenu: languages}, mygo.Separator(),
 			{Role: mygo.RoleToggleFullScreen}, {Role: mygo.RoleToggleDevTools},
@@ -788,8 +823,8 @@ func (a *app) menu(cli bool, run func(id string, win *mygo.Window)) *mygo.Menu {
 		}},
 		{Label: locales.MenuGit(), Submenu: []*mygo.MenuItem{
 			item("git.commit"), item("git.commitPush"), item("git.amend"), item("git.undoCommit"), mygo.Separator(),
-			item("git.openChanges"), item("git.openAllChanges"), item("git.compareFiles"), item("git.nextChange"), item("git.prevChange"), item("git.nextFile"), item("git.prevFile"),
-			item("git.collapseAllFiles"), item("git.expandAllFiles"), checkbox("git.toggleCommitFiles", a.window.CommitFilesOpen), mygo.Separator(),
+			item("git.openChanges"), item("git.fileHistory"), item("git.folderHistory"), item("git.openAllChanges"), item("git.compareFiles"), item("git.compareClipboard"), item("git.compareBranch"), item("git.compareRevision"), item("git.nextChange"), item("git.prevChange"), item("git.nextFile"), item("git.prevFile"),
+			item("git.collapseAllFiles"), item("git.expandAllFiles"), commitFiles, onlyFile, mygo.Separator(),
 			item("git.showChange"), item("git.revertChange"), item("git.appendChange"), item("git.stageChange"), mygo.Separator(),
 			item("git.stageFile"), item("git.unstageFile"), item("git.stageAll"), mygo.Separator(),
 			item("git.switchBranch"), item("git.switchWorktree"), item("git.createBranch"), item("git.fetch"), item("git.pull"), item("git.push"), mygo.Separator(),

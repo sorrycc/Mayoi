@@ -3,10 +3,13 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"mayoi/internal/settings"
 )
 
 // settleShown waits for the file a diff showing one file at a time shows
@@ -270,9 +273,7 @@ func TestDiffOneFileCommit(t *testing.T) {
 	}
 }
 
-// TestDiffOneFileShowsWholeFile: with one file at a time, the file shown
-// shows every line of it, the unchanged ones too, until folded; turning
-// one file at a time on shows the whole file, and every file folds.
+// A single-file diff starts unfolded before any choice, then remembers how it was shown.
 func TestDiffOneFileShowsWholeFile(t *testing.T) {
 	hs, v := oneFileDiffOf(t)
 	whole := func() bool {
@@ -302,7 +303,22 @@ func TestDiffOneFileShowsWholeFile(t *testing.T) {
 	}
 	hs.a.setDiffFiles(v, true)
 	hs.settleShown(v)
-	if !v.full || !whole() {
+	if v.full || whole() {
 		t.Fatalf("one file again: full %v, rows %d", v.full, len(v.rows))
+	}
+}
+
+func TestDiffOneFileRemembersFullFilesAfterRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	a := &app{settings: settings.Load(path)}
+	a.settings.DiffFiles = "one"
+	v := a.openedDiff(newDiffView(layoutAuto))
+	for _, full := range []bool{false, true} {
+		a.setDiffFull(v, full)
+		a.settings.Flush()
+		a.settings = settings.Load(path)
+		if got := a.openedDiff(newDiffView(layoutAuto)).full; got != full {
+			t.Fatalf("after reopening: full = %v, want %v", got, full)
+		}
 	}
 }

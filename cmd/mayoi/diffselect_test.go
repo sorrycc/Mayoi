@@ -82,6 +82,42 @@ func TestDiffSelectsTextByDragging(t *testing.T) {
 	}
 }
 
+func TestWindowsDiffCopyShortcut(t *testing.T) {
+	onOS(t, "windows")
+	for _, tc := range []struct {
+		name     string
+		layout   diffLayout
+		editable bool
+		side     int
+	}{
+		{"inline", layoutInline, false, -1},
+		{"editable split", layoutSplit, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hs, v, path, at := diffSelTab(t, tc.layout)
+			hs.a.settings.DiffEditMode = tc.editable
+			row := diffEditRow(v, path, 25) // "line twenty-five" on the new side
+			if row < 0 {
+				t.Fatal("missing changed line")
+			}
+			x0, y := at(row, tc.side, 5.1)
+			x1, _ := at(row, tc.side, 11.1)
+			hs.tt.Press(x0, y)
+			hs.tt.Move(x1, y)
+			hs.tt.Release(x1, y)
+			hs.settle()
+			if (v.editing != nil) != tc.editable {
+				t.Fatal("unexpected edit mode after dragging")
+			}
+			hs.tt.Key(ui.Ctrl, ui.KeyC)
+			hs.settle()
+			if got := hs.a.services.ReadClipboard(); got != "twenty" {
+				t.Fatalf("Ctrl+C copied %q, want %q", got, "twenty")
+			}
+		})
+	}
+}
+
 // TestDiffDoubleClickSelectsAWord: two clicks on the text select the word
 // under them rather than open the file, and find takes the word.
 func TestDiffDoubleClickSelectsAWord(t *testing.T) {

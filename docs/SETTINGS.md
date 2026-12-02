@@ -71,6 +71,9 @@ takes its default.
 | `terminalCopyOnSelect`  | `true`        | `true`, `false`                                             |                                                |
 | `theme`                 | `""`          | `""` (Mayoi), `"matrix"`, `"claude"`, `"qoder"`, `"grokbot"`, `"cursor"`, `"purplegold"`, `"pumpkin"`, `"witchsbrew"`, `"bloodmoon"`, `"gtavi"` | **View → Theme**, **Color Theme…**             |
 | `appearance`            | `""`          | `""` (follow the system), `"light"`, `"dark"`               | **View → Theme**                               |
+| `appIcon`               | `""`          | `""` (Mayoi's own), `"amber"`                               | **Settings → Appearance → App Icon**           |
+| `iconTheme`             | `""`          | `""` (Mayoi's icons), or the id of a plugin's file icon theme | **View → Theme → File Icon Theme**           |
+| `iconThemeAssociations` | none          | Icons of the file icon theme for files and folders          | Only this file                                 |
 | `sidebarRight`          | `false`       | `true`, `false`                                             | **View → Sidebar on Right**                    |
 | `panelPosition`         | `""`          | `""` (bottom), `"left"`, `"right"`                          | **View → Panel Position**                      |
 | `terminalLocation`      | `""`          | `""` (the panel), `"editor"`                                | **View → New Terminals in Editor Area**        |
@@ -80,6 +83,7 @@ takes its default.
 | `terminalBackendHcPath` | `""`          | A path to `hc`, a folder that has it, or a name on `PATH`   |                                                |
 | `terminalBackendHcEnv`  | none          | A list of `KEY=value` environment variables for `hc`        |                                                |
 | `terminalBackendHcShowInHerdr` | `true` | `true`, `false`                                      |                                                |
+| `terminalClaudeTheme`   | `false`       | `true`, `false`                                             |                                                |
 | `agentSessionsClaudeDirs` | none        | A list of more Claude Code config folders                   |                                                |
 | `projectTabs`           | `false`       | `true`, `false`                                             | **View → Project Tabs**                        |
 | `projectTabStyle`       | none          | A label, color and icon for each folder                     | A square's context menu on the rail            |
@@ -87,11 +91,13 @@ takes its default.
 | `autoSave`              | `true`        | `true`, `false`                                             | **File → Auto Save**                           |
 | `wordWrap`              | `false`       | `true`, `false`                                             | **View → Word Wrap**                           |
 | `trimTrailingWhitespace` | `false`      | `true`, `false`                                             |                                                |
+| `columnGuides`          | `[]`          | Integer column widths, such as `[80, 120]`                  |                                                |
 | `tabSize`               | `4`           | `1` to `8`                                                  |                                                |
 | `jsonlMode`             | `""`          | `""` (table), `"source"`                                    | **View → Open JSON Lines As**                  |
 | `largeFileModeMB`       | `32`          | `0` to `1024`; `0` turns whole-file reads off               |                                                |
 | `editorAgentContext`    | `false`       | `true`, `false`                                             | Only this file                                 |
 | `editorHover`           | `true`        | `true`, `false`                                             | Only this file                                 |
+| `searchFollowSymlinks`  | `true`        | `true`, `false` for local Find in Files                     | **Settings → Editor**                          |
 | `previewMermaid`        | `true`        | `true`, `false`                                             | Only this file                                 |
 | `previewMath`           | `true`        | `true`, `false`                                             | Only this file                                 |
 | `markdownMode`          | `""`          | `""` (source), `"live"`, `"reading"`                        | **View → Open Markdown As**                    |
@@ -100,8 +106,10 @@ takes its default.
 | `blame`                 | `true`        | `true`, `false`                                             | **Git → Inline Blame**                         |
 | `diffLayout`            | `""`          | `""` (side by side when wide enough), `"split"`, `"inline"` | A diff's **Layout** button                     |
 | `diffFiles`             | `""`          | `""` (every file in one scroll), `"one"` (one file at a time, not in a commit's changes) | A diff's **Layout** menu                   |
+| `diffEditMode`          | `false`       | `true`, `false`                                                | **Settings → Diffs and Merges**            |
+| `diffHistoryOnly`       | `true`        | `true`, `false`                                                | A diff's **Only Selected Paths** button    |
 | `diffCrossFiles`        | `""`          | `""` (say it, and cross on one more step), `"always"`, `"never"` | Only this file                            |
-| `diffHighlight`         | `""`          | `""` (changed words), `"line"`, `"char"`                       | A diff's **Highlight** menu                |
+| `diffHighlight`         | `""`          | `""` (changed words), `"line"`, `"char"`, `"none"`             | A diff's **Highlight** menu                |
 | `diffWhitespace`        | `""`          | `""` (exact), `"eol"`, `"all"`, `"blank"`                      | A diff's **Whitespace** menu               |
 | `diffContext`           | `3`           | `0` to `100` unchanged lines around each change                | A diff's **Context** menu                  |
 | `diffSyncScroll`        | `true`        | `true`, `false`                                                | A diff's **Synchronized Scrolling** menu   |
@@ -119,6 +127,8 @@ takes its default.
 | `confirmBeforeQuit`     | `true`        | `true`, `false`                                             | **Don't ask again** when Mayoi asks to quit   |
 | `plugins`               | none          | Each plugin's own settings, and `"enabled": false` to turn it off | The **Plugins** page of the settings window |
 | `formatOnSave`          | none          | `true` for each language to format as it saves, or `"*"` for all | Only this file                          |
+| `organizeImportsOnSave` | none          | `true` for each language to organize imports through LSP on manual saves, or `"*"` for all | Only this file              |
+| `fixAllOnSave`          | none          | `true` for each language to apply LSP fixes on manual saves, or `"*"` for all | Only this file            |
 | `formatters`            | none          | The formatter of each language, where plugins offer several | Only this file                                 |
 | `languageServers`       | none          | Each language server's `initializationOptions`, by its id   | Only this file                                 |
 
@@ -170,6 +180,31 @@ differ in width lines them up only roughly.
 - **`theme`** is Mayoi's own theme, The Matrix, Claude, Qoder, Grok Bot, Cursor, Purple Gold, a Halloween theme:
   `"pumpkin"` for Jack-o'-Lantern, `"witchsbrew"` for Witch's Brew and `"bloodmoon"` for Blood Moon, or `"gtavi"` for
   GTA VI. The Matrix, Purple Gold, the Halloween themes and GTA VI are always dark, so they ignore `appearance`.
+- **`appIcon`** is the icon Mayoi shows while it runs: `""` for its own or `"amber"` for Amber. It changes at once.
+  On macOS it shows in the Dock and the app switcher. The Finder, Launchpad and a Dock icon of Mayoi while it is closed
+  keep Mayoi's own, and Mayoi's own shows for a moment as it starts. On Windows and Linux it shows on Mayoi's windows
+  and their taskbar buttons, where the desktop takes them from the window: Wayland desktops show the launcher's icon.
+  An icon Mayoi doesn't know shows as its own.
+- **`iconTheme`** gives files and folders the icons of a file icon theme a plugin brings, by its id, as
+  `"material-icon-theme.default"`, in the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control. The icons
+  keep their own colors in every theme. `""`, or the id of a theme whose plugin is off, is Mayoi's own icons. See
+  [PLUGINS.md](PLUGINS.md#file-icon-themes).
+- **`iconThemeAssociations`** gives files and folders other icons of the icon theme, by the ids of its icons, as
+  `material-icon-theme.files.associations` and `folders.associations` do in VS Code. A key of `files` is a file's name,
+  the end of its path, as `"docs/notes.md"`, or `*.` and an extension; a key of `folders` is a folder's name or the end
+  of its path. An open folder takes the open icon the theme pairs with the one given. An id the theme has no icon of
+  is left out. Names are matched in any case.
+
+  ```json
+  {
+    "iconTheme": "material-icon-theme.default",
+    "iconThemeAssociations": {
+      "files": { "*.mdx": "markdown", "Jenkinsfile": "groovy" },
+      "folders": { "scripts": "folder-tools" }
+    }
+  }
+  ```
+
 - **`panelPosition`** is where the terminal panel is: `""` or `"bottom"` below the editors, `"left"` or `"right"` at a
   side of the window. At a side it sits past the sidebar, so with the sidebar on the same side the panel is the outer
   of the two.
@@ -231,6 +266,18 @@ differ in width lines them up only roughly.
   space for each folder, a tab for each terminal. Terminals already running there show up as Mayoi attaches them again.
   Turned off, new terminals stay out of Herdr, and those already there stay until closed. Closing one in either app
   ends its shell, which closes it in the other. Terminals of a remote folder stay out of Herdr.
+- **`terminalClaudeTheme`** has Claude Code on this machine use Mayoi's theme. Mayoi writes `themes/mayoi.json` in
+  the config folder `CLAUDE_CONFIG_DIR` names, as your shell sets it, or `~/.claude`, and sets `"theme":
+  "custom:mayoi"` in its `settings.json`, keeping every other setting. That changes Claude Code started anywhere with
+  that folder, not only in Mayoi's terminals; a terminal that sets another `CLAUDE_CONFIG_DIR`, the folders of
+  `agentSessionsClaudeDirs` and remote folders are left alone. The theme has the colors of Mayoi's terminal in the
+  theme and appearance shown, a plugin's theme too, and Mayoi writes it again as they change, or as the system turns
+  light or dark. When the theme it replaces is a colorblind-friendly one, Mayoi's keeps its colors for diffs,
+  success, errors and warnings. Turned off, Claude Code gets back the theme it had, or none. A theme chosen with
+  `/theme` in Claude Code after that wins: Mayoi stops writing, and the setting's row says so until it is turned off
+  and on. Mayoi leaves a `themes/mayoi.json` it didn't write and a `settings.json` that isn't valid JSON as they are,
+  and says so. It needs Claude Code 2.1.119 or later on the path. Claude Code sessions already running may keep their
+  colors until they start again. It stays on each machine.
 - **`agentSessionsClaudeDirs`** lists more Claude Code config folders whose sessions the **Sessions** view shows, as
   `["~/work/claude"]`. Without it the view already reads `~/.claude`, each `~/.claude-*` folder and the folder
   `CLAUDE_CONFIG_DIR` names. It stays on each machine.
@@ -247,6 +294,12 @@ differ in width lines them up only roughly.
 - **`autoSave`** saves a changed file a moment after you stop typing, and when you leave it.
 - **`wordWrap`** wraps long lines at the edge of the editor. **⌥Z** wraps or unwraps one tab only, until this
   setting changes.
+- **`columnGuides`** shows vertical guides in ordinary text editors at the chosen column widths, such as
+  `[80, 120]`. A guide at 80 follows 80 monospaced cells, each as wide as the font's `0`; tabs and wider characters
+  keep their usual layout. Guides follow horizontal scrolling and stay at the same columns with `wordWrap` on,
+  without changing where text wraps or how far it scrolls. An empty list hides them. A folder's list replaces your
+  list, so `[]` hides inherited guides in that folder. Live Preview, Reading, tables, Diff and Merge use their own
+  views and do not show them.
 - **`trimTrailingWhitespace`** removes the spaces and tabs at the ends of lines as you save a file, after any
   formatting, in one step that **Undo** takes back. In Markdown, two or more spaces ending a line of text stay, as
   they make a line break. Auto Save leaves the line the caret is on. **Trim Trailing Whitespace** in the command
@@ -279,9 +332,16 @@ differ in width lines them up only roughly.
   in the Reading view. The buttons at the right
   of a tab's path, **⌥⌘V** and **⇧⌘V** switch a tab between them, and the choice of a tab is remembered for the
   session. `markdownPreview: true`, which older versions wrote, reads as `"reading"`.
-- **`diffHighlight`** chooses whether changed lines show word-level, character-level or line-level tinting. The
-  highlighting changes how a diff looks; block actions still use whole line hunks.
+- **`diffHighlight`** chooses whether changed lines show word-level, character-level or line-level tinting, or
+  none, which leaves the lines untinted with their marks and numbers. The highlighting changes how a diff looks;
+  block actions still use the diff's changes.
 - **`diffContext`** keeps that many unchanged lines around each diff hunk visible and folds the rest.
+- **`diffEditMode`** sets the default edit mode for local **Changes** and **Untracked** diffs. It is `false` by
+  default: **Edit** starts off, and `i` or **Edit** enters editing. When `true`, **Edit on Click** shows until working
+  tree text is clicked to place a caret; **Editing** then shows while typing is available. A manual toggle applies only to the current file in that diff. Switching
+  to another file and back keeps the choice; this preference and other files stay unchanged. Old versions, staged
+  changes and commits stay read-only. Staged and commit diffs have no **Edit** button. In a one-column diff, only
+  added and unchanged working tree lines can be edited.
 - **`diffAlignedRows`** keeps the rows of a split diff's sides aligned: a line the one side lacks holds a space on the
   other. Turn it off, and each side's lines close up where the other has lines it lacks, the sides reading in streams
   of their own, which scroll on their own whatever `diffSyncScroll` has.
@@ -329,13 +389,32 @@ differ in width lines them up only roughly.
   [PLUGINS.md](PLUGINS.md).
 - **`formatOnSave`** formats a document with a plugin's formatter as it saves, by language, as `{"go": true}`, or
   `{"*": true}` for every language that has a formatter.
+- **`organizeImportsOnSave`** asks the language server through LSP to add missing imports, remove unused imports
+  and sort them on manual saves, by language, as `{"go": true}`, or `{"*": true}` for every language whose server
+  offers it. It is off by default.
+- **`fixAllOnSave`** asks the language server through LSP for automatic source fixes on manual saves, with the same
+  language map. It is off by default and independent of import organization and formatting. It uses the server's current
+  diagnostics; it does not apply every quick fix.
 - **`formatters`** chooses the formatter of a language where plugins offer several, by the formatter's id or its
   plugin's name, as `{"typescript": "prettier"}`.
+
+Both settings use Language Server Protocol (LSP) code actions and require a running language server that supports
+the corresponding action. A language named on its own reports a save without one; `"*"` skips it quietly.
+
+When enabled together, imports are organized before automatic fixes, then formatting runs if `formatOnSave` asks
+for it. These steps share a 1.5-second save deadline. A failure or timeout leaves the latest text to be saved;
+changes already applied can be undone. Auto Save does not run these code actions.
+
+Code actions on save support direct, unannotated text edits in the current file. Actions requiring a command,
+resolution, another file or a file operation are reported as unsupported. The server decides which imports and
+fixes to offer; for example, gopls chooses imports from the workspace and module cache.
 
 ```json
 {
   "plugins": { "word-count": { "wordsPerMinute": 200 }, "prettier": { "enabled": false } },
   "formatOnSave": { "typescript": true },
+  "organizeImportsOnSave": { "go": true },
+  "fixAllOnSave": { "go": true },
   "formatters": { "typescript": "biome" }
 }
 ```
@@ -448,9 +527,9 @@ window. **File → Open Folder Settings (JSON)** opens the file, and creates it 
 window, choose the folder in the menu at the top right: it lists only the preferences a folder can set, and the arrow
 beside one returns it to your setting.
 
-A folder can set these: `autoSave`, `wordWrap`, `trimTrailingWhitespace`, `jsonlMode`, `largeFileModeMB`, `markdownMode`, `previewMermaid`, `previewMath`,
+A folder can set these: `autoSave`, `wordWrap`, `columnGuides`, `trimTrailingWhitespace`, `jsonlMode`, `largeFileModeMB`, `searchFollowSymlinks`, `markdownMode`, `previewMermaid`, `previewMath`,
 `terminalCopyOnSelect`, `diffHighlight`, `diffWhitespace`, `diffContext`, `diffCrossFiles`, `mergeAutoApply`,
-`blame`, `aiModel`, `vim`, `vimCtrlKeys`, `formatOnSave` and `formatters`.
+`blame`, `aiModel`, `vim`, `vimCtrlKeys`, `formatOnSave`, `organizeImportsOnSave`, `fixAllOnSave` and `formatters`.
 
 ```json
 {

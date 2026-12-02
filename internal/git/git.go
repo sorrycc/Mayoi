@@ -42,7 +42,7 @@ func Open(dir string) (*Repo, error) {
 	}
 	// The folders of a remote work tree are as its host spells them.
 	r := &Repo{Root: remote.Clean(remote.Join(dir, lines[0])), Dir: remote.On(dir, lines[1]), Common: lines[2]}
-	if !strings.HasPrefix(r.Common, "/") && !remote.IsAbs(r.Common) {
+	if !remote.HostAbs(r.Common) && !remote.IsAbs(r.Common) {
 		r.Common = remote.Join(dir, r.Common)
 	} else {
 		r.Common = remote.On(dir, r.Common)
@@ -127,6 +127,9 @@ type Entry struct {
 	// has files Git does not track, '.' for each that did not. It is ""
 	// for a file.
 	Sub string
+	// Link is set for a symbolic link: as the work tree has it, or as the
+	// index or HEAD did when it was deleted.
+	Link bool
 }
 
 // Submodule reports whether the entry is a submodule, not a file.
@@ -192,6 +195,11 @@ func (s *Status) Equal(o *Status) bool {
 // and 10 of a conflict.
 var statusFields = [256]int{'1': 8, '2': 9, 'u': 10}
 
+// statusModes is where the modes of a record end, from its fourth field:
+// HEAD's, the index's and the work tree's, or of a conflict the three
+// stages' and the work tree's.
+var statusModes = [256]int{'1': 6, '2': 6, 'u': 7}
+
 // Status reads the state of the work tree.
 func (r *Repo) Status() (*Status, error) {
 	out, err := r.run(nil, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
@@ -237,7 +245,7 @@ func parseStatus(r *Repo, out []byte) *Status {
 			if len(f) < n+1 || len(f[1]) != 2 {
 				continue
 			}
-			e := Entry{Path: r.Abs(f[n]), X: f[1][0], Y: f[1][1]}
+			e := Entry{Path: r.Abs(f[n]), X: f[1][0], Y: f[1][1], Link: linkMode(f[3:statusModes[rec[0]]])}
 			if strings.HasPrefix(f[2], "S") {
 				e.Sub = f[2]
 			}
@@ -247,10 +255,25 @@ func parseStatus(r *Repo, out []byte) *Status {
 			}
 			st.Entries = append(st.Entries, e)
 		case '?':
-			st.Entries = append(st.Entries, Entry{Path: r.Abs(rec[2:]), X: '?', Y: '?'})
+			p := r.Abs(rec[2:])
+			// Git says no mode of a file it does not track.
+			info, err := os.Lstat(p)
+			link := !remote.Is(p) && err == nil && info.Mode()&os.ModeSymlink != 0
+			st.Entries = append(st.Entries, Entry{Path: p, X: '?', Y: '?', Link: link})
 		}
 	}
 	return st
+}
+
+// linkMode reports whether the last of modes, as git status says them
+// from HEAD to the work tree, that is not 000000 is a symbolic link's.
+func linkMode(modes []string) bool {
+	for _, m := range slices.Backward(modes) {
+		if m != "000000" {
+			return m == "120000"
+		}
+	}
+	return false
 }
 
 // Show returns the text of path at rev: "HEAD", or "" for the index. ok
@@ -913,25 +936,79 @@ func parseCommit(rec string) (Commit, bool) {
 // and tag when all is set, newest first and each after the commits made
 // on it: none before the first commit.
 func (r *Repo) Log(n int, all bool) ([]Commit, error) {
+	cs, _, err := r.log(n, all, nil, false)
+	return cs, err
+}
+
+// LogPath returns the last n commits that changed path, newest first,
+// following the file through renames, and the path the file had in each,
+// by hash. all reads every branch and tag, as Log does.
+func (r *Repo) LogPath(path string, n int, all bool) ([]Commit, map[string]string, error) {
+	return r.log(n, all, []string{path}, true)
+}
+
+// LogPaths returns the last n commits that changed any of paths, newest
+// first: a folder's are those of the files under it, and every branch
+// and tag are read when all is set, as Log does. Renames are not
+// followed, which git does for one file alone.
+func (r *Repo) LogPaths(paths []string, n int, all bool) ([]Commit, error) {
+	cs, _, err := r.log(n, all, paths, false)
+	return cs, err
+}
+
+// log reads the history of HEAD, of the files and folders at paths when
+// there are any, following the renames of one file when follow is set
+// and naming the file in each commit.
+func (r *Repo) log(n int, all bool, paths []string, follow bool) ([]Commit, map[string]string, error) {
 	args := []string{"log", "-z", "--date-order", "--decorate=full", "-n", strconv.Itoa(n), commitFormat, "HEAD"}
 	if all {
 		args = append(args, "--branches", "--remotes", "--tags")
 	}
-	out, err := r.run(nil, append(args, "--")...)
+	if follow {
+		args = append(args, "--follow", "--name-only")
+	}
+	args = append(args, "--")
+	// The paths are names, not patterns: a [ or * in one is its own.
+	for _, path := range paths {
+		args = append(args, ":(literal)"+r.Rel(path))
+	}
+	out, err := r.run(nil, args...)
 	if err != nil {
 		// Before the first commit HEAD names none: no history, no error.
 		if r.Head() == "" {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	var cs []Commit
+	var names map[string]string
+	last := ""
 	for _, rec := range strings.Split(string(out), "\x00") {
 		if c, ok := parseCommit(rec); ok {
 			cs = append(cs, c)
+			last = c.Hash
+			continue
+		}
+		if name, ok := commitName(rec); ok && last != "" {
+			if names == nil {
+				names = make(map[string]string, len(cs))
+			}
+			names[last] = name
 		}
 	}
-	return cs, nil
+	return cs, names, nil
+}
+
+// commitName returns the name of the file a commit changed, as
+// --name-only prints it after the commit's fields: a newline and the
+// name, ended by the NUL that -z writes.
+func commitName(rec string) (string, bool) {
+	name, ok := strings.CutPrefix(rec, "\n")
+	if !ok {
+		return "", false
+	}
+	name = strings.TrimRight(name, "\n")
+	return name, name != ""
 }
 
 // Unpushed returns the commits, up to n of them, that HEAD has and its

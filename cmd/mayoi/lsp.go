@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"mayoi/internal/bg"
 	"mayoi/internal/lsp"
@@ -52,6 +53,10 @@ type lspServer struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	stopping atomic.Bool
+	// detached are the files a change of language took from it, whose
+	// diagnostics it may still send late, until it has them open again.
+	detachedMu sync.Mutex
+	detached   map[string]bool
 }
 
 // lspFailure is why a language server could not start.
@@ -111,7 +116,10 @@ func (s *lspServer) state() lspState {
 var lspServers = struct {
 	sync.Mutex
 	m map[string]*lspServer // by folder and server id
-}{m: map[string]*lspServer{}}
+	// retiring are those of folders no project has open any more, as
+	// they stop, by key: one starting there again waits for its own.
+	retiring map[string]*lspServer
+}{m: map[string]*lspServer{}, retiring: map[string]*lspServer{}}
 
 // serverKey is the key of the server of id in the folder root.
 func serverKey(root, id string) string { return root + "\x00" + id }
@@ -165,7 +173,7 @@ func serverPath(root, uri string) string {
 		return ""
 	}
 	if remote.Is(root) {
-		return remote.On(root, p)
+		return remote.On(root, filepath.ToSlash(p))
 	}
 	return p
 }
@@ -202,7 +210,7 @@ func (a *app) lspFor(d *document, opening bool) *lspServer {
 	}
 	s = newServer(p, *sc, a.root, starts+1)
 	lspServers.m[key] = s
-	go s.start(a, nil)
+	go s.start(a, lspServers.retiring[key])
 	return s
 }
 
@@ -292,10 +300,11 @@ func (s *lspServer) start(a *app, prev *lspServer) {
 	}
 	c, err := lsp.Start(ctx, lsp.Options{Cmd: cmd, Stdin: pw, RootURI: rootURI, InitOptions: launch.Options,
 		Configuration: launch.Configuration, WorkspaceFolders: launch.WorkspaceFolders, PathMappings: launch.PathMappings,
+		WatchFiles: !vfs.IsRemote(root),
 		Handlers: lsp.Handlers{
 			Diagnostics: func(uri string, items []lsp.Diagnostic) {
 				path := serverPath(root, uri)
-				if path == "" || plugins == nil || !s.current() {
+				if path == "" || plugins == nil || !s.current() || s.isDetached(path, uri) {
 					return
 				}
 				list := make([]diagnostic, len(items))
@@ -432,6 +441,63 @@ func (s *lspServer) wait(limit time.Duration) *lsp.Client {
 	return s.live()
 }
 
+// moveServer takes a document whose language changed from the servers
+// that have it open, but for the one of its new language, which opens it
+// again as that language next. Each other server's diagnostics of it go,
+// and so do those it sends late.
+func (a *app) moveServer(d *document) {
+	if d.path == "" {
+		return
+	}
+	uri := serverURI(d.path)
+	next := a.lspFor(d, false)
+	lspServers.Lock()
+	servers := make([]*lspServer, 0, len(lspServers.m))
+	for _, s := range lspServers.m {
+		servers = append(servers, s)
+	}
+	lspServers.Unlock()
+	for _, s := range servers {
+		c := s.live()
+		if c == nil || !c.IsOpen(uri) {
+			continue
+		}
+		c.Closed(uri)
+		if s != next {
+			s.detach(d.path)
+		}
+	}
+}
+
+// detach drops the server's diagnostics of a file it no longer has, and
+// those it sends of it until it opens it again.
+func (s *lspServer) detach(path string) {
+	s.detachedMu.Lock()
+	if s.detached == nil {
+		s.detached = map[string]bool{}
+	}
+	s.detached[path] = true
+	s.detachedMu.Unlock()
+	if plugins != nil {
+		plugins.setDiagnosticList(s.owner(), path, "", false, nil)
+	}
+}
+
+// isDetached is whether diagnostics the server sends of a file are late
+// ones, of a file a change of language took from it.
+func (s *lspServer) isDetached(path, uri string) bool {
+	s.detachedMu.Lock()
+	defer s.detachedMu.Unlock()
+	if !s.detached[path] {
+		return false
+	}
+	if c := s.live(); c != nil && c.IsOpen(uri) {
+		delete(s.detached, path)
+		return false
+	}
+	return true
+}
+
 // lspDoc tells a document's server what happened to it: "open", "change",
 // "save" or "close".
 func (a *app) lspDoc(event string, d *document) {
@@ -460,6 +526,9 @@ func (a *app) lspDoc(event string, d *document) {
 	uri := serverURI(d.path)
 	switch event {
 	case "save":
+		if !d.lspTooBig() {
+			c.Open(uri, languageOf(d), d.buf.String())
+		}
 		c.Saved(uri)
 	default:
 		// A whole-file read too big for a server, or a windowed one, is
@@ -470,14 +539,52 @@ func (a *app) lspDoc(event string, d *document) {
 	}
 }
 
-// stopServers stops every language server, as the app quits.
+// releaseServers stops the servers of the folder root once no project
+// has it open, in the background; their diagnostics go at once, so that
+// those of a server started there again stay.
+func releaseServers(root string) {
+	if root == "" || plugins != nil && slices.ContainsFunc(plugins.apps(), func(a *app) bool { return a.root == root }) {
+		return
+	}
+	lspServers.Lock()
+	var servers []*lspServer
+	for key, s := range lspServers.m {
+		if s.root == root {
+			delete(lspServers.m, key)
+			lspServers.retiring[key] = s
+			s.stopping.Store(true)
+			servers = append(servers, s)
+		}
+	}
+	lspServers.Unlock()
+	for _, s := range servers {
+		if plugins != nil {
+			plugins.setDiagnosticList(s.owner(), "", "", true, nil)
+		}
+		bg.Go(func() {
+			s.stop()
+			lspServers.Lock()
+			if lspServers.retiring[s.key] == s {
+				delete(lspServers.retiring, s.key)
+			}
+			lspServers.Unlock()
+		})
+	}
+}
+
+// stopServers stops every language server, as the app quits, and waits
+// for those of folders closed before to stop.
 func stopServers() {
 	lspServers.Lock()
-	servers := make([]*lspServer, 0, len(lspServers.m))
+	servers := make([]*lspServer, 0, len(lspServers.m)+len(lspServers.retiring))
 	for _, s := range lspServers.m {
 		servers = append(servers, s)
 	}
+	for _, s := range lspServers.retiring {
+		servers = append(servers, s)
+	}
 	lspServers.m = map[string]*lspServer{}
+	lspServers.retiring = map[string]*lspServer{}
 	lspServers.Unlock()
 	var wg sync.WaitGroup
 	for _, s := range servers {
@@ -538,7 +645,7 @@ func (a *app) askHover(d *editor, at int, rest *pointerHover) {
 			}
 		}
 	}
-	if rest != nil && s == nil && len(providers) == 0 {
+	if rest != nil && s == nil && len(providers) == 0 && len(diagnosticsAt(d, at)) == 0 {
 		return
 	}
 	text := d.buf.String()
@@ -555,11 +662,16 @@ func (a *app) askHover(d *editor, at int, rest *pointerHover) {
 		rest.ctx, rest.cancel = ctx, cancel
 		current = func() bool {
 			r := &a.rest
-			return a.restAsked == n && r.ed == d && r.word == word && d.buf.Version() == version &&
+			return a.restAsked == n && r.ed == d && r.word == word && d.buf.Version() == version && languageOf(d.document) == lang &&
 				a.picksOpened == picks && (s == nil || s.current())
 		}
 	}
 	auto := rest != nil
+	if len(diagnosticsAt(d, at)) > 0 {
+		h := newHoverCard(d, "", nil, at)
+		h.auto, h.waiting = auto, s != nil || len(providers) > 0
+		a.hover = h
+	}
 	bg.Go(func() {
 		defer cancel()
 		var parts []string
@@ -585,7 +697,7 @@ func (a *app) askHover(d *editor, at int, rest *pointerHover) {
 			if !current() {
 				return
 			}
-			if len(parts) == 0 {
+			if len(parts) == 0 && len(diagnosticsAt(d, at)) == 0 {
 				if auto {
 					return // the pointer asked: nothing shows, nothing is said
 				}
@@ -615,9 +727,10 @@ func (a *app) askHover(d *editor, at int, rest *pointerHover) {
 func (a *app) lspAsked(s *lspServer, d *editor, asked *int) func() bool {
 	*asked++
 	n, root, version, sel, picks := *asked, a.root, d.buf.Version(), d.sel, a.picksOpened
+	language := languageOf(d.document)
 	return func() bool {
 		return *asked == n && a.root == root && a.activeEditor() == d && d.buf.Version() == version && d.sel == sel &&
-			a.picksOpened == picks && (s == nil || s.current())
+			a.picksOpened == picks && languageOf(d.document) == language && (s == nil || s.current())
 	}
 }
 
@@ -793,7 +906,7 @@ func (a *app) locationsAt(d *editor, kind lsp.Navigation, click bool) {
 // start.
 func (a *app) goToLocation(path string, loc lsp.Location) {
 	a.openFileAt(path, loc.Range.Start.Line, true)
-	if ed := a.activeEditor(); ed != nil && ed.path == path {
+	if ed := a.activeEditor(); ed != nil && sameDocumentPath(ed.path, path) {
 		// At the name, once the file is read, not the line's start.
 		ed.whenRead(func(ed *editor) {
 			at := posRune(ed.buf.Snapshot(), fromLSP(loc.Range.Start))
@@ -817,75 +930,19 @@ func (a *app) lspFailed(s *lspServer) {
 	a.tell(note{message: locales.LspNotReady()})
 }
 
-// complete offers the completions of the document's language server at
-// the caret, in a box, and puts the one chosen in place of the word before
-// the caret.
+// complete opens the same caret suggestions as typing, with feedback for an explicit request.
 func (a *app) complete() {
 	d := a.textEditor()
-	if d == nil {
+	if d == nil || a.wikiSuggestNow(d) {
 		return
 	}
-	// In a wiki link of a note, the notes it may link to.
-	if a.wikiSuggestNow(d) {
-		return
-	}
-	s := a.lspFor(d.document, false)
-	if s == nil {
+	server := a.lspFor(d.document, false)
+	if server == nil {
 		a.tell(note{message: locales.LspNone(languageOf(d.document))})
 		return
-	}
-	pos, uri := caretPosition(d), serverURI(d.path)
-	lang, text := languageOf(d.document), d.buf.String()
-	tooBig := d.document.lspTooBig()
-	current := a.lspAsked(s, d, &a.completeAsked)
-	bg.Go(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		c := s.wait(5 * time.Second)
-		if c == nil || !c.Completion() {
-			a.post(func() {
-				if current() {
-					a.lspFailed(s)
-				}
-			})
-			return
-		}
-		// The server knows the text as it is now, unless it is one too
-		// big to send it.
-		if !tooBig {
-			c.Open(uri, lang, text)
-		}
-		items, err := c.CompletionAt(ctx, uri, lsp.Position(pos))
-		a.post(func() {
-			if !current() {
-				return
-			}
-			// A server that stopped did not say there is none.
-			if err != nil && s.state() != lspRunning {
-				a.lspFailed(s)
-				return
-			}
-			if err != nil || len(items) == 0 {
-				a.tell(note{message: locales.CompletionNone()})
-				return
-			}
-			slices.SortStableFunc(items, func(x, y lsp.CompletionItem) int {
-				return strings.Compare(sortKey(x), sortKey(y))
-			})
-			if len(items) > 500 {
-				items = items[:500]
-			}
-			picks := make([]pickItem, len(items))
-			for i, it := range items {
-				picks[i] = pickItem{Label: it.Label, Description: it.Detail, Icon: completionIcon(it.Kind)}
-			}
-			a.openPluginPicker(picks, locales.CompletionPlaceholder(), func(i int) {
-				if i >= 0 {
-					a.queueEdit(d, func(d *editor) { applyCompletion(d, items[i]) })
-				}
-			})
-		})
-	})
+}
+	from, _ := completionWord(d.buf.Snapshot(), d.sel[1])
+	a.askCompletion(d, server, from, lsp.CompletionContext{TriggerKind: 1}, true)
 }
 
 func sortKey(it lsp.CompletionItem) string {
@@ -896,8 +953,9 @@ func sortKey(it lsp.CompletionItem) string {
 }
 
 // applyCompletion puts a completion in place: its edit, or its text in
-// place of the word before the caret.
-func applyCompletion(d *editor, it lsp.CompletionItem) {
+// place of the word before the caret, with the edits it brings, as imports,
+// in one step of undo. It changes nothing when those edits are invalid.
+func applyCompletion(d *editor, it lsp.CompletionItem) error {
 	snap := d.buf.Snapshot()
 	text := it.InsertText
 	if text == "" {
@@ -918,14 +976,49 @@ func applyCompletion(d *editor, it lsp.CompletionItem) {
 			s--
 		}
 	}
+	at := s + utf8.RuneCountInString(text)
+	sel := [2]int{at, at}
+	var stops []snippetStop
 	if it.InsertTextFormat == 2 {
-		d.selectRange(s, e, false)
-		d.sel = [2]int{s, e}
-		expandSnippet(d, text, map[string]string{})
-		return
+		text, stops = snippetInsertion(d, text, nil, s)
+		first := stops[firstSnippetStop(stops)]
+		sel = [2]int{first.from, first.to}
 	}
-	at := s + len([]rune(text))
-	d.edit([2]int{at, at}, textEdit{s, e, text})
+	main := lsp.TextEdit{Range: lsp.Range{Start: lsp.Position(positionOf(snap, s)), End: lsp.Position(positionOf(snap, e))}, NewText: text}
+	if it.TextEdit != nil {
+		main.Range = it.TextEdit.Range
+	}
+	all := append([]lsp.TextEdit{main}, it.AdditionalTextEdits...)
+	if err := validateSourceEdits(snap, all); err != nil {
+		return err
+	}
+	edits := []textEdit{{s, e, text}}
+	for _, edit := range it.AdditionalTextEdits {
+		start, end := posRune(snap, fromLSP(edit.Range.Start)), posRune(snap, fromLSP(edit.Range.End))
+		for _, other := range edits {
+			if start == other.start {
+				return errors.New(locales.SaveActionInvalidEdits())
+			}
+		}
+		edits = append(edits, textEdit{start, end, edit.NewText})
+		if end <= s {
+			delta := utf8.RuneCountInString(edit.NewText) - (end - start)
+			sel[0], sel[1] = sel[0]+delta, sel[1]+delta
+			for i := range stops {
+				stops[i].from += delta
+				stops[i].to += delta
+			}
+		}
+	}
+	if stops != nil {
+		d.endSnippet()
+		d.collapse()
+	}
+	d.edit(sel, edits...)
+	if stops != nil {
+		d.startSnippet(stops)
+	}
+	return nil
 }
 
 // completionIcon is the icon of a kind of completion.
@@ -959,7 +1052,6 @@ func (a *app) lspFormat(d *editor, limit time.Duration, then func()) bool {
 	if c == nil || !c.Formatting() || d.document.lspTooBig() {
 		return false
 	}
-	c.Open(serverURI(d.path), languageOf(d.document), d.buf.String())
 	snap := d.buf.Snapshot()
 	version := snap.Version()
 	size, spaces := max(d.indent.size, 1), !d.indent.tabs
@@ -967,10 +1059,15 @@ func (a *app) lspFormat(d *editor, limit time.Duration, then func()) bool {
 		size = tabWidth()
 	}
 	uri := serverURI(d.path)
+	language, text := languageOf(d.document), snap.String()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
-		edits, err := c.Format(ctx, uri, size, spaces)
+		_, err := c.OpenContext(ctx, uri, language, text)
+		var edits []lsp.TextEdit
+		if err == nil {
+			edits, err = c.Format(ctx, uri, size, spaces)
+		}
 		a.post(func() {
 			defer func() {
 				if then != nil {

@@ -2,7 +2,11 @@
 // lines changed since a version of a file and for showing the changes.
 package linediff
 
-import "unicode/utf8"
+import (
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
 
 // Kind is how a line differs from the base text.
 type Kind uint8
@@ -67,6 +71,122 @@ func Hunks(a, b []string) []Hunk {
 		i, j = i+del, j+ins
 	}
 	return hunks
+}
+
+// maxSplitCells is how many pairs of lines, a hunk's lines of a times its
+// lines of b, Split weighs to match the lines of a hunk, past which the
+// hunk stays whole.
+const maxSplitCells = 40000
+
+// alike is how alike two lines are, from 0 to 1, for Split to match them.
+const alike = 0.5
+
+// Split returns hunks of a against b with each hunk that replaces lines
+// cut where its lines of a and of b match: a line of a and a line of b
+// that share most of their words are a change of their own, across from
+// each other, and the lines between such pairs another. So "A\nB" made
+// "AX\nBX" is two changes rather than one, and a line inserted among
+// lines edited leaves the others across from the lines they were.
+func Split(a, b []string, hunks []Hunk) []Hunk {
+	var out []Hunk
+	for _, h := range hunks {
+		if h.ALen == 0 || h.BLen == 0 || h.ALen*h.BLen > maxSplitCells || h.ALen == 1 && h.BLen == 1 {
+			out = append(out, h)
+			continue
+		}
+		out = append(out, split(a[h.A:h.A+h.ALen], b[h.B:h.B+h.BLen], h)...)
+	}
+	return out
+}
+
+// split cuts one hunk h, of lines a replaced by lines b, at the pairs of
+// its lines that match best, in order.
+func split(a, b []string, h Hunk) []Hunk {
+	wa, wb := make([]map[string]int, len(a)), make([]map[string]int, len(b))
+	for i, l := range a {
+		wa[i] = words(l)
+	}
+	for j, l := range b {
+		wb[j] = words(l)
+	}
+	// best[i][j] is the most the lines of a from i and of b from j match
+	// by, in pairs that keep their order.
+	n, m := len(a), len(b)
+	best := make([]float64, (n+1)*(m+1))
+	at := func(i, j int) *float64 { return &best[i*(m+1)+j] }
+	sims := make([]float64, n*m)
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			s := similarity(wa[i], wb[j])
+			sims[i*m+j] = s
+			v := max(*at(i+1, j), *at(i, j+1))
+			if s >= alike {
+				v = max(v, *at(i+1, j+1)+s)
+			}
+			*at(i, j) = v
+		}
+	}
+	var out []Hunk
+	pi, pj := 0, 0 // where the lines not yet cut start
+	cut := func(i, j int) {
+		if i > pi || j > pj {
+			out = append(out, Hunk{h.A + pi, i - pi, h.B + pj, j - pj})
+		}
+	}
+	for i, j := 0, 0; i < n && j < m; {
+		s := sims[i*m+j]
+		switch {
+		case s >= alike && *at(i, j) == *at(i+1, j+1)+s:
+			cut(i, j)
+			out = append(out, Hunk{h.A + i, 1, h.B + j, 1})
+			i, j = i+1, j+1
+			pi, pj = i, j
+		case *at(i, j) == *at(i+1, j):
+			i++
+		default:
+			j++
+		}
+	}
+	cut(n, m)
+	if len(out) < 2 {
+		return []Hunk{h}
+	}
+	return out
+}
+
+// words counts the words and other characters of a line, past blanks.
+func words(l string) map[string]int {
+	out := map[string]int{}
+	for _, t := range tokens(l) {
+		if w := l[t.Start:t.End]; w[0] != ' ' && w[0] != '\t' {
+			out[w]++
+		}
+	}
+	return out
+}
+
+// similarity is how alike two lines are, of their words wa and wb:
+// the share of their words they have in common, 1 for lines the same
+// past their blanks.
+func similarity(wa, wb map[string]int) float64 {
+	na, nb := 0, 0
+	for _, c := range wa {
+		na += c
+	}
+	for _, c := range wb {
+		nb += c
+	}
+	if na == 0 || nb == 0 {
+		if na == nb {
+			return 1
+		}
+		return 0
+	}
+	common := 0
+	for w, c := range wa {
+		common += min(c, wb[w])
+	}
+	return 2 * float64(common) / float64(na+nb)
 }
 
 // Lines returns the kind of each line of b, against base a.
@@ -145,6 +265,75 @@ func spans(a, b string, split func(string) []Span) (as, bs []Span) {
 		}
 	}
 	return as, bs
+}
+
+// maxMergeTokens is how long, in words, the three texts of a conflict
+// are for Merge3 to merge them word by word.
+const maxMergeTokens = 20000
+
+// Merge3 merges the changes texts a and b each made to base, word by
+// word, and reports whether it could: whether no word of base was
+// changed by both, or each changed it the same way. Changes that touch
+// count as both changing it, as Git counts lines.
+func Merge3(base, a, b string) (string, bool) {
+	tb, ta, tc := words3(base), words3(a), words3(b)
+	if len(tb) > maxMergeTokens || len(ta) > maxMergeTokens || len(tc) > maxMergeTokens {
+		return "", false
+	}
+	ha, hb := Hunks(tb, ta), Hunks(tb, tc)
+	type change struct {
+		h    Hunk
+		with []string
+	}
+	var all []change
+	i, j := 0, 0
+	for i < len(ha) || j < len(hb) {
+		var x, y *Hunk
+		if i < len(ha) {
+			x = &ha[i]
+		}
+		if j < len(hb) {
+			y = &hb[j]
+		}
+		switch {
+		case y == nil || x != nil && x.A+x.ALen < y.A:
+			all = append(all, change{*x, ta[x.B : x.B+x.BLen]})
+			i++
+		case x == nil || y.A+y.ALen < x.A:
+			all = append(all, change{*y, tc[y.B : y.B+y.BLen]})
+			j++
+		case x.A == y.A && x.ALen == y.ALen && slices.Equal(ta[x.B:x.B+x.BLen], tc[y.B:y.B+y.BLen]):
+			all = append(all, change{*x, ta[x.B : x.B+x.BLen]})
+			i, j = i+1, j+1
+		default:
+			return "", false
+		}
+	}
+	var out strings.Builder
+	at := 0
+	for _, c := range all {
+		for _, w := range tb[at:c.h.A] {
+			out.WriteString(w)
+		}
+		for _, w := range c.with {
+			out.WriteString(w)
+		}
+		at = c.h.A + c.h.ALen
+	}
+	for _, w := range tb[at:] {
+		out.WriteString(w)
+	}
+	return out.String(), true
+}
+
+// words3 splits a text into the words Merge3 merges.
+func words3(s string) []string {
+	ts := tokens(s)
+	out := make([]string, len(ts))
+	for i, t := range ts {
+		out[i] = s[t.Start:t.End]
+	}
+	return out
 }
 
 // tokens splits a line into words, runs of blanks, and other characters

@@ -71,6 +71,47 @@ func TestTreeLoadsSortsAndFollowsTheDisk(t *testing.T) {
 	m.wait(t, func() bool { return slices.Contains(changed, filepath.Join(root, "b.go")) })
 }
 
+func TestTreeKnowsLinks(t *testing.T) {
+	root := t.TempDir()
+	mkfiles(t, root, "real/a.go")
+	if err := os.Symlink("real", filepath.Join(root, "dir")); err != nil {
+		t.Skip(err)
+	}
+	os.Symlink(filepath.Join("real", "a.go"), filepath.Join(root, "file"))
+	m := make(mainThread, 64)
+	tree := NewTree(root, m.post)
+	defer tree.Close()
+	tree.Load(root)
+	m.wait(t, func() bool { return tree.Loaded(root) })
+	dir, file, real := filepath.Join(root, "dir"), filepath.Join(root, "file"), filepath.Join(root, "real")
+	if !tree.IsLink(dir) || !tree.IsDir(dir) {
+		t.Errorf("dir: link %v, folder %v", tree.IsLink(dir), tree.IsDir(dir))
+	}
+	if !tree.IsLink(file) || tree.IsDir(file) {
+		t.Errorf("file: link %v, folder %v", tree.IsLink(file), tree.IsDir(file))
+	}
+	if tree.IsLink(real) {
+		t.Error("a folder is a link")
+	}
+}
+
+func TestTookNoticesALinkReplacingAFile(t *testing.T) {
+	root := remote.Path("box", "/home/me/app")
+	a := remote.Join(root, "a")
+	tree := &Tree{
+		Root:     root,
+		remote:   true,
+		children: map[string][]string{root: {a}},
+		dirs:     map[string]bool{root: true},
+		links:    map[string]bool{},
+		closed:   true,
+	}
+	tree.took(map[string][]vfs.Entry{root: {{Name: "a", Link: true}}}, nil, nil, nil)
+	if !tree.IsLink(a) {
+		t.Fatal("a is not a link")
+	}
+}
+
 func TestIndexSkipsAndFuzzyRanks(t *testing.T) {
 	root := t.TempDir()
 	mkfiles(t, root, "src/main.go", "src/domain/manifest.json", "node_modules/m/index.js", "docs/README.md", "cmd/mayoi/main_test.go")
@@ -119,6 +160,41 @@ func TestIndexLeavesOutWhatGitIgnores(t *testing.T) {
 	got := Index(root)
 	slices.Sort(got)
 	want := []string{".gitignore", "main.go", "new.go", "src/a.go"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Index = %v, want %v", got, want)
+	}
+}
+
+func TestIndexKeepsWhatOnlyGlobalExcludesIgnore(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	home := t.TempDir()
+	excludes := filepath.Join(home, "excludes")
+	os.WriteFile(excludes, []byte("notes.md\nnode_modules/\ntarget/\n"), 0o644)
+	config := filepath.Join(home, "gitconfig")
+	cmd := exec.Command("git", "config", "--file", config, "core.excludesFile", excludes)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	root := t.TempDir()
+	mkfiles(t, root, ".gitignore", "main.go", "target/keep.txt")
+	os.WriteFile(filepath.Join(root, ".gitignore"), []byte("build/\n"), 0o644)
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("add", "-f", ".")
+	git("commit", "-qm", "x")
+	mkfiles(t, root, "notes.md", "sub/notes.md", "build/app.bin", "local.txt", "node_modules/x.js", "target/out.bin")
+	os.WriteFile(filepath.Join(root, ".git", "info", "exclude"), []byte("local.txt\n"), 0o644)
+	got := Index(root)
+	slices.Sort(got)
+	want := []string{".gitignore", "main.go", "notes.md", "sub/notes.md", "target/keep.txt"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Index = %v, want %v", got, want)
 	}

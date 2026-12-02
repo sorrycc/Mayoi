@@ -7,6 +7,12 @@ from it. In a Git work tree, a changed file shows its letter (M, A, D, U for unt
 color, and a folder with changes inside gets a dot. While the pointer is over the sidebar, the folder's row at the top
 has New File, New Folder, Refresh and Collapse Folders.
 
+Rename a file or folder in its row, as in VS Code: Enter on macOS, F2 on every system, **Rename…** in its menu or
+**Rename File** in the command palette shows its name in a field there, the part before its extension selected. Enter
+keeps the new name, as clicking elsewhere does; Escape keeps the old one. A name that is taken or has a slash says so
+below the field, which stays open. A compact row renames its last folder. With the explorer hidden, or for a file
+outside the folder, **Rename File** asks in a dialog.
+
 A click on the space below the files, or Escape, unselects the file or folder chosen, so new files go in the workspace's
 folder. A right click there opens the workspace's menu: New File…, New Folder…, Reveal in Finder, Open in Terminal and
 Paste.
@@ -33,7 +39,7 @@ have unsaved edits.
 
 A file clicked in the Explorer, or chosen in search's results, opens in a preview tab, its name in italics: the next
 file chosen takes its place, so looking through files leaves one tab. Editing it, double-clicking it or its tab,
-pressing Enter on it, or dragging it to another column keeps it open. A file already in a tab shows there. Each column
+pressing Enter on it (⌘↓ on macOS, where Enter renames it), or dragging it to another column keeps it open. A file already in a tab shows there. Each column
 has its own preview tab, which comes back as one at the next start. A commit clicked in source control opens in the
 same preview tab.
 
@@ -65,6 +71,8 @@ Closing a changed file saves it without asking. Untitled files wait for ⌘S. Tu
 - Enter keeps the indent, and indents one more level after an opening bracket.
 - Brackets and quotes close themselves, wrap a selection, and are stepped over when typed again.
 - Commands comment lines, move, copy and delete lines, and insert a line above or below.
+- In JSX and TSX, **Toggle Line Comment** wraps the lines of JSX children in `{/* ... */}`, where `//` would be text
+  on the page; a line in a tag or in JavaScript keeps `//`.
 - Cut (⌘X) cuts the selection, or the entire line at the caret when nothing is selected. Undo restores it in one step.
 - Home goes to the first non-blank character of the line.
 - The status bar shows the file's indentation and line endings, and you can change either from there.
@@ -147,6 +155,8 @@ reloading from disk can all be undone. Undoing back to the saved text marks the 
 ### Reading aids
 
 - Indent guides, with the caret's block drawn brighter.
+- `columnGuides` marks chosen column widths with vertical lines in ordinary text editors, including Markdown source;
+  Live Preview, Reading, tables, Diff and Merge use their own views.
 - The bracket matching the one at the caret is boxed.
 - Other occurrences of the word at the caret are highlighted.
 - The selection has rounded corners and shows its spaces and tabs. It stays visible, dimmed, while the keyboard is
@@ -275,6 +285,15 @@ The branch button in the COMMITS header, or **Show All Branches** in the **⋯**
 too, and every tag, not only the history of the branch checked out. The button stays in the header, in the accent
 color, while it is on.
 
+**Git → Open File History**, and the same item in a file tab's and the Explorer's menu, shows the commits that changed
+the file of the tab shown: source control lists those alone, under a chip that names the file. A folder's **Open Folder
+History**, in the Explorer's menu or the command palette, lists the commits that changed anything under it, and several
+rows chosen in the Explorer have **Open History** for all of them, files and folders together; point at the chip to see
+the paths it lists. A commit opened from one of them shows the files of those paths alone — the file by the name it had
+then, across renames — and **Only Selected Paths** in the diff's toolbar, or the same checkbox in the **Git** menu, shows
+every file of the commit, and those paths again. With `diffHistoryOnly` off, a commit opens with every file of it. Only
+one file's history follows renames. The chip's ×, or Enter on its row, shows the branch's history again, and paths no commit changed say so.
+
 Click a commit to see it in the preview tab, the keyboard staying in the list, so clicking through commits leaves one
 tab; Enter, a double click or **Open Changes** in its menu keeps it in a tab of its own, focused. The tab shows its
 message, author, date, hash, branches and tags at the top, then each file it changed from its first parent, as the
@@ -318,13 +337,33 @@ file, its header stays at the top of the view with its buttons, and a click ther
 **Git → Compare Two Files…** compares two local files directly, including files outside the current repository. The
 tab names the left and right paths, and each changed block has **Accept Left** and **Accept Right** arrows. Accepting
 a side opens or reuses that file's document and records one undoable edit; save it from the file tab when ready. This
-comparison reads and writes local documents only and does not stage Git changes.
+comparison reads and writes local documents only and does not stage Git changes. In the Explorer, choose two files
+and **Compare Files**, or **Select for Compare** one and **Compare with Selected** on another.
+
+The editor's menu has **Compare With**: **Clipboard** compares the clipboard with the selection, or with the whole file
+when nothing is selected; **Branch…** and **Revision…** pick a branch, or a commit that changed the file, and compare
+the file as it has it with the file as it is. **Compare with Local** on a commit of a file's history does the same for
+that commit. The other side reads only; the file's side is its document, edited in the diff as in its tab. When a file
+with unsaved edits changes on disk, a toast says so once, with **Compare** to see the disk's version beside yours.
+
+**Swap Sides**, in the toolbar or the command palette, shows a comparison of two files, two buffers or two commits the
+other way round. While editing a comparison whose two sides are files, `F6` (**Go to Other Side of Diff**) moves the
+caret across, to the line opposite.
+
+A changed image shows its two versions side by side with their sizes, or, from the toolbar's **Images** menu, one over
+the other: **Swipe** shows the old version left of a line the pointer moves and the new right of it, and **Onion Skin**
+fades the new over the old as far as the pointer is across.
+
+Within a change, a line edited faces the line it was edited from, matched by the words they share, and lines added
+or removed among them stand on their own; each such line, and each run of lines between them, is a change of its own,
+which the navigation, the arrows and staging take alone. Lines with nothing in common stay one change.
 
 Removed and added lines show in one column, or side by side with the lines of a change across from each other. Side by
 side, a gutter between the sides joins each change's lines on the left to its lines on the right with a band, which
 curves where the sides stand apart, and holds the change's arrows; pointing at an arrow lights the lines it takes. The
 layout button in the breadcrumbs chooses side by side, one column, or side by side when each side has room for 80
-columns, which is the default. Words that changed within a line are tinted,
+columns, which is the default. Words that changed within a line are tinted (or characters, the lines alone, or
+nothing, as the toolbar's **Highlight** says),
 and a bar along the left is brightest for the change you are on. Long lines wrap as the editor's do: **Word Wrap**
 sets them all, and ⌥Z or the wrap button just the tab.
 
@@ -333,10 +372,19 @@ of how many you are on, with the lines added and removed. At the last, or first,
 so, and one more press that way goes to the next file with changes, or the last of the previous; **diffCrossFiles** in
 the settings has it cross at once, or never leave the file. At the first or last file it says so, and stops.
 
+For local **Changes** and **Untracked** diffs, `diffEditMode` sets the default edit mode. It is `false`
+by default: browse the diff and press `i` or choose **Edit** to edit the working tree side in place.
+Turn on **Settings → Diffs and Merges → Diff Edit Mode** to start with **Edit** on, then click working
+tree text to place the caret and edit. Toggling **Edit** changes only the current file in that diff and
+leaves the setting unchanged. Switching to another file and back keeps the manual choice. Old-version
+text is always read-only. Staged and commit diffs have no **Edit** button and stay read-only. Save with
+⌘S, undo with ⌘Z and press Escape to leave editing; the diff stays open throughout.
+
 **Layout → One File at a Time** (`diffFiles`) has a diff show one file alone, as VS Code does, and read only that
 file. A single commit's changes always list every file. Clicking a file in Source Control shows it; the next and previous file show the next or
 previous one, and the change navigation goes on into it as **diffCrossFiles** says, never scrolling into another
-file. The file shows whole, every unchanged line too; **Show Full Files** folds it. The tab is named after the file
+file. The whole file shows by default. **Show Full Files** folds or unfolds unchanged lines, and Mayoi remembers the
+choice for the next diff in this mode. The tab is named after the file
 shown. When the file shown is staged, discarded or committed, the next file of its group shows. With the diff focused, keys work as in a pager:
 
 | Key | Does |
@@ -677,6 +725,11 @@ match to match; ↑ on the first match, or Escape, goes back to the query. A thi
   `*` and `?` match within a name, `**` any folders, and `{ts,tsx}` either. A pattern without a slash, as `*.ts` or
   `testdata`, matches a name anywhere; one with a slash matches from the folder's top. A folder's pattern takes the
   files in it.
+- In local projects, search follows directory symlinks. Include and exclude patterns use the link path, and linked
+  Git working trees keep their ignore rules. When an ordinary workspace path and a directory symlink reach the same file, the
+  ordinary path takes precedence if it matches the filters. Replace uses the files in the results.
+  Start a new search to pick up disk changes in linked directories outside the workspace.
+  Turn off **Settings → Editor → Follow Directory Symlinks** for a project that should skip them.
 
 ### Replace
 
@@ -771,7 +824,12 @@ is the system `ssh`, `%USERPROFILE%\.ssh` and the Windows ssh-agent, not WSL's `
   Git commands reuse that connection instead of signing in again.
 - The folder's path stays `/ssh:host/path` on Windows as well, as a complete path. A file under that folder stays in it
   for search, Source Control and the breadcrumbs. A language server for a document in the folder runs on the host. A
-  host that does not answer as a POSIX shell is refused, and the files stay read-only.
+  host that answers neither as a POSIX shell nor as PowerShell is refused, says so, and is not tried again by itself.
+- A Windows host with OpenSSH Server works too, through the Windows PowerShell it comes with, whether its shell is
+  `cmd.exe` or PowerShell. Its folders show as `/C:/Users/me`, `/` lists its drives, and the folder box takes
+  `C:\Users\me` as typed. Git, `gh` and language servers run there, search asks `rg` when the host has it, and
+  terminals are PowerShell. Changes are looked for every few seconds, as on hosts without `inotifywait`, and each
+  command starts a PowerShell, so the host answers more slowly than a Linux or macOS one.
 - The Explorer, quick open, search and replace in files, Source Control, blame, the gutter marks and diffs work as in a
   local folder, running `git`, `rg` (or `grep`) and `find` on the host. Terminals are shells of the host.
 - The folders in a folder of the Explorer are read along with it, at one round trip, but those the index skips, as
@@ -859,7 +917,14 @@ otherwise into `/usr/local/bin`, which asks for your password. On Windows, it in
   tab.
 - `mayoi <file>` opens a file in the window whose folder contains it.
 - `mayoi -g <file:line[:column]>` opens a file with the caret at a line and column.
-- `mayoi -d <file> <file>` compares two files, side by side or inline as the diffs are set to show.
+- `mayoi -d <file> <file>` compares two files, side by side or inline as the diffs are set to show. With `-w` it
+  returns once the diff's tab closes, so that `git config difftool.mayoi.cmd 'mayoi -w -d "$LOCAL" "$REMOTE"'`
+  makes Mayoi `git difftool`.
+- `mayoi -m <local> <remote> <base> <result>` merges two files in Mayoi's three-way merge, the result written to the
+  last file. **Mark Resolved** saves it and closes the tab, which with `-w` returns, so that
+  `git config mergetool.mayoi.cmd 'mayoi -w -m "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'` makes Mayoi `git mergetool`.
+  The merge's **Apply** menu also has **Resolve Simple Conflicts**, which merges word by word the conflicts whose
+  sides changed different words, and **Compare Contents**, which compares two of Base, Ours, Theirs and the Result.
 - `mayoi -n [folder or file]...` opens them in a new window, and with nothing, a new empty window.
 - `mayoi -w <file>...` returns once the files are closed, so that `git config core.editor "mayoi -w"` edits commit
   messages in Mayoi.
@@ -974,7 +1039,11 @@ while Git works, in place of the hop, and go out as a commit clears the changes.
 Theme…** on the welcome page, opens a box of the themes, each with a little window in its colors and its character: the
 window takes each theme as ↑ and ↓ move to it, and ← and → switch the appearance; Return keeps them, and Escape goes
 back to those the box opened on. From one theme or appearance to another, every color of the window fades to the new
-one's, at once when the system asks for reduced motion. **View → Sidebar on Right**
+one's, at once when the system asks for reduced motion. **View → Theme → File Icon Theme** gives files and folders
+the icons of an icon theme a plugin brings, in VS Code's format, such as Material Icon Theme, in their own colors: in
+the Explorer, tabs, Quick Open, breadcrumbs, Search and Source Control, with folders open and closed told apart, and
+the theme's light icons in a light window. `iconThemeAssociations` gives a file or folder another icon of the theme.
+**Mayoi** brings Mayoi's own icons back. **View → Sidebar on Right**
 moves the sidebar to the right of the editors. It remembers the sidebar's and the panel's sides, the sidebar and panel
 sizes, and every window with its folder, frame, columns and tabs, each tab with its caret, selection, scroll position
 and own word wrap, and the folders open in the Explorer. Started without a folder, Mayoi reopens the windows that were
@@ -995,6 +1064,9 @@ language servers, and they work on SSH folders with nothing installed on the hos
 - **Selection → Format Document** (⇧⌥F) formats with a plugin, and `formatOnSave` formats as you save.
 - A language server a plugin declares underlines problems, and answers **Go → Go to Definition** (F12),
   **Go → Show Hover** (⌘K ⌘I, Ctrl+K Ctrl+I on Windows and Linux) and **Selection → Complete Word** (⌃Space).
+- Typing a name offers completions beside the caret after a short pause; a server trigger such as `.` opens them
+  at once. Keep typing to narrow the list; ↑ ↓ choose, Enter or Tab accepts, and Esc closes it. **Complete Word**
+  (⌃Space) reopens the same list after dismissal or movement into existing code.
 - **Go → Go to Type Definition**, **Go to Source Definition**, **Go to Implementation** (⌘F12, Ctrl+F12 on Windows and
   Linux) and **Find References** (⇧F12) ask the server, when it supports them. References always open in a list.
 - Several definitions are offered in a list: ↑ ↓ choose, Return goes, Esc stays. **Go → Go Back** (⌃-, Alt+Left on
@@ -1006,7 +1078,15 @@ language servers, and they work on SSH folders with nothing installed on the hos
   has nothing to say, while you drag or hold a modifier key, or with `editorHover` off.
 - An answer that comes after you opened Quick Open or another list leaves it be.
 - **Show Problems** lists every problem plugins found; the status bar counts them.
-- **Selection → Insert Snippet…** inserts a snippet of a plugin's.
+- **Selection → Insert Snippet…** inserts a snippet of a plugin's. It shares placeholder editing with language
+  server completions: Tab visits numbered placeholders in order, Shift+Tab goes back, and matching numbers edit
+  together. Numbers may skip; `$0` is the final position, or the snippet's end when omitted.
+- A completion list takes Tab and Esc first. Otherwise Esc ends placeholder editing and keeps the text. Moving
+  outside the current placeholder or its mirrors, switching documents, adding cursors, undoing or redoing, and
+  edits that cross a placeholder's boundary end it too. Tab then indents normally. Snippets insert at the primary
+  selection; Vim uses placeholder navigation in Insert mode, where the first Esc ends the snippet session.
+- Input methods update mirrors when composition ends. Choices expand their first option; nested placeholders
+  expand their text without a placeholder session. Interactive choices and snippet transforms are not supported.
 - A `.ts` file in `~/.mayoi/scripts` makes each function it exports a command; **Plugins → Run Selection as Script**
   runs the selection once.
 - Signed in, the plugins you install from Git follow you to your other machines.

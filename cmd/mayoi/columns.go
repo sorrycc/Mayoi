@@ -271,7 +271,7 @@ func (a *app) docIndex(path string) int {
 	if path == "" {
 		return -1
 	}
-	return slices.IndexFunc(a.docs, func(d *document) bool { return d.path == path })
+	return slices.IndexFunc(a.docs, func(d *document) bool { return sameDocumentPath(d.path, path) })
 }
 
 // openFile shows a file in a tab of the file column,
@@ -352,6 +352,8 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 	// path lets Explorer and Quick Open share the tab.
 	if remote.Is(path) {
 		path = remote.Clean(path)
+	} else {
+		path = filepath.Clean(path)
 	}
 	if isImage(path) {
 		a.openImage(col, at, path, focus)
@@ -401,7 +403,7 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 // file path, as text or as an image, -1 when none does.
 func (col *column) showingFile(path string) int {
 	return slices.IndexFunc(col.tabs, func(t *colTab) bool {
-		return t.term == nil && t.diff == nil && t.merge == nil && t.tool == nil && t.issue == nil && t.path() == path
+		return t.term == nil && t.diff == nil && t.merge == nil && t.tool == nil && t.issue == nil && sameDocumentPath(t.path(), path)
 	})
 }
 
@@ -532,6 +534,9 @@ func (a *app) newFileIn(col *column) {
 func (a *app) activate(col *column, i int, focus bool) {
 	if i < 0 || i >= len(col.tabs) {
 		return
+	}
+	if old := a.activeEditor(); old != nil && old != col.tabs[i].ed {
+		old.endSnippet()
 	}
 	col.active = i
 	if at := slices.Index(a.cols, col); at >= 0 {
@@ -792,6 +797,7 @@ func (a *app) dropTab(t *colTab) {
 		return
 	}
 	col.take(i)
+	a.tabClosed(t)
 	if t.view != nil {
 		t.view.stop()
 	}
@@ -1180,6 +1186,7 @@ func (a *app) rememberTabs() {
 				if saved := ed.restoreTab; saved != nil {
 					ts.Preview, ts.Live, ts.Sel, ts.Folds = saved.Preview, saved.Live, saved.Sel, saved.Folds
 					ts.ScrollX, ts.ScrollY, ts.Wrap = saved.ScrollX, saved.ScrollY, saved.Wrap
+					ts.Language, ts.LanguagePlugin = saved.Language, saved.LanguagePlugin
 				} else {
 					sel := ed.sel
 					if ed.log != nil {
@@ -1188,6 +1195,7 @@ func (a *app) rememberTabs() {
 						n := int64(ed.buf.Len())
 						sel = [2]int{int(off + min(max(int64(ed.sel[0]), 0), n)), int(off + min(max(int64(ed.sel[1]), 0), n))}
 					}
+					ts.Language, ts.LanguagePlugin = ed.document.language, ed.document.languageOwner
 					ts.Sel, ts.ScrollX, ts.ScrollY, ts.Folds = sel, ed.hscroll.X, ed.vscroll.Y, ed.foldLines()
 					if ed.hidden {
 						ts.ScrollY = ed.hiddenY
@@ -1298,7 +1306,8 @@ func (a *app) restoreTab(t *colTab, ts settings.Tab) {
 }
 
 // restoreEditor puts back where an editor of a tab restored was scrolled,
-// its caret and its own choice to wrap.
+// its caret, its own choice to wrap and the language chosen for its
+// document.
 func (a *app) restoreEditor(ed *editor, ts settings.Tab) {
 	// The file may be shorter than it was. A log document's places are of
 	// the whole text, which the window is moved to; the scroll waits for
@@ -1331,6 +1340,9 @@ func (a *app) restoreEditor(ed *editor, ts settings.Tab) {
 	}
 	ed.live = ts.Live
 	a.setPreview(ed, ts.Preview)
+	if ts.Language != "" && ed.document.language == "" {
+		a.restoreDocumentLanguage(ed.document, ts.Language, ts.LanguagePlugin)
+	}
 }
 
 // restoreTabs opens the columns of the last session and their files, as

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -116,27 +117,27 @@ func (v *diffView) commitDetail() bool {
 	return cm != nil && cm.pr == nil && cm.from == ""
 }
 
-// openedDiff returns v, a diff opened anew, showing every line of its
-// file when it shows one file at a time.
+// openedDiff returns v with the last fold choice when it shows one file at a time.
 func (a *app) openedDiff(v *diffView) *diffView {
-	v.full = a.oneFileIn(v)
+	v.full = a.oneFileIn(v) && !a.settings.DiffOneFileFolded
 	return v
 }
 
 // diffHighlight is how a diff shows what changed within a line: the
 // words that changed, the characters within them, or nothing more than
-// the lines changed. What it shows is only so: the changes a diff acts
-// on are its hunks of lines, whatever it highlights.
+// the lines changed, or not even that. What it shows is only so: the
+// changes a diff acts on are its hunks of lines, whatever it highlights.
 type diffHighlight uint8
 
 const (
 	highlightWord diffHighlight = iota
 	highlightLine
 	highlightChar
+	highlightNone
 )
 
 // key is how the settings name the highlight.
-func (h diffHighlight) key() string { return [...]string{"", "line", "char"}[h] }
+func (h diffHighlight) key() string { return [...]string{"", "line", "char", "none"}[h] }
 
 func parseDiffHighlight(s string) diffHighlight {
 	switch s {
@@ -144,6 +145,8 @@ func parseDiffHighlight(s string) diffHighlight {
 		return highlightLine
 	case "char":
 		return highlightChar
+	case "none":
+		return highlightNone
 	}
 	return highlightWord
 }
@@ -278,12 +281,18 @@ type diffFile struct {
 
 	old, new diffSide
 	binary   bool
+	// pictures are the versions of a picture, decoded, when the file is
+	// one: nil for a side that has none.
+	pictures [2]*diffPicture
 	hunks    []linediff.Hunk
 	// unified and pairs are the rows of every line, in each layout.
 	unified, pairs []diffRow
 	widest         int // the longest line, in columns
 	loaded         bool
 	err            string
+
+	// editMode is this buffer's manual choice, nil to follow the preference.
+	editMode *bool
 
 	// gitStale has the sides Git keeps read again, diskStale the work
 	// tree's file; docVersion is the version of the open document's text
@@ -354,6 +363,13 @@ type diffView struct {
 	wrapGen  int
 
 	files []*diffFile
+	// all is every file a commit changed, as it was read. paths are the
+	// history's the commit was opened from, folder set when they are one
+	// folder's, and only whether those paths alone show.
+	all    []*diffFile
+	paths  []string
+	folder bool
+	only   bool
 	// foldFiles is the last bulk choice, including files not yet listed.
 	// Once chosen, it also replaces automatic folding of large files.
 	foldFiles *bool
@@ -367,7 +383,7 @@ type diffView struct {
 
 	// rows are the rows of the files as they show, and tops where each
 	// starts, in lines, and after the last, the lines of all. starts are
-	// the first rows of each hunk, and heads the headers of each file.
+	// the first rows of each hunk, and heads the headers of visible files.
 	rows          []diffRow
 	tops          []int
 	starts, heads []int
@@ -429,6 +445,11 @@ type diffView struct {
 	glide        bool
 	glideY       float32
 	viewW, viewH float32
+	// imageMode is how the diff shows the versions of a picture, and
+	// imageMix how far across them the pointer last was, swiping or
+	// fading one over the other.
+	imageMode diffImageMode
+	imageMix  float32
 	// flash is the lines an arrow or an append of the diff just wrote,
 	// which glow a moment as the diff shows them again.
 	flash diffFlash
@@ -540,7 +561,7 @@ const (
 )
 
 func newDiffView(layout diffLayout) *diffView {
-	return &diffView{layout: layout, current: -1, cursor: -1, anchor: -1, press: -1, jump: -1, shownAt: -1, near: [2]int{0, diffNear}}
+	return &diffView{layout: layout, current: -1, cursor: -1, anchor: -1, press: -1, jump: -1, shownAt: -1, near: [2]int{0, diffNear}, imageMix: 0.5}
 }
 
 func newLocalCompareView(layout diffLayout, left, right string) *diffView {
@@ -686,7 +707,8 @@ func (v *diffView) pickShown(hint *diffFile) int {
 // the work tree, or of one commit.
 func (v *diffView) same(o *diffView) bool {
 	if len(v.files) > 0 && v.files[0].buffers != nil {
-		return len(o.files) > 0 && o.files[0].buffers != nil && v.files[0].buffers.ids == o.files[0].buffers.ids
+		return len(o.files) > 0 && o.files[0].buffers != nil && v.files[0].buffers.ids == o.files[0].buffers.ids &&
+			v.files[0].buffers.key == o.files[0].buffers.key
 	}
 	if len(o.files) > 0 && o.files[0].buffers != nil {
 		return false
@@ -1071,7 +1093,7 @@ func (a *app) listCommitFiles(v *diffView) {
 				return
 			}
 			cm.info, cm.files = info, files
-			v.files = make([]*diffFile, 0, len(files))
+			all := make([]*diffFile, 0, len(files))
 			for _, e := range commitEntries(files) {
 				f := &diffFile{path: e.Path, base: diffCommit, group: groupCommits, letter: e.X, gitStale: true}
 				f.repoRoot = v.repoRoot
@@ -1083,8 +1105,10 @@ func (a *app) listCommitFiles(v *diffView) {
 				if v.foldFiles != nil {
 					f.folded = *v.foldFiles
 				}
-				v.files = append(v.files, f)
+				all = append(all, f)
 			}
+			v.all = all
+			v.files = v.onlyFiles()
 			v.tree.gen++
 			if a.tree != nil {
 				a.rememberTabs()
@@ -1092,6 +1116,100 @@ func (a *app) listCommitFiles(v *diffView) {
 			v.changed()
 		})
 	})
+}
+
+// toggleOnlyPaths filters the commit's diff shown to the paths of the
+// history it was opened from, or shows every file of it again, from the
+// menu and the palette.
+func (a *app) toggleOnlyPaths() {
+	if v := a.activeDiff(); v != nil {
+		a.toggleDiffOnly(v)
+	}
+}
+
+// activeDiffOnly reports whether the commit's diff shown filters its
+// files to the paths of its history.
+func (a *app) activeDiffOnly() bool {
+	v := a.activeDiff()
+	return v != nil && v.commit != nil && v.only
+}
+
+// onlyFiles returns the files a commit's diff shows: every file it
+// changed, or those of the history's paths when only is set.
+func (v *diffView) onlyFiles() []*diffFile {
+	if !v.only || len(v.paths) == 0 || v.all == nil {
+		return v.all
+	}
+	kept := make([]*diffFile, 0, len(v.all))
+	for _, f := range v.all {
+		if pathWithin(v.paths, f.path) || pathWithin(v.paths, f.entry.Orig) {
+			kept = append(kept, f)
+		}
+	}
+	if len(kept) == 0 {
+		// A merge, or a commit that changed none of them: all show.
+		v.only = false
+		return v.all
+	}
+	return kept
+}
+
+// pathWithin reports whether path is one of paths, or under one of the
+// folders among them.
+func pathWithin(paths []string, path string) bool {
+	if path == "" {
+		return false
+	}
+	p := filepath.ToSlash(path)
+	for _, scope := range paths {
+		dir := strings.TrimSuffix(filepath.ToSlash(scope), "/")
+		if p == dir || strings.HasPrefix(p, dir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// setDiffPaths shows the files of a commit's paths alone, or every file
+// of it again when only is false.
+func (a *app) setDiffPaths(v *diffView, paths []string, only bool, folder bool) {
+	if v.commit == nil {
+		return
+	}
+	if !only || len(paths) == 0 {
+		only = false
+	}
+	if slices.Equal(v.paths, paths) && v.only == only && v.folder == folder {
+		return
+	}
+	v.paths, v.folder, v.only = slices.Clone(paths), folder, only
+	// The files show filtered as they are read, or again when they were.
+	if v.commit.loaded {
+		v.files = v.onlyFiles()
+		v.tree.gen++
+	}
+	v.changed()
+}
+
+// toggleDiffOnly shows the files of a commit's history alone, or every
+// file of it again.
+func (a *app) toggleDiffOnly(v *diffView) {
+	if v.commit == nil || len(v.paths) == 0 {
+		return
+	}
+	if v.only {
+		at := ""
+		if len(v.files) > 0 {
+			at = v.files[0].path
+		}
+		a.setDiffPaths(v, v.paths, false, v.folder)
+		if at != "" {
+			v.reveal = &diffTarget{path: at, any: true}
+		}
+		v.changed()
+		return
+	}
+	a.setDiffPaths(v, v.paths, true, v.folder)
 }
 
 // commitEntries returns the files a commit changed as entries of a
@@ -1282,6 +1400,18 @@ func (a *app) refreshDiffFile(v *diffView, f *diffFile) bool {
 			}
 		}
 		binary := isBinary([]byte(old.text)) || isBinary([]byte(new.text))
+		var pictures [2]*diffPicture
+		if binary && (isImage(path) || isImage(peerPath)) {
+			// The sides read from the disk as text lost their line endings.
+			var oldDisk, newDisk string
+			switch {
+			case base == diffLocal:
+				oldDisk, newDisk = path, peerPath
+			case base != diffStaged && base != diffCommit && base != diffBuffers && !sub:
+				newDisk = path
+			}
+			pictures = readPictures(old, new, oldDisk, newDisk)
+		}
 		oldLines, newLines := splitLines(old.text, old.ok), splitLines(new.text, new.ok)
 		if base == diffBuffers {
 			// An editable buffer also needs its empty line, including after the final newline.
@@ -1290,7 +1420,7 @@ func (a *app) refreshDiffFile(v *diffView, f *diffFile) bool {
 		compareOld, compareNew := compareDiffLines(oldLines, whitespace), compareDiffLines(newLines, whitespace)
 		var hunks []linediff.Hunk
 		if !binary {
-			hunks = linediff.Hunks(compareOld, compareNew)
+			hunks = linediff.Split(compareOld, compareNew, linediff.Hunks(compareOld, compareNew))
 			if whitespace == whitespaceBlank {
 				hunks = withoutBlankHunks(hunks, oldLines, newLines)
 			}
@@ -1321,6 +1451,7 @@ func (a *app) refreshDiffFile(v *diffView, f *diffFile) bool {
 			}
 			first := !f.loaded
 			f.loaded, f.binary, f.hunks, f.widest = true, binary, hunks, widest
+			f.pictures = pictures
 			f.unified, f.pairs = unified, pairs
 			f.spans = nil
 			setDiffSide(&f.old, old, oldLines)
@@ -1564,6 +1695,10 @@ func (a *app) layoutRows(v *diffView, l diffGeometry) {
 		case len(f.hunks) == 0 && f.buffers == nil:
 			note = locales.DiffNoTextChanges()
 		}
+		if f.binary && (f.pictures[0] != nil || f.pictures[1] != nil) {
+			v.rows = append(v.rows, diffRow{kind: rowImage, file: i, old: -1, new: -1, hunk: -1, peer: -1, gap: -1, h: diffPictureLines})
+			continue
+		}
 		if note != "" {
 			plain(rowNote, i, note)
 			continue
@@ -1602,7 +1737,7 @@ func (a *app) layoutRows(v *diffView, l diffGeometry) {
 		if r.kind == rowComment {
 			v.cards = append(v.cards, i)
 		}
-		if r.kind != rowCommit && r.kind != rowComment {
+		if r.kind != rowCommit && r.kind != rowComment && r.kind != rowImage {
 			r.h = 1
 		}
 		if b.wrap && r.kind == rowLine {
@@ -2439,6 +2574,11 @@ func (a *app) diffInput(v *diffView, ev ui.InputEvent) bool {
 	if a.typingNote() {
 		return false
 	}
+	// The Windows title bar leaves the Copy shortcut to the focused pane.
+	if hostOS == "windows" && ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyC && ev.Mods == ui.Ctrl {
+		ev = ui.InputEvent{Kind: ui.InputCommand, Text: "copy"}
+	}
+	a.endHiddenDiffEdit(v)
 	if ev.Kind == ui.InputKeyDown && v.edited != nil {
 		switch m := ev.Mods; {
 		case ev.Key == ui.KeyZ && m == ui.Cmd:
@@ -2614,7 +2754,7 @@ func (a *app) openFileAt(path string, line int, focus bool) {
 	from := a.navHere()
 	// The line is in the text, whatever markdownPreview says.
 	a.openText(func() { a.openPath(path, focus) })
-	if d := a.activeEditor(); d != nil && d.path == path {
+	if d := a.activeEditor(); d != nil && sameDocumentPath(d.path, path) {
 		if a.review.ed == d {
 			a.keepDraft()
 		}
@@ -2701,8 +2841,24 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 	}
 	a.reviewSendButton(c)
 	if v.commit != nil {
-		if button(iconListTree, a.withKey(locales.DiffToggleCommitFiles(), "git.toggleCommitFiles"), a.window.CommitFilesOpen).Clicked() {
-			a.post(a.toggleCommitFiles)
+		// The panel of the files of a commit is off while the diff shows
+		// some of them alone: the buttons after it keep their place.
+		if !v.only {
+			if button(iconListTree, a.withKey(locales.DiffToggleCommitFiles(), "git.toggleCommitFiles"), a.window.CommitFilesOpen).Clicked() {
+				a.post(a.toggleCommitFiles)
+			}
+		}
+		if len(v.paths) > 0 || v.only {
+			icon := iconFile
+			switch {
+			case len(v.paths) > 1:
+				icon = iconFiles
+			case v.folder:
+				icon = iconFolder
+			}
+			if button(icon, a.withKey(locales.DiffOnlySelectedPaths(), "git.onlyPaths"), v.only).Clicked() {
+				a.post(func() { a.toggleDiffOnly(v) })
+			}
 		}
 	}
 	act(iconArrowUp, locales.DiffPrevChange(), func() { v.stepHunk(-1, a.crossesDiff()) })
@@ -2715,55 +2871,56 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 	if button(iconWrap, a.withKey(locales.DiffToggleWrap(), "view.wordWrapTab"), a.wrapsDiff(v)).Clicked() {
 		a.post(func() { a.toggleDiffWrap(v) })
 	}
-	// What a line that changed shows of itself: the words, the characters
-	// within them, or no more than the line.
-	b := button(iconHighlight, locales.DiffHighlightMenu(), false)
-	b.Menu(func(m *ui.Menu) {
-		for _, h := range []struct {
-			mode  diffHighlight
-			label string
-		}{{highlightLine, locales.DiffHighlightLines()}, {highlightWord, locales.DiffHighlightWords()}, {highlightChar, locales.DiffHighlightChars()}} {
-			if m.Item(h.label).Checked(a.diffHighlightOf() == h.mode).Chosen() {
-				a.post(func() { a.setDiffHighlight(h.mode) })
-			}
+	// The menus of how the diff reads. Where the tab is wide, each names
+	// its choice, as wide as the widest of its choices, so that the
+	// buttons after it stay put as the choice changes; narrow, its icon
+	// alone shows.
+	wide := v.viewW >= diffToolbarWide
+	pick := func(icon *ui.SVG, label, chosen string, choices []string) ui.Element {
+		if !wide {
+			return button(icon, label, false)
 		}
-	})
-	// Whitespace filtering changes comparison and navigation only; the
-	// original file text remains what block actions edit.
-	b = button(iconWhitespace, locales.DiffWhitespaceMenu(), false)
-	b.Menu(func(m *ui.Menu) {
-		for _, w := range []struct {
-			mode  diffWhitespace
-			label string
-		}{{whitespaceExact, locales.WhitespaceExact()}, {whitespaceEOL, locales.WhitespaceIgnoreEOL()}, {whitespaceAll, locales.WhitespaceIgnoreAll()}, {whitespaceBlank, locales.WhitespaceIgnoreBlank()}} {
-			if m.Item(w.label).Checked(a.diffWhitespaceOf() == w.mode).Chosen() {
-				a.post(func() { a.setDiffWhitespace(w.mode) })
-			}
+		w := float32(0)
+		for _, s := range choices {
+			tw, _ := c.MeasureText(0, ui.Span{Text: s, Size: diffToolbarSize})
+			w = max(w, tw)
 		}
-	})
-	// The unchanged lines around a change, which the rest folds down to.
-	b = button(iconContext, locales.DiffContextMenu(), false)
-	b.Menu(func(m *ui.Menu) {
-		for _, n := range []int{0, 1, 2, 3, 5, 10} {
-			label := locales.DiffContextNone()
-			if n > 0 {
-				label = locales.DiffContextLines(n)
-			}
-			if m.Item(label).Checked(a.diffContextOf() == n).Chosen() {
-				a.post(func() { a.setDiffContext(n) })
-			}
+		w = min(w, diffToolbarLabelW)
+		b := ui.ButtonBase(c.Key(label)).Height(crumbsH-4).Padding(0, 6).Gap(5).Radius(4).Shrink(0).
+			AlignItems(ui.Center).Label(label).Tooltip(label)
+		if b.Hovered() {
+			b.Background(p.hover)
 		}
-	})
+		b.Transition(hoverFade)
+		pressPose(b)
+		b.Children(func() {
+			ui.Icon(c, icon).FontSize(13).TextColor(p.muted)
+			ui.Text(c, chosen).FontSize(diffToolbarSize).TextColor(p.text).SingleLine().Ellipsis("…").Width(float32(math.Ceil(float64(w))))
+			ui.Icon(c, iconChevronDown).FontSize(11).TextColor(p.faint)
+		})
+		return b
+	}
+	// How the sides stand: side by side, in one column, or as wide as the
+	// tab is.
+	layouts := []struct {
+		layout diffLayout
+		label  string
+	}{{layoutAuto, locales.DiffLayoutAuto()}, {layoutSplit, locales.DiffLayoutSplit()}, {layoutInline, locales.DiffLayoutInline()}}
+	var names []string
+	chosen := ""
+	for _, l := range layouts {
+		names = append(names, l.label)
+		if v.layout == l.layout {
+			chosen = l.label
+		}
+	}
 	icon := iconRows
 	if v.split {
 		icon = iconColumns
 	}
-	b = button(icon, locales.DiffLayout(), false)
+	b := pick(icon, locales.DiffLayout(), chosen, names)
 	b.Menu(func(m *ui.Menu) {
-		for _, l := range []struct {
-			layout diffLayout
-			label  string
-		}{{layoutAuto, locales.DiffLayoutAuto()}, {layoutSplit, locales.DiffLayoutSplit()}, {layoutInline, locales.DiffLayoutInline()}} {
+		for _, l := range layouts {
 			if m.Item(l.label).Checked(v.layout == l.layout).Chosen() {
 				a.post(func() { a.setDiffLayout(v, l.layout) })
 			}
@@ -2787,13 +2944,108 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 			}
 		}
 	})
+	// Whitespace filtering changes comparison and navigation only; the
+	// original file text remains what block actions edit.
+	spaces := []struct {
+		mode  diffWhitespace
+		label string
+	}{{whitespaceExact, locales.WhitespaceExact()}, {whitespaceEOL, locales.WhitespaceIgnoreEOL()}, {whitespaceAll, locales.WhitespaceIgnoreAll()}, {whitespaceBlank, locales.WhitespaceIgnoreBlank()}}
+	names, chosen = names[:0], ""
+	for _, w := range spaces {
+		names = append(names, w.label)
+		if a.diffWhitespaceOf() == w.mode {
+			chosen = w.label
+		}
+	}
+	b = pick(iconWhitespace, locales.DiffWhitespaceMenu(), chosen, names)
+	b.Menu(func(m *ui.Menu) {
+		for _, w := range spaces {
+			if m.Item(w.label).Checked(a.diffWhitespaceOf() == w.mode).Chosen() {
+				a.post(func() { a.setDiffWhitespace(w.mode) })
+			}
+		}
+	})
+	// What a line that changed shows of itself: the words, the characters
+	// within them, no more than the line, or not even that.
+	marks := []struct {
+		mode  diffHighlight
+		label string
+	}{{highlightWord, locales.DiffHighlightWords()}, {highlightChar, locales.DiffHighlightChars()}, {highlightLine, locales.DiffHighlightLines()}, {highlightNone, locales.DiffHighlightNone()}}
+	names, chosen = names[:0], ""
+	for _, h := range marks {
+		names = append(names, h.label)
+		if a.diffHighlightOf() == h.mode {
+			chosen = h.label
+		}
+	}
+	b = pick(iconHighlight, locales.DiffHighlightMenu(), chosen, names)
+	b.Menu(func(m *ui.Menu) {
+		for _, h := range marks {
+			if m.Item(h.label).Checked(a.diffHighlightOf() == h.mode).Chosen() {
+				a.post(func() { a.setDiffHighlight(h.mode) })
+			}
+		}
+	})
+	// The unchanged lines around a change, which the rest folds down to.
+	b = button(iconContext, locales.DiffContextMenu(), false)
+	b.Menu(func(m *ui.Menu) {
+		for _, n := range []int{0, 1, 2, 3, 5, 10} {
+			label := locales.DiffContextNone()
+			if n > 0 {
+				label = locales.DiffContextLines(n)
+			}
+			if m.Item(label).Checked(a.diffContextOf() == n).Chosen() {
+				a.post(func() { a.setDiffContext(n) })
+			}
+		}
+	})
+	// How the versions of a picture show, while the diff has any.
+	if v.hasPictures() {
+		modes := []struct {
+			mode  diffImageMode
+			label string
+		}{{imageSides, locales.DiffLayoutSplit()}, {imageSwipe, locales.DiffImageSwipe()}, {imageOnion, locales.DiffImageOnion()}}
+		names, chosen = names[:0], ""
+		for _, o := range modes {
+			names = append(names, o.label)
+			if v.imageMode == o.mode {
+				chosen = o.label
+			}
+		}
+		b = pick(iconOnion, locales.DiffImagesMenu(), chosen, names)
+		b.Menu(func(m *ui.Menu) {
+			for _, o := range modes {
+				if m.Item(o.label).Checked(v.imageMode == o.mode).Chosen() {
+					a.post(func() {
+						v.imageMode = o.mode
+						a.invalidate()
+					})
+				}
+			}
+		})
+	}
+	// The sides scroll together, or each on its own, while they stand
+	// side by side.
+	if v.split && a.settings.DiffAlignedRows {
+		if button(iconSyncScroll, locales.DiffSyncScrollMenu(), a.settings.DiffSyncScroll).Clicked() {
+			a.post(func() { a.setDiffSync(v, !a.settings.DiffSyncScroll) })
+		}
+	}
+	if v.swappable() {
+		if button(iconSwap, locales.DiffSwapSides(), false).Clicked() {
+			a.post(func() { a.swapSides(v) })
+		}
+	}
 	// Editing the working tree side of the file of the chosen row, which
 	// the I key does too.
 	if f := a.diffEditTarget(v); f != nil {
-		editing := v.editing != nil && v.editing.f == f
+		editing := a.diffEditEnabled(v, f)
 		label := locales.DiffEditButton()
 		if editing {
-			label = locales.DiffEditButtonActive()
+			label = locales.DiffEditButtonReady()
+			if v.editing != nil && v.editing.f == f {
+				label = locales.DiffEditButtonActive()
+			}
 		}
 		b = button(iconPencil, label, editing)
 		if f.buffers != nil {
@@ -2804,8 +3056,13 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 		if b.Clicked() {
 			a.post(func() {
 				a.diffAction(v, func() {
-					if e := v.editing; e != nil && e.f == f {
+					if a.diffEditEnabled(v, f) {
+						if f.buffers == nil {
+							enabled := false
+							f.editMode = &enabled
+						}
 						a.endDiffEdit(v)
+						a.invalidate()
 						return
 					}
 					a.beginDiffEdit(v, v.focusRow())
@@ -2814,6 +3071,80 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 		}
 	}
 	act(iconOpenFile, locales.DiffOpenFile(), func() { a.openDiffFile(v) })
+	if v.viewW >= diffCountWide {
+		a.diffCount(c, v)
+	}
+}
+
+// diffToolbarWide is how wide a diff is for its toolbar to name the
+// choices of its menus, and diffCountWide to count its differences too,
+// which the status bar does at any width; diffToolbarLabelW is the most
+// room a choice's name takes, cut short past it, and diffToolbarSize the
+// size of their text.
+const (
+	diffToolbarWide   = 900
+	diffCountWide     = 1150
+	diffToolbarLabelW = 116
+	diffToolbarSize   = 12
+)
+
+// diffCount shows how many differences a diff has, at the end of its
+// toolbar, once every file of it is read: as wide as the count of the
+// most, in tabular digits, so that nothing moves as it changes.
+func (a *app) diffCount(c *ui.Context, v *diffView) {
+	n, all := 0, true
+	for _, f := range v.files {
+		all = all && f.loaded
+		n += len(f.hunks)
+	}
+	text := ""
+	if all && len(v.files) > 0 {
+		text = locales.DiffCount(n)
+	}
+	w, _ := c.MeasureText(0, ui.Span{Text: locales.DiffCount(9999), Size: diffToolbarSize, Features: "tnum"})
+	ui.Text(c, text).FontSize(diffToolbarSize).FontFeatures("tnum").TextColor(a.pal.muted).SingleLine().
+		Width(float32(math.Ceil(float64(w)))).TextAlign(ui.End).Margin(0, 4, 0, 6).Shrink(0)
+}
+
+// swappable reports whether a diff's sides can trade places: those of
+// two files or buffers, or of a comparison of two commits. The changes of
+// the work tree, a commit's own or a pull request's read one way only.
+func (v *diffView) swappable() bool {
+	if len(v.files) == 1 && (v.files[0].base == diffLocal || v.files[0].base == diffBuffers) {
+		return true
+	}
+	return v.commit != nil && v.commit.from != "" && v.commit.pr == nil
+}
+
+// swapSides shows a diff's sides the other way round, in its own tab.
+func (a *app) swapSides(v *diffView) {
+	var nv *diffView
+	switch {
+	case !v.swappable():
+		return
+	case v.commit != nil:
+		key := v.commit.hash + ".." + v.commit.from
+		nv = a.openedDiff(newCommitView(v.layout, key, git.Commit{Hash: key}))
+	case v.files[0].buffers != nil:
+		b := *v.files[0].buffers
+		b.swap()
+		nv = newBufferCompareView(v.layout, b)
+	default:
+		nv = newLocalCompareView(v.layout, v.files[0].peerPath, v.files[0].path)
+	}
+	nv.repoRoot, nv.wrap = v.repoRoot, v.wrap
+	for _, col := range a.cols {
+		for i, t := range col.tabs {
+			if t.diff == v {
+				v.stop()
+				t.diff = nv
+				a.activate(col, i, true)
+				a.rememberTabs()
+				a.invalidate()
+				return
+			}
+		}
+	}
 }
 
 // setDiffLayout shows a diff side by side, inline, or as wide as it is,
@@ -2843,12 +3174,11 @@ func (a *app) setDiffFiles(v *diffView, one bool) {
 		a.settings.DiffFiles = ""
 		if one {
 			a.settings.DiffFiles = "one"
-			// The file shown alone shows every line of it; a commit's
-			// changes still list every file, as they were.
+			// Use the last fold choice for the single-file layout.
 			for _, col := range a.cols {
 				for _, t := range col.tabs {
 					if t.diff != nil && oneFileFits(t.diff) {
-						t.diff.full = true
+						t.diff.full = !a.settings.DiffOneFileFolded
 						t.diff.changed()
 					}
 				}
@@ -2862,6 +3192,10 @@ func (a *app) setDiffFiles(v *diffView, one bool) {
 // setDiffFull shows every unchanged line of a diff, or folds them again.
 func (a *app) setDiffFull(v *diffView, full bool) {
 	a.keepTopRow(v, func() { v.full = full })
+	if a.oneFileIn(v) {
+		a.settings.DiffOneFileFolded = !full
+		a.settings.Changed()
+	}
 }
 
 // setDiffContext shows n unchanged lines of a diff around each change,

@@ -52,21 +52,33 @@ type Diagnostic struct {
 
 // TextEdit replaces a range with text.
 type TextEdit struct {
-	Range   Range  `json:"range"`
-	NewText string `json:"newText"`
+	Range        Range  `json:"range"`
+	NewText      string `json:"newText"`
+	AnnotationID string `json:"annotationId,omitempty"`
 }
 
 // CompletionItem is a completion a server offers.
 type CompletionItem struct {
-	Label      string    `json:"label"`
-	Kind       int       `json:"kind,omitempty"`
-	Detail     string    `json:"detail,omitempty"`
-	InsertText string    `json:"insertText,omitempty"`
-	TextEdit   *TextEdit `json:"textEdit,omitempty"`
-	FilterText string    `json:"filterText,omitempty"`
-	SortText   string    `json:"sortText,omitempty"`
+	Label               string     `json:"label"`
+	Kind                int        `json:"kind,omitempty"`
+	Detail              string     `json:"detail,omitempty"`
+	InsertText          string     `json:"insertText,omitempty"`
+	TextEdit            *TextEdit  `json:"textEdit,omitempty"`
+	FilterText          string     `json:"filterText,omitempty"`
+	SortText            string     `json:"sortText,omitempty"`
+	AdditionalTextEdits []TextEdit `json:"additionalTextEdits,omitempty"`
 	// InsertTextFormat is 2 for a snippet.
 	InsertTextFormat int `json:"insertTextFormat,omitempty"`
+}
+
+type CompletionContext struct {
+	TriggerKind      int    `json:"triggerKind"`
+	TriggerCharacter string `json:"triggerCharacter,omitempty"`
+}
+
+type CompletionList struct {
+	Items        []CompletionItem `json:"items"`
+	IsIncomplete bool             `json:"isIncomplete"`
 }
 
 // Handlers are what the client does with what the server sends unasked.
@@ -94,7 +106,9 @@ type Options struct {
 	Configuration    map[string]any
 	WorkspaceFolders []WorkspaceFolder
 	PathMappings     []PathMapping
-	Handlers         Handlers
+	// WatchFiles enables dynamic file watches in local workspace folders.
+	WatchFiles bool
+	Handlers   Handlers
 }
 
 // Client is a running server.
@@ -108,7 +122,10 @@ type Client struct {
 		Commands                                   []string
 		Experimental                               map[string]json.RawMessage
 		// Sync is the text document sync kind: 1 full, 2 incremental.
-		Sync int
+		Sync               int
+		CodeActions        bool
+		CodeActionKinds    []string
+		CompletionTriggers []string
 	}
 
 	wonce   sync.Once
@@ -118,11 +135,14 @@ type Client struct {
 	waiting map[int]chan response
 	done    chan struct{}
 	err     error
-	// versions are the documents open, by URI, and their versions.
-	versions           map[string]int
+
+	documents map[string]*syncedDocument
+	// opening serializes document notifications; acquiring it can be cancelled.
+	opening            chan struct{}
 	configuration      map[string]any
 	folders            []WorkspaceFolder
 	toServer, toClient []PathMapping
+	watches            *fileWatches
 }
 
 type response struct {
@@ -167,10 +187,13 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 		return nil, err
 	}
 	c := &Client{cmd: opts.Cmd, in: in, h: opts.Handlers, waiting: map[int]chan response{}, done: make(chan struct{}),
-		versions: map[string]int{}, configuration: opts.Configuration, folders: opts.WorkspaceFolders,
+		documents: map[string]*syncedDocument{}, opening: make(chan struct{}, 1), configuration: opts.Configuration, folders: opts.WorkspaceFolders,
 		toServer: sortedMappings(opts.PathMappings, true), toClient: sortedMappings(opts.PathMappings, false)}
 	if c.folders == nil {
 		c.folders = []WorkspaceFolder{{URI: opts.RootURI, Name: filepath.Base(Path(opts.RootURI))}}
+	}
+	if opts.WatchFiles {
+		c.watches = newFileWatches(c)
 	}
 	if stderr != nil {
 		go c.logLines(stderr)
@@ -199,7 +222,15 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 		}
 		c.mu.Unlock()
 		close(c.done)
+		if c.watches != nil {
+			c.watches.close()
+		}
 	}()
+	workspaceCaps := map[string]any{"workspaceFolders": true, "configuration": true,
+		"workspaceEdit": map[string]any{"documentChanges": true}}
+	if c.watches != nil && len(c.watches.roots) > 0 {
+		workspaceCaps["didChangeWatchedFiles"] = map[string]bool{"dynamicRegistration": true, "relativePatternSupport": true}
+	}
 	var initOpts any
 	if len(opts.InitOptions) > 0 {
 		initOpts = opts.InitOptions
@@ -218,11 +249,14 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 				"typeDefinition":     map[string]any{"linkSupport": true},
 				"implementation":     map[string]any{"linkSupport": true},
 				"references":         map[string]any{},
-				"completion":         map[string]any{"completionItem": map[string]any{"snippetSupport": true}},
+				"completion":         map[string]any{"contextSupport": true, "completionItem": map[string]any{"snippetSupport": true}},
 				"formatting":         map[string]any{},
-				"publishDiagnostics": map[string]any{"relatedInformation": false},
+				"publishDiagnostics": map[string]any{"relatedInformation": false, "versionSupport": true, "dataSupport": true},
+				"codeAction": map[string]any{"codeActionLiteralSupport": map[string]any{
+					"codeActionKind": map[string]any{"valueSet": []string{OrganizeImports, FixAll}},
+				}},
 			},
-			"workspace": map[string]any{"workspaceFolders": true, "configuration": true},
+			"workspace": workspaceCaps,
 		},
 		"clientInfo": map[string]any{"name": "Mayoi"},
 	}
@@ -251,6 +285,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 			} `json:"executeCommandProvider"`
 			CompletionProvider         json.RawMessage `json:"completionProvider"`
 			DocumentFormattingProvider json.RawMessage `json:"documentFormattingProvider"`
+			CodeActionProvider         json.RawMessage `json:"codeActionProvider"`
 			TextDocumentSync           json.RawMessage `json:"textDocumentSync"`
 			Experimental               json.RawMessage `json:"experimental"`
 		} `json:"capabilities"`
@@ -260,9 +295,20 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	cp := init.Capabilities
 	c.caps.Hover, c.caps.Definition, c.caps.Completion, c.caps.Formatting =
 		on(cp.HoverProvider), on(cp.DefinitionProvider), on(cp.CompletionProvider), on(cp.DocumentFormattingProvider)
+	var completion struct {
+		TriggerCharacters []string `json:"triggerCharacters"`
+	}
+	_ = json.Unmarshal(cp.CompletionProvider, &completion)
+	c.caps.CompletionTriggers = completion.TriggerCharacters
 	c.caps.TypeDefinition = on(cp.TypeDefinitionProvider)
 	c.caps.Implementation = on(cp.ImplementationProvider)
 	c.caps.References = on(cp.ReferencesProvider)
+	c.caps.CodeActions = on(cp.CodeActionProvider)
+	var actions struct {
+		Kinds []string `json:"codeActionKinds"`
+	}
+	_ = json.Unmarshal(cp.CodeActionProvider, &actions)
+	c.caps.CodeActionKinds = actions.Kinds
 	c.caps.Commands = cp.ExecuteCommandProvider.Commands
 	_ = json.Unmarshal(cp.Experimental, &c.caps.Experimental)
 	c.caps.Sync = 1
@@ -281,10 +327,11 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 
 // Hover, Definition, Completion and Formatting report what the server
 // answers.
-func (c *Client) Hover() bool      { return c.caps.Hover }
-func (c *Client) Definition() bool { return c.caps.Definition }
-func (c *Client) Completion() bool { return c.caps.Completion }
-func (c *Client) Formatting() bool { return c.caps.Formatting }
+func (c *Client) Hover() bool                  { return c.caps.Hover }
+func (c *Client) Definition() bool             { return c.caps.Definition }
+func (c *Client) Completion() bool             { return c.caps.Completion }
+func (c *Client) CompletionTriggers() []string { return c.caps.CompletionTriggers }
+func (c *Client) Formatting() bool             { return c.caps.Formatting }
 
 // Done is closed once the server stopped.
 func (c *Client) Done() <-chan struct{} { return c.done }
@@ -409,7 +456,12 @@ func (c *Client) Call(ctx context.Context, method string, params any) (json.RawM
 	case r := <-ch:
 		return mapResult(method, r.result, c.toClient, false), r.err
 	case <-ctx.Done():
-		c.Notify("$/cancelRequest", map[string]any{"id": id})
+		// Cancellation must not turn a response deadline into an unbounded write.
+		go func() {
+			cancelCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_ = c.send(cancelCtx, "$/cancelRequest", map[string]any{"id": id}, nil)
+		}()
 		return nil, ctx.Err()
 	}
 }
@@ -489,6 +541,10 @@ func (c *Client) read(r *bufio.Reader) {
 func (c *Client) answer(id json.RawMessage, method string, params json.RawMessage) {
 	var result any
 	switch method {
+	case "client/registerCapability", "client/unregisterCapability":
+		if c.watches != nil {
+			c.watches.update(method, params)
+		}
 	case "workspace/configuration":
 		var p struct {
 			Items []struct {
@@ -524,13 +580,7 @@ func (c *Client) answer(id json.RawMessage, method string, params json.RawMessag
 func (c *Client) notified(method string, params json.RawMessage) {
 	switch method {
 	case "textDocument/publishDiagnostics":
-		var p struct {
-			URI         string       `json:"uri"`
-			Diagnostics []Diagnostic `json:"diagnostics"`
-		}
-		if json.Unmarshal(params, &p) == nil && c.h.Diagnostics != nil {
-			c.h.Diagnostics(p.URI, p.Diagnostics)
-		}
+		c.publishedDiagnostics(params)
 	case "window/logMessage", "window/showMessage":
 		var p struct {
 			Type    int    `json:"type"`
@@ -572,31 +622,16 @@ func LanguageID(language, uri string) string {
 	return language
 }
 
-// Open tells the server of a document open, or of its new text: the whole
-// text each time, which every server takes.
+// Open synchronizes a document with full-text updates, skipping unchanged text.
 func (c *Client) Open(uri, language, text string) {
-	c.mu.Lock()
-	v, open := c.versions[uri]
-	v++
-	c.versions[uri] = v
-	c.mu.Unlock()
-	if !open {
-		c.Notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{
-			"uri": uri, "languageId": LanguageID(language, uri), "version": v, "text": text,
-		}})
-		return
-	}
-	c.Notify("textDocument/didChange", map[string]any{
-		"textDocument":   map[string]any{"uri": uri, "version": v},
-		"contentChanges": []any{map[string]any{"text": text}},
-	})
+	_, _ = c.OpenContext(context.Background(), uri, language, text)
 }
 
 // IsOpen reports whether the server was told of a document.
 func (c *Client) IsOpen(uri string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, ok := c.versions[uri]
+	_, ok := c.documents[uri]
 	return ok
 }
 
@@ -609,9 +644,14 @@ func (c *Client) Saved(uri string) {
 
 // Closed tells the server a document closed.
 func (c *Client) Closed(uri string) {
+	c.opening <- struct{}{}
+	defer func() { <-c.opening }()
 	c.mu.Lock()
-	_, open := c.versions[uri]
-	delete(c.versions, uri)
+	doc, open := c.documents[uri]
+	delete(c.documents, uri)
+	if open {
+		close(doc.changed)
+	}
 	c.mu.Unlock()
 	if open {
 		c.Notify("textDocument/didClose", map[string]any{"textDocument": map[string]any{"uri": uri}})
@@ -711,20 +751,22 @@ func (c *Client) DefinitionAt(ctx context.Context, uri string, pos Position) ([]
 }
 
 // CompletionAt are the completions at a place.
-func (c *Client) CompletionAt(ctx context.Context, uri string, pos Position) ([]CompletionItem, error) {
-	res, err := c.Call(ctx, "textDocument/completion", docPos(uri, pos))
+func (c *Client) CompletionAt(ctx context.Context, uri string, pos Position, trigger *CompletionContext) (CompletionList, error) {
+	params := docPos(uri, pos)
+	if trigger != nil {
+		params["context"] = trigger
+	}
+	res, err := c.Call(ctx, "textDocument/completion", params)
 	if err != nil || len(res) == 0 || string(res) == "null" {
-		return nil, err
+		return CompletionList{}, err
 	}
-	var list struct {
-		Items []CompletionItem `json:"items"`
+	var list CompletionList
+	if res[0] == '[' {
+		err = json.Unmarshal(res, &list.Items)
+	} else {
+		err = json.Unmarshal(res, &list)
 	}
-	if json.Unmarshal(res, &list) == nil && list.Items != nil {
-		return list.Items, nil
-	}
-	var items []CompletionItem
-	json.Unmarshal(res, &items)
-	return items, nil
+	return list, err
 }
 
 // Format are the edits that format a document.

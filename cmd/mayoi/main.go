@@ -86,12 +86,20 @@ type mayoi struct {
 	// icons is the folder of the icons chosen for projects on the rail,
 	// beside the settings, "" without a settings file.
 	icons string
+	// appIconErr is why the app icon chosen couldn't show, nil when it
+	// shows.
+	appIconErr error
 	// updateFound is the newest version the last check found, "" when
 	// Mayoi is up to date, and update the one shown, "" when skipped.
 	updateFound string
 	update      string
 	// prefs is the settings window, nil while it is closed.
 	prefs *prefsWindow
+	// claudeThemeOn is whether terminalClaudeTheme was on as the
+	// preferences last changed, claudeThemeSeen whether they have, and
+	// claudeThemeEpoch the times it was turned on since the app started.
+	claudeThemeOn, claudeThemeSeen bool
+	claudeThemeEpoch               int
 	// sidebar is what of the sidebar every project shares, once one has
 	// (sidebarSeen).
 	sidebar     sidebarShare
@@ -278,7 +286,7 @@ func (h *desktop) showFolder(dir string) bool {
 }
 
 func (h *desktop) newWindow(dir string) {
-	h.m.openFolder(filepath.Clean(dir), false)
+	h.m.openFolder(remote.Clean(dir), false)
 }
 
 func (h *desktop) newBlankWindow() { h.m.openBlankWindow() }
@@ -506,6 +514,9 @@ func main() {
 			m.icons = filepath.Join(filepath.Dir(p), "project-icons")
 		}
 		mygo.Theme.SetSource(themeSource(m.s.Theme, m.s.Appearance))
+		if appIconID(m.s.AppIcon) != "" {
+			m.applyAppIcon()
+		}
 		// The language of the settings, unless MYGO_LOCALE (mygo dev -lang)
 		// chose one for the run.
 		if os.Getenv("MYGO_LOCALE") == "" {
@@ -515,6 +526,14 @@ func main() {
 		// A menu or a button changing a preference shows in the settings
 		// window.
 		m.s.OnPrefsChanged(m.prefsChanged)
+		// Claude Code's theme follows Mayoi's, as the setting asks, the
+		// system's light or dark too.
+		claudeSync.mu.Lock()
+		claudeSync.store = claudeThemeStore(settingsPath())
+		claudeSync.changed = func() { mygo.RunOnMain(m.claudeThemeChanged) }
+		claudeSync.mu.Unlock()
+		mygo.Theme.OnUpdated(func() { mygo.RunOnMain(m.syncClaudeTheme) })
+		m.syncClaudeTheme()
 		if stop, err := m.s.Watch(func(p settings.Prefs) { mygo.RunOnMain(func() { m.reload(p); m.cloud.changed() }) }); err == nil {
 			mygo.App.OnQuit(stop)
 		}
@@ -724,7 +743,7 @@ func (m *mayoi) openFolder(dir string, reuse bool) {
 		}
 	}
 	for _, w := range m.s.Windows {
-		if filepath.Clean(w.Folder) == dir && m.of(w) == nil {
+		if remote.Clean(w.Folder) == dir && m.of(w) == nil {
 			// As the last session left it.
 			m.openWindow(w).show()
 			return
@@ -809,6 +828,9 @@ func (m *mayoi) reload(p settings.Prefs) {
 	setHCConfig(p)
 	if p.Appearance != old.Appearance || p.Theme != old.Theme {
 		setThemeSource(themeSource(p.Theme, p.Appearance))
+	}
+	if appIconID(p.AppIcon) != appIconID(old.AppIcon) {
+		m.applyAppIcon()
 	}
 	if p.ProjectTabs != old.ProjectTabs {
 		m.projectTabsChanged()

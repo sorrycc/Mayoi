@@ -85,7 +85,7 @@ func (m *mayoi) serve(req cli.Request, reply func(cli.Reply)) {
 	if req.DisablePlugins && plugins != nil {
 		plugins.reg.SetSafe(true)
 		go plugins.reloadAll()
-		if len(req.Paths) == 0 && req.Run == nil && !req.List && req.Diff == nil && req.Remote == "" {
+		if len(req.Paths) == 0 && req.Run == nil && !req.List && req.Diff == nil && req.Merge == nil && req.Remote == "" {
 			reply(cli.Reply{Output: "Plugins are off until Mayoi starts again.\n"})
 			return
 		}
@@ -113,9 +113,40 @@ func (m *mayoi) serve(req cli.Request, reply func(cli.Reply)) {
 			return
 		}
 		a := h.a
-		h.do(func() { a.compareFiles(req.Diff[0], req.Diff[1]) })
+		h.do(func() {
+			a.compareFiles(req.Diff[0], req.Diff[1])
+			if req.Wait {
+				a.waitTabClosed(func() { reply(cli.Reply{}) })
+			}
+		})
 		h.show()
-		reply(cli.Reply{})
+		if !req.Wait {
+			reply(cli.Reply{})
+		}
+		return
+	case req.Merge != nil:
+		for _, p := range req.Merge[:2] {
+			if info, err := os.Stat(p); err != nil || !info.Mode().IsRegular() {
+				fail("%s is not a file", p)
+				return
+			}
+		}
+		h, err := m.target(req)
+		if err != nil {
+			fail("%v", err)
+			return
+		}
+		a := h.a
+		h.do(func() {
+			a.openMergeFiles(req.Merge[0], req.Merge[1], req.Merge[2], req.Merge[3])
+			if req.Wait {
+				a.waitTabClosed(func() { reply(cli.Reply{}) })
+			}
+		})
+		h.show()
+		if !req.Wait {
+			reply(cli.Reply{})
+		}
 		return
 	case req.List:
 		h, err := m.target(req)
@@ -417,12 +448,13 @@ func (a *app) waitClosed(done func()) {
 		done()
 		return
 	}
-	a.waits = append(a.waits, docWait{ed.document, done})
+	a.waits = append(a.waits, docWait{doc: ed.document, done: done})
 }
 
 // docWait is a mayoi --wait waiting for a document to close.
 type docWait struct {
 	doc  *document
+	tab  *colTab // the tab of a diff or a merge waited for, nil for a document's
 	done func()
 }
 
@@ -441,7 +473,7 @@ func (a *app) docClosed(d *document) {
 		a.logQueue = nil
 	}
 	a.waits = slices.DeleteFunc(a.waits, func(w docWait) bool {
-		if d == nil || w.doc == d {
+		if d == nil || w.doc == d && w.tab == nil {
 			w.done()
 			return true
 		}

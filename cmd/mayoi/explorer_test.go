@@ -81,11 +81,11 @@ func TestCompactExplorerFolders(t *testing.T) {
 	if err := tt.ChooseMenuItem("Rename…"); err != nil {
 		t.Fatal(err)
 	}
-	if a.prompt == nil || a.prompt.value != "example" {
-		t.Fatalf("rename did not target the last folder: %+v", a.prompt)
-	}
-	a.prompt = nil
 	hs.settle()
+	if r := a.treeRename; r == nil || r.path != leaf || r.draft != "example" {
+		t.Fatalf("rename did not target the last folder: %+v", r)
+	}
+	hs.key(0, ui.KeyEscape)
 	if err := tt.RightClick(packageChain); err != nil {
 		t.Fatal(err)
 	}
@@ -487,5 +487,31 @@ func TestExplorerMenuBelowTheFiles(t *testing.T) {
 	hs.settle()
 	if a.prompt == nil || a.prompt.hint != locales.InDir(a.relOrPath(a.root)) {
 		t.Fatalf("no new file prompt in the workspace: %+v", a.prompt)
+	}
+}
+
+func TestExplorerMarksLinks(t *testing.T) {
+	hs := newHarness(t, true)
+	hs.root = filepath.Join(t.TempDir(), "linked")
+	if err := os.MkdirAll(hs.path("real/inner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(hs.path("real/inner/a.go"), []byte("package a\n"), 0o644)
+	if err := os.Symlink("real", hs.path("dir")); err != nil {
+		t.Skip(err)
+	}
+	os.Symlink(filepath.Join("real", "inner", "a.go"), hs.path("file"))
+	hs.a.openFolder(hs.root)
+	hs.until("the links", func() bool { return hs.tt.HasText("file") })
+	a := hs.a
+	if !a.chainLink(hs.path("dir"), hs.path("dir")) || !a.chainLink(hs.path("file"), hs.path("file")) {
+		t.Fatal("a link is not marked")
+	}
+	if a.chainLink(hs.path("real"), hs.path("real")) {
+		t.Fatal("a folder is marked as a link")
+	}
+	// A compact row is marked when a folder of its chain is a link.
+	if !a.chainLink(hs.path("dir/inner"), hs.path("dir")) {
+		t.Fatal("a chain through a link is not marked")
 	}
 }

@@ -66,6 +66,31 @@ func TestBudgets(t *testing.T) {
 		// measure sets the window up and returns the frame to time.
 		measure func(t *testing.T, hs *harness) func()
 	}{
+		{"idle frame with column guides", 2 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
+			hs.a.settings.ColumnGuides = []int{80, 120}
+			bigDoc(hs)
+			return func() { step(hs.tt) }
+		}},
+		{"scroll frame with column guides", 5 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
+			hs.a.settings.ColumnGuides = []int{80, 120}
+			bigDoc(hs)
+			i := 0
+			return func() {
+				dy := float32(60)
+				if i/30%2 == 1 {
+					dy = -60
+				}
+				i++
+				hs.tt.Scroll(700, 400, 0, dy)
+				step(hs.tt)
+			}
+		}},
+		{"type frame with column guides", 4 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
+			hs.a.settings.ColumnGuides = []int{80, 120}
+			d := bigDoc(hs)
+			hs.place(d, 5000, 5000)
+			return func() { hs.tt.Type("a"); step(hs.tt) }
+		}},
 		{"idle frame", 2 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
 			bigDoc(hs)
 			return func() { step(hs.tt) }
@@ -143,6 +168,21 @@ func TestBudgets(t *testing.T) {
 			d := bigDoc(hs)
 			hs.place(d, 5000, 5000)
 			return func() { hs.tt.Type("a"); step(hs.tt) }
+		}},
+		// App-side mirrors currently refresh the document-wide paragraph cache.
+		// CI measured 6.26-9.40 ms; allow headroom for a shared runner.
+		{"type frame with snippet mirrors", 12 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
+			d := bigDoc(hs)
+			hs.place(d, 5000, 5000)
+			insertTestSnippet(hs, d, "${1:name} $1 ${2:value}$0")
+			t.Cleanup(func() { expectSnippetRanges(t, d) })
+			return func() {
+				hs.tt.Type("a")
+				step(hs.tt)
+				if d.snippet == nil {
+					t.Fatal("typing ended the snippet session")
+				}
+			}
 		}},
 		{"type frame with find open", 6 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
 			d := bigDoc(hs)

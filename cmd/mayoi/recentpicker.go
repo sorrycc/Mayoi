@@ -5,12 +5,14 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mayoi/internal/remote"
 	"mayoi/internal/workspace"
 	"mayoi/locales"
 )
 
 // recentPicker is the box of the recent folders, found by path: but the
-// window's, and those not on the disk.
+// window's, and those not on the disk. With project tabs it has the
+// window's own, and after the recent ones the projects of the rail.
 type recentPicker struct {
 	open  bool
 	query string
@@ -29,11 +31,37 @@ type recentPicker struct {
 func (a *app) openRecentPicker() {
 	r := &a.recents
 	*r = recentPicker{open: true, stale: true}
-	r.dirs = a.settings.RecentExcept(a.root)
+	r.dirs = a.recentDirs()
 	r.names = make([]string, len(r.dirs))
 	for i, dir := range r.dirs {
 		r.names[i] = shortenHome(dir)
 	}
+}
+
+// recentDirs are the folders of the box of the recent folders: the recent
+// ones but the window's, or with project tabs all of them, then the
+// projects of the rail not among them, in its order. Those are open, so
+// neither the disk nor a remote host is asked of them.
+func (a *app) recentDirs() []string {
+	if !a.settings.ProjectTabs {
+		return a.settings.RecentExcept(a.root)
+	}
+	dirs := a.settings.RecentExcept("")
+	seen := make(map[string]bool, len(dirs))
+	for _, d := range dirs {
+		seen[remote.Clean(d)] = true
+	}
+	for _, p := range a.host.railProjects() {
+		dir := p.folder()
+		if dir == "" {
+			continue
+		}
+		if key := remote.Clean(dir); !seen[key] {
+			seen[key] = true
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 func (a *app) closeRecentPicker() {
@@ -52,6 +80,10 @@ func (a *app) chooseRecent(i int, newWin bool) {
 	}
 	dir := r.dirs[r.results[i].Index]
 	a.closeRecentPicker()
+	if !newWin && a.folder() != "" && remote.Clean(dir) == remote.Clean(a.folder()) {
+		// The project shown, of the rail.
+		return
+	}
 	if newWin {
 		a.host.newWindow(dir)
 	} else {

@@ -20,6 +20,9 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/git"
+	"mayoi/internal/lsp"
+	"mayoi/internal/settings"
+	"mayoi/locales"
 )
 
 // galleryThemes are the themes of the gallery, "" for Mayoi's own.
@@ -37,6 +40,32 @@ var galleryStates = []struct {
 }{
 	{"empty", func(hs *harness) {}},
 	{"editor", func(hs *harness) { hs.a.openFile(hs.path("main.go"), true) }},
+	{"completion", func(hs *harness) {
+		hs.a.openFile(hs.path("main.go"), true)
+		hs.settle()
+		d := hs.a.activeEditor()
+		at := strings.Index(d.buf.String(), "fmt.Println") + 4
+		hs.place(d, at, at)
+		hs.a.completion = completionSuggest{ed: d, caret: at, from: at, current: func() bool { return true }, items: []lsp.CompletionItem{
+			{Label: "Print", Kind: 3, Detail: "func(a ...any) (n int, err error)"},
+			{Label: "Printf", Kind: 3, Detail: "func(format string, a ...any) (n int, err error)"},
+			{Label: "Println", Kind: 3, Detail: "func(a ...any) (n int, err error)"},
+		}}
+	}},
+	{"language-picker", func(hs *harness) {
+		hs.a.newFile()
+		hs.a.openLanguagePicker()
+	}},
+	{"language-picker-filtered", func(hs *harness) {
+		hs.a.newFile()
+		hs.a.openLanguagePicker()
+		hs.a.pluginPick.query = "json"
+	}},
+	{"language-picker-empty", func(hs *harness) {
+		hs.a.newFile()
+		hs.a.openLanguagePicker()
+		hs.a.pluginPick.query = "no-such-language-xyz"
+	}},
 	{"hover", func(hs *harness) {
 		hs.a.openFile(hs.path("main.go"), true)
 		hs.settle()
@@ -44,6 +73,20 @@ var galleryStates = []struct {
 		at := max(0, strings.Index(d.buf.String(), "func ")+5)
 		hs.place(d, at, at)
 		hs.a.hover = newHoverCard(d, "```go\nfunc main()\n```\n\n**main** runs the program, as `go run` does.\n\n- It takes no arguments\n- See [the docs](https://go.dev).", nil, d.sel[1])
+	}},
+	{"hover-diagnostics", func(hs *harness) {
+		h := withPlugins(hs, map[string]map[string]string{"lint": {"plugin.json": `{"name":"lint"}`}})
+		hs.a.openFile(hs.path("main.go"), true)
+		hs.settle()
+		d := hs.a.activeEditor()
+		at := max(0, strings.Index(d.buf.String(), "func ")+5)
+		hs.place(d, at, at)
+		snap := d.buf.Snapshot()
+		h.setDiagnosticList("lint", d.path, "gopls", false, []diagnostic{{
+			Range: textRange{positionOf(snap, at), positionOf(snap, at+4)}, Severity: "warning",
+			Message: "This declaration can be simplified.\nUse the suggested form to avoid an unnecessary allocation.", Code: "modernize",
+		}})
+		hs.a.hover = newHoverCard(d, "```go\nfunc main()\n```\n\nRuns the program.", nil, at)
 	}},
 	{"file-loading", func(hs *harness) {
 		hs.a.openFile(hs.path("main.go"), true)
@@ -139,6 +182,22 @@ var galleryStates = []struct {
 	}},
 	{"palette", func(hs *harness) { hs.a.run("go.commands") }},
 	{"no-match", func(hs *harness) { hs.a.openQuick("zzzz-nothing") }},
+	{"font-picker-no-match", func(hs *harness) {
+		w := newPrefsWindow(&mayoi{s: hs.a.settings, keys: hs.a.keys})
+		w.section = settings.CatFonts
+		w.families = visibleFontNames([]ui.FontFamily{{Name: "Sample Mono", Monospaced: true}})
+		hs.tt = ui.NewTester(w.view, 940, 680)
+		hs.tt.SetDark(hs.a.pal.dark)
+		hs.tt.SetLocale(i18n.Locale())
+		step(hs.tt)
+		w.firstH.SelectAll()
+		step(hs.tt)
+		hs.tt.Type("zzzz")
+		hs.tt.Frame()
+		if !hs.tt.HasText(locales.PrefsFontsNoMatches()) {
+			hs.t.Fatal("the font picker did not show an empty list")
+		}
+	}},
 	{"path-pending", func(hs *harness) {
 		hs.a.openQuick(hs.path("pending.go"))
 		p := &hs.a.quick.probe

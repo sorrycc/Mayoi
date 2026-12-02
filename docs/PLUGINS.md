@@ -164,7 +164,7 @@ languages plugins declare.
 | ----------------- | ---------------------------------------------------------------------------------------------- |
 | `commands`        | Commands in the command palette, the shortcuts editor and `mayoi run`. `arg` names what `mayoi run id=arg` gives. |
 | `keybindings`     | Shortcuts in keybindings.json's format. A plugin only gets keys that are free; see below.      |
-| `menus`           | `plugins` (the Plugins menu), `explorer/context` and `tab/context`, whose commands get the path |
+| `menus`           | `plugins` (the Plugins menu), `editor/context`, `explorer/context` and `tab/context`, whose commands get the path |
 | `settings`        | Settings under `plugins.<name>` in settings.json, edited on the Plugins page: `type` is `boolean`, `number`, `string` or `array` (of strings, typed as words apart), with `enum` for a choice |
 | `statusItems`     | Items of the status bar, `align` `left` or `right`, which the plugin fills                     |
 | `views`           | Views in the sidebar, beside Explorer, Search and Source Control, which the plugin renders     |
@@ -172,9 +172,10 @@ languages plugins declare.
 | `formatters`      | Formatters of `languages`, for **Format Document** and `formatOnSave`                          |
 | `webviews`        | Panels of HTML from the plugin's folder, in the sidebar                                        |
 | `themes`          | Themes, in Mayoi's format or VS Code's                                                         |
+| `iconThemes`      | File icon themes, in VS Code's format                                                          |
 | `languages`       | File `extensions` and `filenames`, the Chroma `lexer` that highlights them, and `lineComment`  |
 | `snippets`        | Snippets in VS Code's format, for a `language` or `*`                                          |
-| `terminalLinks`   | A `pattern` of links clicked in a terminal (URLs and paths), which runs `command` with the match |
+| `terminalLinks`   | A `pattern` of links clicked in a terminal (URLs and paths), which runs `command` with the match and `context.cwd` |
 | `languageServers` | Language servers: a `command`, its `args` and `initializationOptions`, for `languages`         |
 | `agents`          | Coding agents whose sessions the **Sessions** view lists and resumes; see below                 |
 
@@ -294,9 +295,25 @@ commands.register("example.inspect", async (arg, context) => {
 ```
 
 The context includes `source`, `windowId` and, when known, `document`, `version` and `position`.
-Sources are `command`, `tab/context`, `explorer/context`, `api` and `cli`.
+Sources are `command`, `editor/context`, `tab/context`, `explorer/context`, `api` and `cli`.
 A tab action gets the tab right-clicked, which need not be the active tab. Existing string arguments,
 including paths from context menus and values from `mayoi run`, remain the first argument.
+
+A `terminalLinks` command also gets `cwd`: the folder of the clicked terminal's shell, or the folder
+it started in when the shell reports none, as Mayoi uses to open a printed path. The match stays the
+first argument, so a relative path resolves against `cwd`:
+
+```ts
+commands.register("example.openReport", async (match, context) => {
+  const cwd = context?.cwd;
+  if (!cwd || /^\/(ssh|wsl):/.test(cwd)) return;
+  const file = match.startsWith("/") ? match : `${cwd}/${match}`;
+  // Hand file to a browser, or workspace.open(file).
+});
+```
+
+In a terminal of an SSH host or WSL folder, `cwd` is Mayoi's path there, `/ssh:host/path` or
+`/wsl:distro/path`, never a path of this machine.
 
 ### Files and programs on SSH hosts
 
@@ -418,6 +435,43 @@ or a VS Code color theme as it is, whose `colors` and `tokenColors` Mayoi maps t
 or a theme's id, as `claude`. The theme shows in **View → Theme → Color Theme…**, the settings window, and the command
 palette.
 
+A theme is always dark when its entry has `"dark": true` or its file says so (`"dark": true`, a VS Code `"type"` other
+than `light` or `hcLight`, or `"base": "dark"`); then **Appearance** is greyed out. A file that says neither follows the appearance.
+
+To ship one theme with a light and a dark palette, as Mayoi's own themes are, give its entry `darkPath` too:
+
+```jsonc
+"themes": [{ "id": "solarized.theme", "label": "Solarized", "path": "light.json", "darkPath": "dark.json" }]
+```
+
+`path` is then the light palette and `darkPath` the dark one, and **Light**, **Dark** and **Follow System** choose
+between them while the theme stays chosen; the editor and the terminals change with the system's appearance. Which
+file is read decides darkness, whatever the file's `dark`, `type` or `base` says; a `base` that is a theme's id takes
+that theme's palette of the same appearance. Such an entry can't also have `"dark": true`. When one of the files is
+missing or does not parse, that appearance falls back to Mayoi's own palette. Both paths are inside the plugin's
+folder.
+
+### File icon themes
+
+```jsonc
+"iconThemes": [{ "id": "material-icon-theme.default", "label": "Material Icon Theme", "path": "dist/material-icons.json" }]
+```
+
+The file is a file icon theme of VS Code as it is, so the file and the icons of a VS Code icon theme, in a plugin's
+folder with this entry, work in Mayoi: `iconDefinitions`, each an SVG file by its `iconPath` from the file's folder;
+`file`, `folder` and `folderExpanded`, the icons of the rest; `fileNames`, `fileExtensions`, `languageIds`,
+`folderNames` and `folderNamesExpanded`; and `light`, which changes any of them in light windows.
+
+A file takes the icon of its name, then of its extensions, `spec.ts` before `ts` for `a.spec.ts`, then of its language,
+by VS Code's ids of languages. A name may have the end of its path, as `docs/readme.md`, and names are matched in any
+case. An open folder the theme has no open icon of keeps its closed one. Icons that are a font's glyphs or PNGs, and
+`rootFolderNames` and `highContrast`, are left out: such files and folders take Mayoi's icons, as do those whose SVG
+does not parse, which the plugin's log tells.
+
+**View → Theme → File Icon Theme**, the settings window and the command palette choose the theme, which `iconTheme`
+keeps, and `iconThemeAssociations` gives files and folders other icons of it; see
+[SETTINGS.md](SETTINGS.md#the-rest).
+
 ### Languages and snippets
 
 ```jsonc
@@ -441,8 +495,20 @@ such as JSON; its names and aliases do not replace globally registered lexers.
 the calling plugin's language declaration before looking up built-in languages. Old manifests
 that only specify `lexer` retain their behavior.
 
-Snippets are VS Code's format, with tab stops,
-placeholders, choices and variables as `TM_FILENAME` and `CURRENT_YEAR`; **Selection → Insert Snippet…** inserts one.
+**Selection → Insert Snippet…** inserts a plugin snippet at the primary selection. Numbered tab stops and
+placeholders use VS Code's syntax, for example `Call(${3:name}, $3, ${9:value})$0`. Tab visits positive numbers
+in ascending order, Shift+Tab goes back, and repeated numbers share their initial value and subsequent edits.
+`$0` ends the session at the final position; without it, the final position is the end of the expanded text.
+Language server snippets use the same session, including completions that add imports in one undo step.
+
+An open completion list takes Tab and Esc first. Otherwise Esc ends the session, preserving the text; moving
+outside the current number's ranges, switching documents, adding cursors, undo/redo, or an edit that cannot be
+tracked within a placeholder ends it too. Ordinary indentation then resumes. Input methods update mirrors only
+when composition ends; Vim uses the session in Insert mode.
+
+Variables include `TM_FILENAME` and `CURRENT_YEAR`. Choices expand their first option without a picker. Nested
+placeholders retain text expansion but do not start a session; transforms are unsupported. This is a subset
+of VS Code's snippet syntax.
 
 ### Language servers
 

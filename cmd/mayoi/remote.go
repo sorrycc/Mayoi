@@ -346,7 +346,14 @@ func (a *app) remoteLoaded(d *document, path string, info fs.FileInfo, data []by
 	if !slices.Contains(a.docs, d) || d.path != path {
 		return
 	}
-	defer d.readDone()
+	// The read answers what waits for the document, unless the log read
+	// takes it over: that one answers them when it ends.
+	deferred := true
+	defer func() {
+		if deferred {
+			d.readDone()
+		}
+	}()
 	var enc *textEncoding
 	long := 0
 	if err == nil {
@@ -360,6 +367,9 @@ func (a *app) remoteLoaded(d *document, path string, info fs.FileInfo, data []by
 			// keeps the editor's guard, as the read decides.
 			d.logLongLine = errors.Is(err, errLongLine)
 			d.sync = syncIdle
+			// The log read answers what waits for the document: the
+			// deferred readDone here must not go first.
+			deferred = false
 			a.loadLog(d)
 			return
 		}

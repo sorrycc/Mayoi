@@ -1239,7 +1239,7 @@
   "searchReplaceQuestion": "{files} 個のファイルの {n} 件を {with} で置換しますか?",
   "searchReplacedIn": "{files} 個のファイルで {n} 件を置換しました",
   "searchResultsIn": "{files} 個のファイルに {n} 件の結果",
-  "searchWindowedDoc": "{name} はスキップしました: ウィンドウ単位で開いており、全体としての置換はできません",
+  "searchWindowedDocs": "{names} はスキップしました: ウィンドウ単位で開いており、全体としての置換はできません",
   "searchSearching": "検索中",
   "searchSearchingEllipsis": "検索中…",
   "searchToggleDetails": "検索の詳細の切り替え",

@@ -97,7 +97,14 @@ type document struct {
 	logProgress float32
 	logStop     chan struct{}
 	logSwap     bool
+	// logLongLine says the whole-file read under way was asked for by a
+	// line too long for the usual read, so a file too small to read
+	// whole keeps the editor's guard instead. logRevert says it was
+	// asked for by a revert: the file's text takes the document's
+	// changes, so the read installs even over a dirty document, and the
+	// view locks until it lands.
 	logLongLine bool
+	logRevert   bool
 	// logWhole says the document was read by the whole-file path, for a
 	// file over the log threshold: its text is the whole file.
 	logWhole bool

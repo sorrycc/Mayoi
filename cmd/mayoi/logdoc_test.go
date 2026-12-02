@@ -365,7 +365,7 @@ func TestLogDocSave(t *testing.T) {
 			for _, e := range tc.edits {
 				mustApplyEdit(t, l, e)
 			}
-			if _, _, err := l.saveTo(l.path, tc.crlf, l.editsCopy()); err != nil {
+			if _, _, err := l.saveTo(l.path, tc.crlf, l.editsCopy(), false); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(l.path)
@@ -409,7 +409,7 @@ func TestLogDocEditsMultibyte(t *testing.T) {
 	if at := l.lineAt(9); at != 2 {
 		t.Fatalf("lineAt(9) = %d, want 2", at)
 	}
-	if _, _, err := l.saveTo(l.path, false, l.editsCopy()); err != nil {
+	if _, _, err := l.saveTo(l.path, false, l.editsCopy(), false); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(l.path)
@@ -458,7 +458,7 @@ func TestLogDocSaveRefusesChangedFile(t *testing.T) {
 			l := openTestLog(t, "a\nb\nc\n")
 			mustApplyEdit(t, l, testEdit{2, 3, "B"})
 			tc.edit(t, l.path)
-			if _, _, err := l.saveTo(l.path, false, l.editsCopy()); err == nil {
+			if _, _, err := l.saveTo(l.path, false, l.editsCopy(), false); err == nil {
 				t.Fatal("saved over a file that changed")
 			}
 			data, err := os.ReadFile(l.path)
@@ -483,7 +483,7 @@ func TestLogDocSaveRebase(t *testing.T) {
 	// An edit made after the snapshot the save takes.
 	saved := l.editsCopy()
 	mustApplyEdit(t, l, testEdit{8, 13, "FOUR"})
-	_, nf, err := l.saveTo(l.path, false, saved)
+	_, nf, err := l.saveTo(l.path, false, saved, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +621,7 @@ func TestLogDocSaveAndWindowRace(t *testing.T) {
 			// The edits of the save are the document's as it is: the
 			// window builds and the takes move it under the saves.
 			saved := l.editsCopy()
-			_, nf, err := l.saveTo(l.path, false, saved)
+			_, nf, err := l.saveTo(l.path, false, saved, false)
 			if err != nil {
 				t.Errorf("saveTo: %v", err)
 				return

@@ -586,7 +586,6 @@ func TestLogWindowModeOpenSaveAsReload(t *testing.T) {
 		t.Fatal("the first window did not land")
 	}
 	// A line far past the window is had by a jump.
-	// A line far past the window is had by a jump.
 	hs.a.goToLine(15000, 1)
 	hs.settle()
 	if l := d.log; l.win.first > 15000-1 || l.win.first+l.win.lines <= 15000-1 {
@@ -633,6 +632,68 @@ func TestLogWindowModeOpenSaveAsReload(t *testing.T) {
 	}
 	if info, err := os.Stat(other); err != nil || d.stamp == nil || *d.stamp != *stampOf(info) {
 		t.Fatal("the reload did not take the file's stamp")
+	}
+	// The file changed on disk under a document with edits: the save
+	// asks, and Overwrite writes over the file whatever its stamp. The
+	// change appends, so the lines the document edited are still there.
+	sel = d.sel
+	d.edit(sel, textEdit{sel[0] + 4, sel[0] + 4, "MINE "})
+	step(hs.tt)
+	if !d.dirty() {
+		t.Fatal("the edit did not mark the document changed")
+	}
+	if f, err := os.OpenFile(other, os.O_APPEND|os.O_WRONLY, 0o600); err != nil {
+		t.Fatal(err)
+	} else {
+		f.WriteString("appended on disk\n")
+		f.Close()
+	}
+	hs.a.saveDoc(d.document, nil)
+	hs.settle()
+	if d.sync != syncConflict {
+		t.Fatalf("the save over a changed file did not ask, sync %d", d.sync)
+	}
+	hs.a.confirm.run()
+	hs.settle()
+	if d.sync != syncIdle {
+		t.Fatalf("the overwrite did not settle, sync %d", d.sync)
+	}
+	if data, err = os.ReadFile(other); err != nil || !strings.Contains(string(data), "MINE ") {
+		t.Fatal("the overwrite did not write the edit")
+	}
+}
+
+// A whole-file document's revert locks the view while the file is read
+// again, and then shows the file's text, not the edits let go.
+func TestLogModeRevertLocksAndReplaces(t *testing.T) {
+	hs := newHarness(t, true)
+	hs.a.settings.AutoSave = false
+	hs.a.settings.LargeFileModeMB = 1
+	path, _ := writeBigLog(t, hs.root, 20000, 100) // 2 MB
+	hs.a.openFile(path, true)
+	hs.until("the read", func() bool {
+		d := hs.a.activeEditor()
+		return d != nil && d.logWhole
+	})
+	d := hs.a.activeEditor()
+	d.edit(d.sel, textEdit{0, 0, "DISCARDED "})
+	step(hs.tt)
+	if !d.dirty() {
+		t.Fatal("the edit did not mark the document changed")
+	}
+	hs.a.revertLocal(d.document)
+	if !d.locked() || d.logSwap {
+		t.Fatal("the view stayed editable while the revert reads")
+	}
+	hs.until("the revert", func() bool { return d.sync != syncLoading })
+	if d.dirty() || strings.HasPrefix(d.buf.String(), "DISCARDED ") {
+		t.Fatal("the revert kept the edits, or left the document dirty")
+	}
+	if d.logRevert {
+		t.Fatal("the revert flag stayed set")
+	}
+	if info, err := os.Stat(path); err != nil || d.stamp == nil || *d.stamp != *stampOf(info) {
+		t.Fatal("the revert did not take the file's stamp")
 	}
 }
 

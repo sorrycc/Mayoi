@@ -1499,7 +1499,7 @@
   "searchReplaceQuestion": "Replace {n, plural, one {# occurrence} other {# occurrences}} in {files, plural, one {# file} other {# files}} with {with}?",
   "searchReplacedIn": "Replaced {n, plural, one {# occurrence} other {# occurrences}} in {files, plural, one {# file} other {# files}}",
   "searchResultsIn": "{n, plural, one {# result} other {# results}} in {files, plural, one {# file} other {# files}}",
-  "searchWindowedDoc": "Skipped {name}: it is open in windows, too large to replace in as a whole",
+  "searchWindowedDocs": "Skipped {names}: open in windows, too large to replace in as a whole",
   "searchSearching": "Searching",
   "searchSearchingEllipsis": "Searching…",
   "searchToggleDetails": "Toggle Search Details",

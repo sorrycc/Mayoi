@@ -103,7 +103,10 @@ func (a *app) nextSave(d *document) {
 		a.nextSave(d)
 		return
 	}
-	if d.buf.ByteLen() >= bigSaveBytes {
+	// A document read whole, of a file over the setting, saves in the
+	// background whatever its size now: that path asks before it writes
+	// over a file that changed on disk.
+	if d.buf.ByteLen() >= bigSaveBytes || d.logWhole {
 		a.writeWhole(d)
 		return
 	}

@@ -327,7 +327,8 @@ default keys for them. Folding keeps the current file's header in view. Expandin
 
 Only three unchanged lines show around each change. The rest fold into a row that says how many lines it hides, and a
 click opens it. Each run of changes starts with an `@@` header naming the lines and the block it is in, as Git writes
-it. **Show Full Files** in the breadcrumbs shows every line.
+it. **Show Full Files** in the breadcrumbs shows every line, and the diffs that follow open as it leaves this one;
+`diffFullFiles` in the settings sets it for every diff.
 
 Point at a run of changes, or choose a line of it, and its header offers to stage those changes alone, to unstage them
 when they are staged, or to discard them. Mayoi reads the index and the file again first, so it acts on them as they
@@ -384,7 +385,7 @@ text is always read-only. Staged and commit diffs have no **Edit** button and st
 file. A single commit's changes always list every file. Clicking a file in Source Control shows it; the next and previous file show the next or
 previous one, and the change navigation goes on into it as **diffCrossFiles** says, never scrolling into another
 file. The whole file shows by default. **Show Full Files** folds or unfolds unchanged lines, and Mayoi remembers the
-choice for the next diff in this mode. The tab is named after the file
+choice for the next diff, in this mode or any other: `diffFullFiles` in the settings sets it for every diff. The tab is named after the file
 shown. When the file shown is staged, discarded or committed, the next file of its group shows. With the diff focused, keys work as in a pager:
 
 | Key | Does |

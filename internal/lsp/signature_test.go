@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -101,5 +102,71 @@ func TestSignatureHelpResponses(t *testing.T) {
 				t.Fatalf("lost response fields: %+v", help)
 			}
 		})
+	}
+}
+
+func TestSignatureSnapshotCancellation(t *testing.T) {
+	w := &heldWriter{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		closed:  make(chan struct{}),
+	}
+	t.Cleanup(func() { w.Close() })
+	c := &Client{
+		in:        w,
+		documents: map[string]*syncedDocument{},
+		opening:   make(chan struct{}, 1),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() { _, err := c.OpenRequestContext(ctx, "file:///a.fake", "fake", "old"); done <- err }()
+	select {
+	case <-w.entered:
+	case <-time.After(time.Second):
+		t.Fatal("document write did not start")
+	}
+	queued, drop := context.WithCancel(context.Background())
+	drop()
+	if _, err := c.OpenRequestContext(queued, "file:///a.fake", "fake", "skipped"); err != context.Canceled {
+		t.Fatalf("queued synchronization: %v", err)
+	}
+	cancel()
+	go func() {
+		_, err := c.OpenRequestContext(context.Background(), "file:///a.fake", "fake", "new")
+		done <- err
+	}()
+	close(w.release)
+	for range 2 {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal("cancellation interrupted document write:", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("document synchronization did not finish")
+		}
+	}
+	if doc := c.documents["file:///a.fake"]; doc.text != "new" || doc.version != 2 || !doc.synced {
+		t.Fatalf("snapshot order: %+v", doc)
+	}
+	if err := c.Notify("next", nil); err != nil {
+		t.Fatal("cancellation closed the transport:", err)
+	}
+}
+
+func TestSignatureSnapshotDeadline(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	c := &Client{
+		in:        writer,
+		documents: map[string]*syncedDocument{},
+		opening:   make(chan struct{}, 1),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := c.OpenRequestContext(ctx, "file:///a.fake", "fake", "blocked"); err != context.DeadlineExceeded {
+		t.Fatalf("blocked synchronization: %v", err)
 	}
 }

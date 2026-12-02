@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -483,13 +484,68 @@ func insertSel(sel [2]int, at, n int) [2]int {
 	return out
 }
 
-// moveLines moves the lines of the selection up a line, or down.
+// moveLines moves the lines of all selections up or down, keeping
+// adjacent selected lines together.
 func moveLines(d *editor, down bool) {
-	snap := d.buf.Snapshot()
-	first, last := lineSpan(snap, d.sel)
-	lines := snap.LineCount()
-	if !down && first == 0 || down && last == lines-1 {
+	if d.locked() {
 		return
+	}
+	d.observe()
+	snap := d.buf.Snapshot()
+	all, p := d.spans()
+	var edits []textEdit
+	moved := false
+	for rest := all; len(rest) > 0; {
+		first, last := lineSpan(snap, [2]int{rest[0].anchor, rest[0].caret})
+		count := 1
+		for _, s := range rest[1:] {
+			lo, hi := lineSpan(snap, [2]int{s.anchor, s.caret})
+			if lo > last+1 {
+				break
+			}
+			last = max(last, hi)
+			count++
+		}
+		block := rest[:count]
+		rest = rest[count:]
+		edit, shift := moveLineBlock(snap, first, last, down)
+		if shift == 0 {
+			continue
+		}
+		moved = true
+		if edit.text != snap.Slice(edit.start, edit.end) {
+			edits = append(edits, edit)
+		}
+		for i := range block {
+			block[i].anchor += shift
+			block[i].caret += shift
+			block[i].goal = -1
+		}
+	}
+	if !moved {
+		return
+	}
+	// Swapping identical lines can move selections without editing the file.
+	if len(edits) == 0 {
+		d.column, d.added = nil, nil
+		d.selectSpans(all, p, false)
+		return
+	}
+	// Save the original selections for undo. Replacing a block as text
+	// does not map the selections inside it to their new positions.
+	d.hist.grouped(histStep{d.hist.snap, d.sel, slices.Clone(d.cursors)})
+	d.collapse()
+	d.applyEdits([2]int{all[p].anchor, all[p].caret}, edits)
+	if len(all) > 1 {
+		d.setSpans(all, p, false)
+	}
+}
+
+// moveLineBlock swaps a block with its neighbor and returns how far
+// the block moved in runes. A block at the edge stays in place.
+func moveLineBlock(snap ui.TextSnapshot, first, last int, down bool) (textEdit, int) {
+	if !down && first == 0 || down && last == snap.LineCount()-1 {
+		return textEdit{}, 0
 	}
 	bs, _ := snap.LineRange(first)
 	_, be := snap.LineRange(last)
@@ -497,14 +553,11 @@ func moveLines(d *editor, down bool) {
 	if down {
 		ns, ne := snap.LineRange(last + 1)
 		next := snap.Slice(ns, ne)
-		d.edit(shiftSel(d.sel, 0, utf8.RuneCountInString(next)+1),
-			textEdit{bs, ne, next + "\n" + block})
-		return
+		return textEdit{bs, ne, next + "\n" + block}, ne - ns + 1
 	}
-	ps, _ := snap.LineRange(first - 1)
-	prev := snap.Slice(ps, bs-1)
-	n := utf8.RuneCountInString(prev) + 1
-	d.edit(shiftSel(d.sel, 0, -n), textEdit{ps, be, block + "\n" + prev})
+	ps, pe := snap.LineRange(first - 1)
+	prev := snap.Slice(ps, pe)
+	return textEdit{ps, be, block + "\n" + prev}, ps - bs
 }
 
 // copyLines puts a copy of the lines of the selection above them, or

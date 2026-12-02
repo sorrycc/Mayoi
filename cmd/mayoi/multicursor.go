@@ -665,9 +665,10 @@ func (d *editor) typeAtAll(old, now ui.TextSnapshot, sel [2]int) bool {
 	a, b := min(sel[0], sel[1]), max(sel[0], sel[1])
 	left, right := a-start, end-b
 	d.sel = sel
-	all, p := d.spans()
+	// Selections are offsets into old, whose length spans must use.
 	d.buf.Restore(old)
 	d.hist.snap = d.buf.Snapshot()
+	all, p := d.spans()
 	d.typeSpans(all, p, left, right, ins, stepMade)
 	return true
 }
@@ -973,6 +974,8 @@ func (a *app) multiKey(d *editor, ev ui.InputEvent) bool {
 			dir = -1
 		}
 		return queue(func(d *editor) { a.moveSpans(d, moveVertical, dir, extend) })
+	case (k == ui.KeyUp || k == ui.KeyDown) && m == ui.Alt:
+		return false // the editor's line move takes all selections
 	case (k == ui.KeyHome || k == ui.KeyEnd) && base == 0:
 		dir := 1
 		if k == ui.KeyHome {

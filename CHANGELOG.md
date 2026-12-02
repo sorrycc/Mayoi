@@ -3,6 +3,12 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- Multi-selection edits with shorter text no longer leave old characters at the end of a file.
+- `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.
+- Moving identical lines leaves the file unmodified.
+
 ## 0.23.9
 
 - Diffs pair each edited line with its old line, so a line inserted mid-change no longer shifts the rest.

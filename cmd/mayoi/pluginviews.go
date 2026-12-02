@@ -997,8 +997,21 @@ func (a *app) newPluginWebview(win *mygo.Window, st *webviewState) (*mygo.WebVie
 	})
 	base := ""
 	if pl.Dir != "" {
-		base = (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(pl.Dir, path.Dir(st.contrib.Path))) + "/"}).String()
+		base = pluginBaseURL(pl.Dir, path.Dir(st.contrib.Path))
 	}
 	pg.LoadHTML(string(html), base)
 	return wv, nil
+}
+
+// pluginBaseURL is the URL that a plugin page at pagePath under dir
+// resolves its relative URLs against.
+func pluginBaseURL(dir, pagePath string) string {
+	p := filepath.ToSlash(filepath.Join(dir, pagePath))
+	// Three slashes: in file://C:/… the drive letter is the host, and
+	// WebView2 normalizes it to file:///C:/…, which no longer matches the
+	// filter LoadHTML serves the page with.
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p + "/"}).String()
 }

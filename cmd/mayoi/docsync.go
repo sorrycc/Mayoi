@@ -76,7 +76,7 @@ func (a *app) nextSave(d *document) {
 	}
 	format := slices.ContainsFunc(d.queued, func(w saveWaiter) bool { return w.format })
 	actions := slices.ContainsFunc(d.queued, func(w saveWaiter) bool { return w.actions })
-	if format || actions {
+	if d.log == nil && (format || actions) {
 		if ed := a.docEditor(d); ed != nil {
 			for i := range d.queued {
 				d.queued[i].format = false
@@ -94,9 +94,20 @@ func (a *app) nextSave(d *document) {
 	}
 	d.waiters, d.queued = d.queued, nil
 	a.trimOnSave(d, d.waiters)
+	if d.log != nil {
+		a.writeLog(d)
+		return
+	}
 	if remote.Is(d.path) {
 		a.writeRemote(d)
 		a.nextSave(d)
+		return
+	}
+	// A document read whole, of a file over the setting, saves in the
+	// background whatever its size now: that path asks before it writes
+	// over a file that changed on disk.
+	if d.buf.ByteLen() >= bigSaveBytes || d.logWhole {
+		a.writeWhole(d)
 		return
 	}
 	a.answerSaves(d, d.save())

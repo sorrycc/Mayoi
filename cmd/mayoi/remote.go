@@ -346,13 +346,33 @@ func (a *app) remoteLoaded(d *document, path string, info fs.FileInfo, data []by
 	if !slices.Contains(a.docs, d) || d.path != path {
 		return
 	}
-	defer d.readDone()
+	// The read answers what waits for the document, unless the log read
+	// takes it over: that one answers them when it ends.
+	deferred := true
+	defer func() {
+		if deferred {
+			d.readDone()
+		}
+	}()
 	var enc *textEncoding
 	long := 0
 	if err == nil {
 		data, enc, long, err = decodeDocument(path, data)
 	}
 	if err != nil {
+		if !remote.Is(path) && a.logThreshold() > 0 && (errors.Is(err, errLongLine) || errors.Is(err, remote.ErrTooLarge)) {
+			// A local file too long, or too large, for the usual read is
+			// read in the background instead: whole, or in windows when
+			// it is too big for that. A file too small to read whole
+			// keeps the editor's guard, as the read decides.
+			d.logLongLine = errors.Is(err, errLongLine)
+			d.sync = syncIdle
+			// The log read answers what waits for the document: the
+			// deferred readDone here must not go first.
+			deferred = false
+			a.loadLog(d)
+			return
+		}
 		d.sync, d.loadErr = syncLoadFailed, err
 		if !remote.Is(path) {
 			return // Keep local failures in their tabs with their context and retry.
@@ -790,6 +810,11 @@ func (a *app) loadingView(c *ui.Context, col *column, d *editor) {
 				ui.Icon(c, iconOpenFile).Size(16, 16)
 			}
 			ui.Text(c, locales.RemoteReading(d.name())).FontSize(13).TextColor(p.muted)
+			if d.document.logProgress > 0 {
+				// A file read whole, too big to read in a moment: how
+				// much of it is read.
+				ui.Progress(c.Key("log-progress"), float64(d.document.logProgress)).Height(4).Radius(0).Width(220)
+			}
 			if d.loadErr != nil {
 				ui.Text(c, d.loadErr.Error()).FontSize(12).TextColor(p.muted).MaxWidth(420)
 			}
@@ -828,6 +853,13 @@ func (a *app) shutdown() {
 	a.closePluginWindow()
 	a.loadsClosed = true
 	a.docClosed(nil)
+	a.logQueue = nil
+	for _, d := range a.docs {
+		if d.log != nil {
+			d.log.close()
+			d.log = nil
+		}
+	}
 	if a.tree != nil {
 		a.tree.Close()
 	}

@@ -244,6 +244,7 @@ func TestOpenRecentLeavesTerminalCtrlR(t *testing.T) {
 	}
 	hs := newHarness(t, true)
 	a, tt := hs.a, hs.tt
+	a.settings.LargeFileModeMB = 0 // the size split is not what this counts
 	a.openFile(hs.path("main.go"), true)
 	a.run("view.terminal")
 	hs.settle()

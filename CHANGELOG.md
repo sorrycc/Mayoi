@@ -5,6 +5,10 @@ needs a `## <version>` section here, or its build fails.
 
 ## 0.23.9
 
+- Local files over the new **Big Files Over** setting (32 MB by default) open in the background with a progress bar, whole and editable, and **Go to Line** and `Find` reach all of their text.
+- A line of any length in such a file shows in full; a file under the setting keeps the editor's guard against long lines.
+- Saving a big file that changed on disk since it was opened asks first: overwrite it, or take the file's text again.
+- A file past half a gigabyte, more than the editor holds whole, opens in windows of its lines; such a document keeps one caret, and Find in Files says when it skips replacing in it.
 - Diffs pair each edited line with its old line, so a line inserted mid-change no longer shifts the rest.
 - A big change splits into smaller ones that `]` `[`, the arrows and staging each take on their own.
 - The diff toolbar names its Layout, Whitespace and Highlight choices, and counts differences when wide.

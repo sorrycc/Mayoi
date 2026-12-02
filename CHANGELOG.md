@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- **Write Commit Message with AI** can use your own OpenAI-compatible endpoint, without signing in to Mon.
 - Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 - `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.
 - Moving identical lines leaves the file unmodified.

@@ -779,6 +779,27 @@ func TestClaudeThemeStaysOnTheMachine(t *testing.T) {
 	}
 }
 
+// The AI endpoint's key stays on its machine, while the endpoint itself
+// syncs.
+func TestAIAPIKeyStaysOnTheMachine(t *testing.T) {
+	p := Default().Prefs
+	p.AIBaseURL, p.AIAPIKey = "https://api.example/v1", "sk-secret"
+	synced := p.Synced()
+	if _, ok := synced["aiAPIKey"]; ok {
+		t.Error("aiAPIKey syncs")
+	}
+	if _, ok := synced["aiBaseURL"]; !ok {
+		t.Error("aiBaseURL stays back")
+	}
+	q, err := p.WithSynced(map[string]json.RawMessage{
+		"aiBaseURL": json.RawMessage(`"https://other.example/v1"`),
+		"aiAPIKey":  json.RawMessage(`"sk-other"`),
+	})
+	if err != nil || q.AIBaseURL != "https://other.example/v1" || q.AIAPIKey != "sk-secret" {
+		t.Errorf("endpoint %q, key %q, %v", q.AIBaseURL, q.AIAPIKey, err)
+	}
+}
+
 func TestColumnGuidesPreferences(t *testing.T) {
 	p := Default().Prefs
 	if len(p.ColumnGuides) != 0 || !p.IsDefaultKey("columnGuides") {

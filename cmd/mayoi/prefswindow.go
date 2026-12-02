@@ -870,7 +870,11 @@ func (w *prefsWindow) control(c *ui.Context, f settings.Field, raw json.RawMessa
 			w.fontPicker(c, f, v, buf, apply)
 			return
 		}
-		in := w.first(ui.TextInput(k, buf).Label(prefTitle(f.Key)).Width(240))
+		field := ui.TextInput(k, buf).Label(prefTitle(f.Key)).Width(240)
+		if f.Key == "aiAPIKey" {
+			field.Password()
+		}
+		in := w.first(field)
 		if ph := prefText("prefHint", f.Key); ph != prefKey("prefHint", f.Key) {
 			in.Placeholder(ph)
 		}

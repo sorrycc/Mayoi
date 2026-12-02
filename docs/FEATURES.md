@@ -216,7 +216,8 @@ tree, with a count of them. Files are grouped as merge changes, staged changes, 
   commits. With nothing staged, new files go along with their lines, but files that may hold secrets, as `.env` and
   keys, go by name only. The message streams into the box; click the button again to stop. Text already in the box goes along as
   notes to follow. **Git: Write Commit Message with AI** in the command palette does the same. It uses Mon's AI gateway
-  and your account's daily limit; the `aiModel` setting picks another of its models.
+  and your account's daily limit; the `aiModel` setting picks another of its models. Set `aiBaseURL` to an
+  OpenAI-compatible endpoint, with its `aiAPIKey`, to use that instead without signing in; the key stays on this machine.
 - The arrow beside the commit button has **Commit & Push**, **Amend Last Commit** (which fills in the last message) and
   **Undo Last Commit**, which takes the commit back but keeps its changes staged and its message in the box.
 - The **⋯** menu by the title has the commit commands, stage, unstage and discard all, fetch, pull and push, Refresh,

@@ -122,6 +122,8 @@ var Schema = []Field{
 	{Key: "scmAllBranches", Category: CatGit, Kind: KindBool},
 	{Key: "prDeleteBranch", Category: CatGit, Kind: KindBool},
 	{Key: "aiModel", Category: CatGit, Kind: KindText, Folder: true},
+	{Key: "aiBaseURL", Category: CatGit, Kind: KindText},
+	{Key: "aiAPIKey", Category: CatGit, Kind: KindText},
 	{Key: "aiSecretFiles", Category: CatGit, Kind: KindList},
 	{Key: "scmRepositoryOpen", Category: CatGit, Kind: KindBool, Memory: true},
 	{Key: "scmRemotes", Category: CatGit, Kind: KindBool, Memory: true},

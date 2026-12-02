@@ -120,6 +120,8 @@ takes its default.
 | `prDeleteBranch`        | `false`       | `true`, `false`                                             | **Merge** in a pull request's tab             |
 | `syncIgnored`           | none          | Keys, `"settings.json"`, `"keybindings.json"`               | The [settings sync](#settings-sync) panel      |
 | `aiModel`               | `""`          | `""` (`deepseek-flash`), or a model of the AI gateway       | Only this file                                 |
+| `aiBaseURL`             | `""`          | `""` (Mon's AI gateway), or an OpenAI-compatible endpoint   | Only this file                                 |
+| `aiAPIKey`              | `""`          | The key of the AI endpoint (kept on this machine)           | Only this file                                 |
 | `aiSecretFiles`         | none          | Patterns of files AI commit messages send by name only      | Only this file                                 |
 | `crashReports`          | `""`          | `""` (ask), `"always"`, `"never"`                           | **Don't ask again** when Mayoi asks           |
 | `usageStats`            | `true`        | `true`, `false`                                             | Only this file                                 |
@@ -355,8 +357,13 @@ differ in width lines them up only roughly.
 - **`scmAllBranches`** shows the commits of every branch and tag, not only those of the branch checked out.
 - **`prDeleteBranch`** has **Merge** in a pull request's tab delete its branch on GitHub once it merged, when the
   branch is of the same repository. The branch of the work tree stays.
-- **`aiModel`** is the model of Mon's AI gateway that writes commit messages, `deepseek-flash` when empty. The models
-  your account can use are listed at `https://mon.sorrycc.dev/api/v1/ai/v1/models`.
+- **`aiModel`** is the model that writes commit messages, of Mon's AI gateway or of `aiBaseURL`'s endpoint. Empty
+  picks `deepseek-flash` for Mon. The models your account can use are listed at
+  `https://mon.sorrycc.dev/api/v1/ai/v1/models`.
+- **`aiBaseURL`** is an OpenAI-compatible endpoint whose chat completions write commit messages instead of Mon, as
+  `https://api.openai.com/v1`. Empty keeps Mon, which needs a sign-in. A folder's `.mayoi/settings.json` can't set it.
+- **`aiAPIKey`** is the key that `aiBaseURL`'s endpoint takes. It stays on this machine and never syncs, as other
+  secrets do. Empty sends no key, as a local server may take none.
 - **`crashReports`** is what Mayoi does at launch with the crash logs of the last runs: `""` asks whether to send them
   to Mon, `"always"` sends them and `"never"` doesn't. A report is anonymous, never sent with your account's token,
   and has your home folder taken out, but not other paths, such as `/Volumes/...` or `/opt/...`. **Show Report** in

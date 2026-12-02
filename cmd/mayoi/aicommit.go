@@ -12,6 +12,7 @@ import (
 
 	"mayoi/internal/git"
 	"mayoi/internal/mon"
+	"mayoi/internal/openai"
 	"mayoi/locales"
 )
 
@@ -51,9 +52,10 @@ type aiWriting struct {
 	started bool
 }
 
-// writeMessage has Mon's AI write the commit message from the changes
-// that will be committed, into the box as it comes, or stops it writing.
-// The box's text, if any, goes to it as the author's notes.
+// writeMessage has the AI write the commit message from the changes that
+// will be committed, into the box as it comes, or stops it writing. The
+// box's text, if any, goes to it as the author's notes. The AI endpoint
+// of the settings writes it when set, Mon's AI gateway otherwise.
 func (a *gitContext) writeMessage() {
 	if !a.live() {
 		return
@@ -64,8 +66,10 @@ func (a *gitContext) writeMessage() {
 		g.writing = nil
 		return
 	}
+	prefs := a.app.prefs()
+	endpoint := strings.TrimSpace(prefs.AIBaseURL)
 	client := a.app.host.ai()
-	if client == nil {
+	if endpoint == "" && client == nil {
 		a.app.host.signIn()
 		return
 	}
@@ -73,8 +77,27 @@ func (a *gitContext) writeMessage() {
 		return
 	}
 	r, amend, notes, branch := g.repo, g.amend, strings.TrimSpace(g.message), a.branch()
-	model := cmp.Or(strings.TrimSpace(a.app.prefs().AIModel), aiModel)
-	secretFiles := a.app.prefs().AISecretFiles
+	model := strings.TrimSpace(prefs.AIModel)
+	secretFiles := prefs.AISecretFiles
+	var ask func(context.Context, string, func(string)) (string, error)
+	if endpoint != "" {
+		c := openai.New(endpoint, strings.TrimSpace(prefs.AIAPIKey))
+		ask = func(ctx context.Context, prompt string, onText func(string)) (string, error) {
+			return c.StreamChat(ctx, openai.Request{
+				Model: model, MaxTokens: aiMaxTokens, System: aiSystem,
+				Messages: []openai.Message{{Role: "user", Content: prompt}},
+			}, onText)
+		}
+	} else {
+		model = cmp.Or(model, aiModel)
+		c := client
+		ask = func(ctx context.Context, prompt string, onText func(string)) (string, error) {
+			return c.StreamMessage(ctx, mon.MessageRequest{
+				Model: model, MaxTokens: aiMaxTokens, System: aiSystem,
+				Messages: []mon.Message{{Role: "user", Content: prompt}},
+			}, onText)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), aiTimeout)
 	w := &aiWriting{cancel: cancel}
 	g.writing = w
@@ -96,10 +119,7 @@ func (a *gitContext) writeMessage() {
 			for _, c := range log {
 				recent = append(recent, c.Subject)
 			}
-			_, err = client.StreamMessage(ctx, mon.MessageRequest{
-				Model: model, MaxTokens: aiMaxTokens, System: aiSystem,
-				Messages: []mon.Message{{Role: "user", Content: messagePrompt(diff, staged, amend, branch, notes, recent)}},
-			}, func(s string) {
+			_, err = ask(ctx, messagePrompt(diff, staged, amend, branch, notes, recent), func(s string) {
 				a.app.post(func() {
 					if g.writing != w {
 						return
@@ -170,16 +190,15 @@ func cleanMessage(s string) string {
 // aiFailed says why the AI didn't write the message.
 func (a *app) aiFailed(err error) {
 	var limit *mon.RateLimitError
+	var olimit *openai.RateLimitError
 	switch {
 	case errors.Is(err, context.Canceled):
 	case errors.Is(err, mon.ErrUnauthorized):
 		a.host.aiSignedOut()
-	case errors.As(err, &limit) && limit.RetryAfter > 0 && limit.RetryAfter <= 2*time.Minute:
-		a.fail("%s", locales.AiLimitSoon(int((limit.RetryAfter+time.Second-1)/time.Second)))
-	case errors.As(err, &limit) && limit.RetryAfter > 0:
-		a.fail("%s", locales.AiLimitLater(time.Now().Add(limit.RetryAfter).Format("15:04")))
 	case errors.As(err, &limit):
-		a.fail("%s", locales.AiLimitReached(limit.Message))
+		a.aiLimit(limit.RetryAfter, limit.Message)
+	case errors.As(err, &olimit):
+		a.aiLimit(olimit.RetryAfter, olimit.Message)
 	case errors.Is(err, context.DeadlineExceeded):
 		a.fail("%s", locales.AiTimedOut())
 	default:
@@ -192,11 +211,24 @@ func (a *app) aiFailed(err error) {
 	}
 }
 
+// aiLimit says when the AI's limit lets it write again.
+func (a *app) aiLimit(retry time.Duration, reason string) {
+	switch {
+	case retry > 0 && retry <= 2*time.Minute:
+		a.fail("%s", locales.AiLimitSoon(int((retry+time.Second-1)/time.Second)))
+	case retry > 0:
+		a.fail("%s", locales.AiLimitLater(time.Now().Add(retry).Format("15:04")))
+	default:
+		a.fail("%s", locales.AiLimitReached(reason))
+	}
+}
+
 // writeButton is the button at the commit box's corner that has the AI
-// write the message, or stop writing it, shown while signed in.
+// write the message, or stop writing it, shown while signed in or with an
+// AI endpoint of the settings.
 func (a *gitContext) writeButton(c *ui.Context) {
 	g := a.git
-	if a.app.host.ai() == nil && g.writing == nil {
+	if g.writing == nil && strings.TrimSpace(a.app.prefs().AIBaseURL) == "" && a.app.host.ai() == nil {
 		return
 	}
 	p := a.app.pal

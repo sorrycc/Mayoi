@@ -16626,14 +16626,54 @@ func (msgs Messages) PrefTitleAiModel() string {
 	return Catalog.Format(msgs.locale, "prefTitleAiModel", nil)
 }
 
-// PrefDescAiModel says "The model of Mon's AI gateway that writes commit messages."
+// PrefDescAiModel says "The model that writes commit messages, of Mon's AI gateway or the AI endpoint."
 // in the language the app shows.
 func PrefDescAiModel() string { return In(i18n.Locale()).PrefDescAiModel() }
 
-// PrefDescAiModel says "The model of Mon's AI gateway that writes commit messages."
+// PrefDescAiModel says "The model that writes commit messages, of Mon's AI gateway or the AI endpoint."
 // in the language of msgs.
 func (msgs Messages) PrefDescAiModel() string {
 	return Catalog.Format(msgs.locale, "prefDescAiModel", nil)
+}
+
+// PrefTitleAiBaseURL says "AI Endpoint"
+// in the language the app shows.
+func PrefTitleAiBaseURL() string { return In(i18n.Locale()).PrefTitleAiBaseURL() }
+
+// PrefTitleAiBaseURL says "AI Endpoint"
+// in the language of msgs.
+func (msgs Messages) PrefTitleAiBaseURL() string {
+	return Catalog.Format(msgs.locale, "prefTitleAiBaseURL", nil)
+}
+
+// PrefDescAiBaseURL says "An OpenAI-compatible endpoint that writes commit messages instead of Mon, as https://api.openai.com/v1."
+// in the language the app shows.
+func PrefDescAiBaseURL() string { return In(i18n.Locale()).PrefDescAiBaseURL() }
+
+// PrefDescAiBaseURL says "An OpenAI-compatible endpoint that writes commit messages instead of Mon, as https://api.openai.com/v1."
+// in the language of msgs.
+func (msgs Messages) PrefDescAiBaseURL() string {
+	return Catalog.Format(msgs.locale, "prefDescAiBaseURL", nil)
+}
+
+// PrefTitleAiAPIKey says "AI Endpoint Key"
+// in the language the app shows.
+func PrefTitleAiAPIKey() string { return In(i18n.Locale()).PrefTitleAiAPIKey() }
+
+// PrefTitleAiAPIKey says "AI Endpoint Key"
+// in the language of msgs.
+func (msgs Messages) PrefTitleAiAPIKey() string {
+	return Catalog.Format(msgs.locale, "prefTitleAiAPIKey", nil)
+}
+
+// PrefDescAiAPIKey says "The key of the AI endpoint. It stays on this machine, never synced."
+// in the language the app shows.
+func PrefDescAiAPIKey() string { return In(i18n.Locale()).PrefDescAiAPIKey() }
+
+// PrefDescAiAPIKey says "The key of the AI endpoint. It stays on this machine, never synced."
+// in the language of msgs.
+func (msgs Messages) PrefDescAiAPIKey() string {
+	return Catalog.Format(msgs.locale, "prefDescAiAPIKey", nil)
 }
 
 // PrefTitleAiSecretFiles says "Secret Files for AI"
@@ -17234,6 +17274,16 @@ func PrefHintAiModel() string { return In(i18n.Locale()).PrefHintAiModel() }
 // in the language of msgs.
 func (msgs Messages) PrefHintAiModel() string {
 	return Catalog.Format(msgs.locale, "prefHintAiModel", nil)
+}
+
+// PrefHintAiBaseURL says "https://api.openai.com/v1"
+// in the language the app shows.
+func PrefHintAiBaseURL() string { return In(i18n.Locale()).PrefHintAiBaseURL() }
+
+// PrefHintAiBaseURL says "https://api.openai.com/v1"
+// in the language of msgs.
+func (msgs Messages) PrefHintAiBaseURL() string {
+	return Catalog.Format(msgs.locale, "prefHintAiBaseURL", nil)
 }
 
 // MenuPlugins says "Plugins"

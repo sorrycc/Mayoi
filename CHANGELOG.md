@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Diffs remember **Show Full Files**, and `diffFullFiles` sets it for every diff, whole or folded.
 - Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 - `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.
 - Moving identical lines leaves the file unmodified.

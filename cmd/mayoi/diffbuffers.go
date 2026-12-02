@@ -54,7 +54,7 @@ func (b *bufferComparison) fixed(side int) bool { return b.ids[side] == 0 }
 func (a *app) openBufferCompare(b bufferComparison, path string) *diffView {
 	a.nextID++
 	b.key = strconv.Itoa(a.nextID)
-	v := newBufferCompareView(parseDiffLayout(a.settings.DiffLayout), b)
+	v := a.openedDiff(newBufferCompareView(parseDiffLayout(a.settings.DiffLayout), b))
 	f := v.files[0]
 	f.path, f.peerPath = path, path
 	a.captureBuffers(f)
@@ -76,7 +76,7 @@ func (b *bufferComparison) swap() {
 
 func newBufferCompareView(layout diffLayout, sources bufferComparison) *diffView {
 	v := newDiffView(layout)
-	v.local, v.full = true, true
+	v.local = true
 	v.files = []*diffFile{{base: diffBuffers, buffers: &sources, gitStale: true}}
 	v.near = [2]int{0, 1}
 	return v
@@ -235,7 +235,7 @@ func (h *pluginHost) showBufferDiff(raw json.RawMessage) (any, error) {
 		if args.Layout != "" {
 			layout = parseDiffLayout(args.Layout)
 		}
-		v := newBufferCompareView(layout, bufferComparison{ids: [2]int{left.id, right.id}})
+		v := a.openedDiff(newBufferCompareView(layout, bufferComparison{ids: [2]int{left.id, right.id}}))
 		a.captureBuffers(v.files[0])
 		col := a.fileColumn()
 		at := a.addTab(col, min(col.active+1, len(col.tabs)), &colTab{diff: v})

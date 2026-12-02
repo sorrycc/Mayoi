@@ -22168,6 +22168,56 @@ func (msgs Messages) PrefOptDiffFilesOne() string {
 	return Catalog.Format(msgs.locale, "prefOptDiffFilesOne", nil)
 }
 
+// PrefTitleDiffFullFiles says "Show Full Files"
+// in the language the app shows.
+func PrefTitleDiffFullFiles() string { return In(i18n.Locale()).PrefTitleDiffFullFiles() }
+
+// PrefTitleDiffFullFiles says "Show Full Files"
+// in the language of msgs.
+func (msgs Messages) PrefTitleDiffFullFiles() string {
+	return Catalog.Format(msgs.locale, "prefTitleDiffFullFiles", nil)
+}
+
+// PrefDescDiffFullFiles says "Whether a diff shows every unchanged line or folds them around each change. Show Full Files in a diff changes this."
+// in the language the app shows.
+func PrefDescDiffFullFiles() string { return In(i18n.Locale()).PrefDescDiffFullFiles() }
+
+// PrefDescDiffFullFiles says "Whether a diff shows every unchanged line or folds them around each change. Show Full Files in a diff changes this."
+// in the language of msgs.
+func (msgs Messages) PrefDescDiffFullFiles() string {
+	return Catalog.Format(msgs.locale, "prefDescDiffFullFiles", nil)
+}
+
+// PrefDefaultDiffFullFiles says "Whole file, one at a time"
+// in the language the app shows.
+func PrefDefaultDiffFullFiles() string { return In(i18n.Locale()).PrefDefaultDiffFullFiles() }
+
+// PrefDefaultDiffFullFiles says "Whole file, one at a time"
+// in the language of msgs.
+func (msgs Messages) PrefDefaultDiffFullFiles() string {
+	return Catalog.Format(msgs.locale, "prefDefaultDiffFullFiles", nil)
+}
+
+// PrefOptDiffFullFilesAlways says "Always"
+// in the language the app shows.
+func PrefOptDiffFullFilesAlways() string { return In(i18n.Locale()).PrefOptDiffFullFilesAlways() }
+
+// PrefOptDiffFullFilesAlways says "Always"
+// in the language of msgs.
+func (msgs Messages) PrefOptDiffFullFilesAlways() string {
+	return Catalog.Format(msgs.locale, "prefOptDiffFullFilesAlways", nil)
+}
+
+// PrefOptDiffFullFilesNever says "Never"
+// in the language the app shows.
+func PrefOptDiffFullFilesNever() string { return In(i18n.Locale()).PrefOptDiffFullFilesNever() }
+
+// PrefOptDiffFullFilesNever says "Never"
+// in the language of msgs.
+func (msgs Messages) PrefOptDiffFullFilesNever() string {
+	return Catalog.Format(msgs.locale, "prefOptDiffFullFilesNever", nil)
+}
+
 // ClaudeThemeReplaced says "Replaced Claude Code's theme {theme}. Turning this off brings it back."
 // in the language the app shows.
 func ClaudeThemeReplaced(theme string) string { return In(i18n.Locale()).ClaudeThemeReplaced(theme) }

@@ -322,3 +322,49 @@ func TestDiffOneFileRemembersFullFilesAfterRestart(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffFullFilesSetting: Show Full Files in a diff is remembered by the
+// diffs that follow, kept in diffFullFiles, which has every diff open whole
+// or folded; left empty, the whole file shows in one file at a time, as it
+// was last folded.
+func TestDiffFullFilesSetting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	a := &app{settings: settings.Load(path)}
+	if a.openedDiff(newDiffView(layoutAuto)).full {
+		t.Fatal("a diff opens showing every line")
+	}
+	a.setDiffFull(a.openedDiff(newDiffView(layoutAuto)), true)
+	if got := a.prefs().DiffFullFiles; got != "always" {
+		t.Fatalf("diffFullFiles = %q after showing the full file", got)
+	}
+	if !a.openedDiff(newDiffView(layoutAuto)).full {
+		t.Fatal("the next diff opens folded")
+	}
+	a.setDiffFull(a.openedDiff(newDiffView(layoutAuto)), false)
+	if a.openedDiff(newDiffView(layoutAuto)).full {
+		t.Fatal("the next diff opens whole")
+	}
+	a.settings.Flush()
+	a.settings = settings.Load(path)
+	if got := a.prefs().DiffFullFiles; got != "never" {
+		t.Fatalf("diffFullFiles = %q after reopening", got)
+	}
+	a.settings.DiffFiles = "one"
+	a.settings.DiffFullFiles = "always"
+	if !a.openedDiff(newDiffView(layoutAuto)).full {
+		t.Fatal("one file at a time folded with diffFullFiles always")
+	}
+	a.settings.DiffFullFiles = "never"
+	if a.openedDiff(newDiffView(layoutAuto)).full {
+		t.Fatal("one file at a time whole with diffFullFiles never")
+	}
+	a.settings.DiffFullFiles = ""
+	a.settings.DiffOneFileFolded = false
+	if !a.openedDiff(newDiffView(layoutAuto)).full {
+		t.Fatal("one file at a time folded first")
+	}
+	a.settings.DiffOneFileFolded = true
+	if a.openedDiff(newDiffView(layoutAuto)).full {
+		t.Fatal("one file at a time whole after folding it")
+	}
+}

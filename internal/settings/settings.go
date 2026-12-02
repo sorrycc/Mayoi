@@ -203,6 +203,10 @@ type Prefs struct {
 	// DiffFiles is how many files a diff shows at once: "" every file
 	// changed, one after another, or "one" the file chosen alone.
 	DiffFiles string `json:"diffFiles,omitempty"`
+	// DiffFullFiles is whether diffs show every unchanged line, rather
+	// than folding them around each change: "always", "never", or "" as
+	// each view does by itself, the whole file in One File at a Time.
+	DiffFullFiles string `json:"diffFullFiles,omitempty"`
 	// DiffEditMode is the default edit mode for local Changes and
 	// Untracked diffs. It defaults to false; manual toggles affect
 	// only the current diff file without changing this preference.

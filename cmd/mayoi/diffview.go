@@ -117,10 +117,24 @@ func (v *diffView) commitDetail() bool {
 	return cm != nil && cm.pr == nil && cm.from == ""
 }
 
-// openedDiff returns v with the last fold choice when it shows one file at a time.
+// openedDiff returns v showing every unchanged line as the diffFullFiles
+// setting says: "always" in every diff, "never" in none, or, when empty,
+// in one file at a time, as the last fold choice there was.
 func (a *app) openedDiff(v *diffView) *diffView {
-	v.full = a.oneFileIn(v) && !a.settings.DiffOneFileFolded
+	v.full = a.diffFullFileOf(v)
 	return v
+}
+
+// diffFullFileOf reports whether v opens showing every unchanged line, as
+// the diffFullFiles setting says.
+func (a *app) diffFullFileOf(v *diffView) bool {
+	switch a.prefs().DiffFullFiles {
+	case "always":
+		return true
+	case "never":
+		return false
+	}
+	return a.oneFileIn(v) && !a.settings.DiffOneFileFolded
 }
 
 // diffHighlight is how a diff shows what changed within a line: the
@@ -857,7 +871,7 @@ func (a *app) compareLocalFiles() {
 func (a *app) compareFiles(left, right string) {
 	col := a.column()
 	at := min(col.active+1, len(col.tabs))
-	v := newLocalCompareView(parseDiffLayout(a.settings.DiffLayout), left, right)
+	v := a.openedDiff(newLocalCompareView(parseDiffLayout(a.settings.DiffLayout), left, right))
 	at = a.addTab(col, at, &colTab{diff: v})
 	a.activate(col, at, true)
 }
@@ -3132,7 +3146,7 @@ func (a *app) swapSides(v *diffView) {
 	default:
 		nv = newLocalCompareView(v.layout, v.files[0].peerPath, v.files[0].path)
 	}
-	nv.repoRoot, nv.wrap = v.repoRoot, v.wrap
+	nv.repoRoot, nv.wrap, nv.full = v.repoRoot, v.wrap, v.full
 	for _, col := range a.cols {
 		for i, t := range col.tabs {
 			if t.diff == v {
@@ -3174,11 +3188,11 @@ func (a *app) setDiffFiles(v *diffView, one bool) {
 		a.settings.DiffFiles = ""
 		if one {
 			a.settings.DiffFiles = "one"
-			// Use the last fold choice for the single-file layout.
+			// Use the setting's fold choice for the single-file layout.
 			for _, col := range a.cols {
 				for _, t := range col.tabs {
 					if t.diff != nil && oneFileFits(t.diff) {
-						t.diff.full = !a.settings.DiffOneFileFolded
+						t.diff.full = a.diffFullFileOf(t.diff)
 						t.diff.changed()
 					}
 				}
@@ -3189,9 +3203,18 @@ func (a *app) setDiffFiles(v *diffView, one bool) {
 	a.rememberTabs()
 }
 
-// setDiffFull shows every unchanged line of a diff, or folds them again.
+// setDiffFull shows every unchanged line of a diff, or folds them again,
+// as the diffFullFiles setting has the next diffs open. The choice in one
+// file at a time is kept for when the setting leaves it to the view.
 func (a *app) setDiffFull(v *diffView, full bool) {
 	a.keepTopRow(v, func() { v.full = full })
+	key := "never"
+	if full {
+		key = "always"
+	}
+	if a.prefs().DiffFullFiles != key {
+		a.setPref("diffFullFiles", func(p *settings.Prefs) { p.DiffFullFiles = key })
+	}
 	if a.oneFileIn(v) {
 		a.settings.DiffOneFileFolded = !full
 		a.settings.Changed()

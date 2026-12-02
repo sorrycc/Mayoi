@@ -105,6 +105,7 @@ takes its default.
 | `blame`                 | `true`        | `true`, `false`                                             | **Git → Inline Blame**                         |
 | `diffLayout`            | `""`          | `""` (side by side when wide enough), `"split"`, `"inline"` | A diff's **Layout** button                     |
 | `diffFiles`             | `""`          | `""` (every file in one scroll), `"one"` (one file at a time, not in a commit's changes) | A diff's **Layout** menu                   |
+| `diffFullFiles`         | `""`          | `""` (the whole file in One File at a Time), `"always"`, `"never"` | A diff's **Show Full Files** button        |
 | `diffEditMode`          | `false`       | `true`, `false`                                                | **Settings → Diffs and Merges**            |
 | `diffHistoryOnly`       | `true`        | `true`, `false`                                                | A diff's **Only Selected Paths** button    |
 | `diffCrossFiles`        | `""`          | `""` (say it, and cross on one more step), `"always"`, `"never"` | Only this file                            |
@@ -523,7 +524,7 @@ window, choose the folder in the menu at the top right: it lists only the prefer
 beside one returns it to your setting.
 
 A folder can set these: `autoSave`, `wordWrap`, `columnGuides`, `trimTrailingWhitespace`, `jsonlMode`, `searchFollowSymlinks`, `markdownMode`, `previewMermaid`, `previewMath`,
-`terminalCopyOnSelect`, `diffHighlight`, `diffWhitespace`, `diffContext`, `diffCrossFiles`, `mergeAutoApply`,
+`terminalCopyOnSelect`, `diffHighlight`, `diffWhitespace`, `diffContext`, `diffFullFiles`, `diffCrossFiles`, `mergeAutoApply`,
 `blame`, `aiModel`, `vim`, `vimCtrlKeys`, `formatOnSave`, `organizeImportsOnSave`, `fixAllOnSave` and `formatters`.
 
 ```json

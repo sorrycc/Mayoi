@@ -75,3 +75,41 @@ func TestPluginFormatterNoChange(t *testing.T) {
 		})
 	}
 }
+
+func TestPluginFormatterEmptyTextViews(t *testing.T) {
+	hs, d := formatterResultHarness(t, `""`)
+	hs.a.split(false)
+	hs.settle()
+	o := hs.a.activeEditor()
+	hs.place(o, 2, len([]rune(formatterOriginalText)))
+	done := false
+	hs.a.format(d, time.Second, false, func() { done = true })
+	hs.until("the formatter result", func() bool { return done })
+	if o == d || d.buf.String() != "" || o.sel != [2]int{} {
+		t.Fatalf("empty result left %q, other view's selection %v", d.buf.String(), o.sel)
+	}
+	d.undo()
+	d.redo()
+	if d.buf.String() != "" || !d.dirty() {
+		t.Fatalf("redo left %q, dirty %v", d.buf.String(), d.dirty())
+	}
+}
+
+func TestPluginFormatterEmptyTextUntitled(t *testing.T) {
+	hs, _ := formatterResultHarness(t, `""`)
+	hs.a.newFile()
+	hs.settle()
+	d := hs.a.activeEditor()
+	d.language = "markdown"
+	d.edit(d.sel, textEdit{0, 0, "draft"})
+	done := false
+	hs.a.format(d, time.Second, false, func() { done = true })
+	hs.until("the formatter result", func() bool { return done })
+	if d.buf.String() != "" || d.dirty() {
+		t.Fatalf("empty result left %q, dirty %v", d.buf.String(), d.dirty())
+	}
+	d.undo()
+	if d.buf.String() != "draft" || !d.dirty() {
+		t.Fatalf("undo restored %q, dirty %v", d.buf.String(), d.dirty())
+	}
+}

@@ -3,7 +3,7 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
-## Unreleased
+## 0.23.10
 
 - Editable diffs support multiple cursors and selections for typing, deletion and clipboard edits.
 - Fix missing word highlights when the selected word scrolls out of view.

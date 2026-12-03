@@ -353,6 +353,9 @@ languages.registerFormatter("prettier.format", async (doc, { tabSize, insertSpac
 });
 ```
 
+Return a string to replace the document, including `""` to clear it, or an array of edits.
+Return `null` or `undefined` to leave the document unchanged.
+
 **Selection → Format Document** (⇧⌥F) formats with it. With `formatOnSave` on for the language, saving by hand formats
 first, for up to 1.5 seconds; past that, the file saves as it is. Auto save does not format.
 

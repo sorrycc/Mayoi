@@ -230,8 +230,8 @@ declare module "mayoi" {
     /** Clears the plugin's diagnostics of a file, or of every file. */
     clearDiagnostics(path?: string): Promise<void>;
     /**
-     * Formats documents for a formatter of plugin.json: returns the whole new text, or edits,
-     * or null to leave it as it is.
+     * Formats documents for a formatter of plugin.json: returns the whole new text, "" to clear
+     * it, or edits, or null or undefined to leave it as it is.
      */
     registerFormatter(
       id: string,

@@ -601,17 +601,50 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			// its lines go.
 			d.measureWidest()
 		}
-		if m := &d.measured; !wrap && (m.version != snap.Version() || m.first != first || m.last != last) {
-			m.version, m.first, m.last = snap.Version(), first, last
-			for i := first; i <= last; i++ {
-				s, e := snap.LineRange(i)
-				if e-s > d.widest {
-					d.widest = max(d.widest, columns(snap.Slice(s, e)))
+		if m := &d.measured; !wrap {
+			sameText := m.version == snap.Version() && m.font == f
+			if !sameText || first < m.lo || last > m.hi {
+				if (m.version != snap.Version() && d.widestVersion == snap.Version()) || m.font != f {
+					// Reset the shaped max width after a full re-measure or font change
+					// so deleting a long line narrows the sideways scroll again.
+					m.width = 0
+				}
+				prevLo, prevHi := m.lo, m.hi
+				maxColsPerRune := max(2, tabWidth())
+				maxShapedPerRune := max(float32(maxColsPerRune), 4) * f.charW
+				for i := first; i <= last; i++ {
+					if sameText && i >= prevLo && i <= prevHi {
+						continue
+					}
+					s, e := snap.LineRange(i)
+					if e == s {
+						continue
+					}
+					n := e - s
+					needCols := n*maxColsPerRune > d.widest
+					needShape := float32(n)*maxShapedPerRune > max(float32(d.widest)*f.charW, m.width)
+					if !needCols && !needShape {
+						continue
+					}
+					line := snap.Slice(s, e)
+					if needCols {
+						d.widest = max(d.widest, displayColumns(line))
+					}
+					if needShape && !isASCII(line) {
+						m.width = max(m.width, f.width(line))
+					}
+				}
+				m.version, m.font = snap.Version(), f
+				if !sameText || prevHi < prevLo || first > prevHi+1 || last < prevLo-1 {
+					m.lo, m.hi = first, last
+				} else {
+					m.lo, m.hi = min(prevLo, first), max(prevHi, last)
 				}
 			}
 		}
 		if !wrap {
-			contentW = max(view.W, textX+float32(d.widest)*f.charW+textPadR)
+			textW := max(float32(d.widest)*f.charW, d.measured.width)
+			contentW = max(view.W, textX+textW+textPadR)
 		}
 		if contentW > 0 {
 			area.Width(contentW)

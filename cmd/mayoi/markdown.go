@@ -638,6 +638,32 @@ func isDashLine(seg text.Segment, source []byte) bool {
 	return s != "" && strings.Trim(s, "- ") == ""
 }
 
+// listDashParser is Goldmark's list parser, opening an empty item on a
+// line of a single - alone under the text of an item of a list, as an
+// item is started there with Enter and Tab. Goldmark, as CommonMark, lets
+// no empty item end a paragraph, and takes the - for a setext heading's
+// underline, which made the item's text a heading. A longer line of -, or
+// one of =, is still an underline, and a - under text outside a list is.
+type listDashParser struct {
+	parser.BlockParser
+}
+
+func (listDashParser) Trigger() []byte { return []byte{'-'} }
+
+func (p listDashParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	if _, ok := parent.(*ast.ListItem); !ok {
+		return nil, parser.NoChildren
+	}
+	if last := pc.LastOpenedBlock().Node; !ast.IsParagraph(last) || last.Parent() != parent {
+		return nil, parser.NoChildren
+	}
+	line, _ := reader.PeekLine()
+	if strings.TrimSpace(string(line)) != "-" {
+		return nil, parser.NoChildren
+	}
+	return ast.NewList('-'), parser.HasChildren
+}
+
 // mathBlockParsers are Goldmark's block parsers, but for the setext heading
 // and the thematic break, which know of a display formula that stays whole:
 // a line of = alone is a heading's underline, and a line of --- a rule, and
@@ -702,6 +728,13 @@ func markdownParser(math bool) parser.Parser {
 		blocks = mathBlockParsers()
 		table = mathTableTransformer{table}
 	}
+	// Before the setext heading's parser, and as it, leaving a - inside a
+	// display formula to the formula.
+	dash := parser.BlockParser(listDashParser{parser.NewListParser()})
+	if math {
+		dash = mathGuardParser{dash}
+	}
+	blocks = append(blocks, util.Prioritized(dash, 99))
 	return parser.NewParser(
 		parser.WithBlockParsers(append(
 			blocks, util.Prioritized(extension.NewFootnoteBlockParser(), 999))...),

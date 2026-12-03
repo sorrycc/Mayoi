@@ -6,6 +6,7 @@ needs a `## <version>` section here, or its build fails.
 ## Unreleased
 
 - Fix missing word highlights when the selected word scrolls out of view.
+- A list item no longer turns into a large heading when an empty nested `-` follows it.
 - **Selection → Add Cursor Above** and **Below** copy a selection, keeping its columns across short lines.
 - Plugin formatters can clear a document by returning an empty string.
 - **Selection → Format Document** reports when a language server takes too long to format.

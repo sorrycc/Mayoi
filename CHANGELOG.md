@@ -7,12 +7,14 @@ needs a `## <version>` section here, or its build fails.
 
 - Video files show a video icon in the file tree and tabs.
 - Preview local videos, including MP4, M4V, MOV and WebM, using the system’s playback controls.
+- **Selection → Add Cursor Above** and **Below** copy a selection, keeping its columns across short lines.
 - Plugin formatters can clear a document by returning an empty string.
 - **Selection → Format Document** reports when a language server takes too long to format.
 - A language's `formatOnSave: false` overrides `"*": true`.
 - Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 - `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.
 - Moving identical lines leaves the file unmodified.
+- Regex replace turns `\n`, `\t`, `\r` and `\\` in the replace text into a line break, tab, return and backslash.
 
 ## 0.23.9
 

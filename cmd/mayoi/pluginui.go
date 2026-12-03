@@ -649,7 +649,11 @@ func (a *app) formatsOnSave(d *document) bool {
 	if plugins == nil || d.path == "" {
 		return false
 	}
-	return a.prefs().FormatOnSave[languageOf(d)] || a.prefs().FormatOnSave["*"]
+	onSave := a.prefs().FormatOnSave
+	if enabled, set := onSave[languageOf(d)]; set {
+		return enabled
+	}
+	return onSave["*"]
 }
 
 // pluginLanguageOf is the language a plugin declares for a file, by its

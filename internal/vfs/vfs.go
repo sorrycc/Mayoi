@@ -231,11 +231,10 @@ func ReadDir(dir string) ([]Entry, error) {
 	out := make([]Entry, 0, len(entries))
 	for _, e := range entries {
 		isDir, link := e.IsDir(), e.Type()&os.ModeSymlink != 0
-		// Windows calls a directory junction irregular: neither a link nor
-		// a folder.
+		// Windows can report a directory junction as irregular.
 		if e.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			if info, err := os.Stat(filepath.Join(dir, e.Name())); err == nil && info.IsDir() {
-				isDir = true
+				isDir, link = true, true
 			}
 		}
 		out = append(out, Entry{Name: e.Name(), Dir: isDir, Link: link})

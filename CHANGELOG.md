@@ -5,6 +5,8 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Set `gitScanDepth` to find independent Git repositories even inside a Git worktree.
+- Use **Refresh** in Source Control or **Git: Refresh** to look for Git repositories again.
 - Fix missing word highlights when the selected word scrolls out of view.
 - A list item no longer turns into a large heading when an empty nested `-` follows it.
 - **Selection → Add Cursor Above** and **Below** copy a selection, keeping its columns across short lines.

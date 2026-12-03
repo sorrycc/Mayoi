@@ -14,8 +14,8 @@ const NestedDepth = 2
 
 // Nested opens the work trees in the folders under dir, depth deep: those
 // with a .git of their own, a folder or a file, not looked into further,
-// sorted by root. Hidden folders and node_modules are passed over. Each
-// level is one round trip on a host.
+// sorted by root. Hidden folders, directory links and node_modules are
+// passed over. Each level is one round trip on a host.
 func Nested(dir string, depth int) ([]*Repo, error) {
 	var repos []*Repo
 	level := []string{dir}
@@ -27,7 +27,7 @@ func Nested(dir string, depth int) ([]*Repo, error) {
 		var next []string
 		for _, parent := range level {
 			for _, e := range listed[parent] {
-				if !e.Dir || strings.HasPrefix(e.Name, ".") || e.Name == "node_modules" {
+				if !e.Dir || e.Link || strings.HasPrefix(e.Name, ".") || e.Name == "node_modules" {
 					continue
 				}
 				next = append(next, filepath.Join(parent, e.Name))

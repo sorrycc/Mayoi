@@ -2536,6 +2536,7 @@ func (a *app) undoDiff(v *diffView, redo bool) {
 		// what the undo and redo of the diff's keyboard take, not what
 		// an earlier arrow wrote. Its editor is the diff's own, which no
 		// column shows, so the undo goes through it directly.
+		a.runDiffEditCommands(v, e)
 		e.endCompose()
 		if redo {
 			e.ed.redo()

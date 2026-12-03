@@ -410,7 +410,7 @@ func TestScmCommitRangePreview(t *testing.T) {
 	click(ui.Shift, "first")
 	v = a.activeTab().diff
 	if v == nil || v.commit == nil || v.commit.rng == nil || v.commit.rng.count != 3 ||
-		v.commit.rng.first != first.Hash || v.commit.rng.base != git.EmptyTree {
+		v.commit.rng.first != first.Hash || v.commit.rng.base != git.EmptyTree(first.Hash) {
 		t.Fatalf("range from the root: %+v", v)
 	}
 	hs.settleDiff(v)
@@ -452,7 +452,8 @@ func TestScmCommitRangePreview(t *testing.T) {
 // each the first parent of the one above is not a range — the diff would
 // miss a chosen commit or bring in one left out — so the clicked commit
 // shows alone. A choice that does follow first parents, a merge among them
-// too, stays a range.
+// too, stays a range. A history of a folder lists only the commits that
+// changed it, so there too a range needs commits that follow one another.
 func TestScmCommitRangePreviewAcrossBranches(t *testing.T) {
 	hs := newHarness(t, true)
 	runGit := hs.gitRepo()
@@ -469,21 +470,28 @@ func TestScmCommitRangePreviewAcrossBranches(t *testing.T) {
 	}
 	write := func(name string, minutes int, subject string) {
 		t.Helper()
-		if err := os.WriteFile(hs.path(name), []byte(subject+"\n"), 0o644); err != nil {
+		path := hs.path(name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(subject+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		runAt(minutes, "add", ".")
 		runAt(minutes, "commit", "-qm", subject)
 	}
 	// A is the fixture's first commit. B and D are on main, C is on feat
-	// off A, and M merges feat: date order reads M, D, C, B, A.
+	// off A, and M merges feat: date order reads M, D, C, B, A. E and F
+	// follow M on main, and all of them change dir/.
 	root := strings.TrimSpace(runGit("rev-parse", "HEAD"))
-	write("b.txt", 1, "main B")
+	write("dir/b.txt", 1, "main B")
 	runAt(2, "checkout", "-q", "-b", "feat", root)
-	write("c.txt", 2, "feat C")
+	write("dir/c.txt", 2, "feat C")
 	runAt(3, "checkout", "-q", "main")
-	write("d.txt", 3, "main D")
+	write("dir/d.txt", 3, "main D")
 	runAt(4, "merge", "--no-ff", "-m", "merge feat", "feat")
+	write("dir/e.txt", 5, "main E")
+	write("dir/f.txt", 6, "main F")
 	a, tt := hs.a, hs.tt
 	a.run("view.scm")
 	hs.settleGit()
@@ -498,7 +506,7 @@ func TestScmCommitRangePreviewAcrossBranches(t *testing.T) {
 		return git.Commit{}
 	}
 	at := map[string]ui.Rect{}
-	for _, name := range []string{"merge feat", "main D", "feat C", "main B"} {
+	for _, name := range []string{"merge feat", "main D", "feat C", "main B", "main E", "main F"} {
 		b, ok := tt.Find(name)
 		if !ok {
 			t.Fatalf("missing %s", name)
@@ -538,7 +546,41 @@ func TestScmCommitRangePreviewAcrossBranches(t *testing.T) {
 	hs.settleDiff(v)
 	got := rowFiles(v)
 	slices.Sort(got)
-	if want := []string{hs.path("c.txt"), hs.path("d.txt")}; !slices.Equal(got, want) {
+	if want := []string{hs.path("dir/c.txt"), hs.path("dir/d.txt")}; !slices.Equal(got, want) {
 		t.Fatalf("the merge range's files %v, want %v", got, want)
+	}
+	// The folder's history lists only the commits that changed dir/, so a
+	// choice across the branches is not a range there either.
+	a.rootRepository().setHistory([]string{hs.path("dir")}, false)
+	hs.settleGit()
+	at = map[string]ui.Rect{}
+	for _, name := range []string{"main D", "feat C", "main E", "main F"} {
+		b, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("missing %s in the folder's history", name)
+		}
+		at[name] = b
+	}
+	click(0, "main D")
+	click(ui.Shift, "feat C")
+	if v := a.activeTab().diff; v == nil || v.commit == nil || v.commit.rng != nil || v.commit.hash != commitOf("feat C").Hash {
+		t.Fatalf("the preview across the folder's branches: %+v", v)
+	}
+	// Commits that follow one another are a range, scoped to the folder.
+	click(0, "main F")
+	click(ui.Shift, "main E")
+	v = a.activeTab().diff
+	if v == nil || v.commit == nil || v.commit.rng == nil || v.commit.rng.count != 2 {
+		t.Fatalf("the folder's range: %+v", v)
+	}
+	e, f := commitOf("main E"), commitOf("main F")
+	if rng := v.commit.rng; rng.first != e.Hash || rng.last != f.Hash || len(e.Parents) == 0 || rng.base != e.Parents[0] {
+		t.Fatalf("folder range %+v", *rng)
+	}
+	hs.settleDiff(v)
+	got = rowFiles(v)
+	slices.Sort(got)
+	if want := []string{hs.path("dir/e.txt"), hs.path("dir/f.txt")}; !slices.Equal(got, want) {
+		t.Fatalf("the folder range's files %v, want %v", got, want)
 	}
 }

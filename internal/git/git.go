@@ -1055,10 +1055,16 @@ type CommitFile struct {
 	Status     byte
 }
 
-// EmptyTree is the hash of the tree with nothing in it, which git reads in
-// any repository: the changes of a range of commits start there when its
-// first commit has no parent.
-const EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+// EmptyTree returns the hash of the tree with nothing in it, for a commit
+// hash: SHA-256 repositories, whose hashes are longer, have a tree of their
+// own, and git reads either in any repository. The changes of a range of
+// commits start there when its first commit has no parent.
+func EmptyTree(hash string) string {
+	if len(hash) > 40 {
+		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+	}
+	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+}
 
 // CommitFiles returns the files a commit changed from its first parent,
 // or that the first commit added, by path.

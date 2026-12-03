@@ -1239,19 +1239,18 @@ func (a *gitContext) previewChosenCommits(rows []scmRow, clicked int) {
 		a.showHistoryCommit(*rows[newestAt].commit, false)
 		return
 	}
-	// The diff of a history's paths alone, from the range's oldest to its
-	// newest, is the changes of every commit that changed them, all of
-	// which the rows list. Every other range is its commits' changes when
-	// each is the first parent of the one above; otherwise the diff would
-	// miss one chosen and bring in one left out.
-	scoped := len(a.git.historyPaths) > 0 && a.app.settings.DiffHistoryOnly
+	// A range is the commits' changes when each is the first parent of the
+	// one above; otherwise the diff would miss one chosen and bring in one
+	// left out. A history's paths list only the commits that changed them,
+	// so the rows cannot show that the commits between two of them are the
+	// diff's: a range there opens only for commits that follow one another.
 	count, above := 1, *rows[newestAt].commit
 	for i := newestAt + 1; i <= oldestAt; i++ {
 		r := &rows[i]
 		if r.commit == nil {
 			continue
 		}
-		if !scoped && (len(above.Parents) == 0 || r.commit.Hash != above.Parents[0]) {
+		if len(above.Parents) == 0 || r.commit.Hash != above.Parents[0] {
 			// Not a range: the commit clicked shows alone, unless the
 			// click took it out of the choice.
 			alone := newestAt
@@ -1270,7 +1269,7 @@ func (a *gitContext) previewChosenCommits(rows []scmRow, clicked int) {
 // preview tab: from the parent of its oldest, or the empty tree when it has
 // none, to its newest.
 func (a *gitContext) previewCommitRange(oldest, newest git.Commit, count int) {
-	base := git.EmptyTree
+	base := git.EmptyTree(oldest.Hash)
 	if len(oldest.Parents) > 0 {
 		base = oldest.Parents[0]
 	}

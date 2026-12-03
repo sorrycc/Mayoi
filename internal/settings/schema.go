@@ -128,6 +128,7 @@ var Schema = []Field{
 
 	{Key: "vim", Category: CatVim, Kind: KindBool, Folder: true},
 	{Key: "vimCtrlKeys", Category: CatVim, Kind: KindBool, Folder: true},
+	{Key: "vimMappings", Category: CatVim, Kind: KindJSON},
 
 	{Key: "plugins", Category: CatPlugins, Kind: KindJSON},
 	{Key: "languageServers", Category: CatPlugins, Kind: KindJSON},

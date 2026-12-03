@@ -16696,6 +16696,48 @@ func (msgs Messages) PrefDescVimCtrlKeys() string {
 	return Catalog.Format(msgs.locale, "prefDescVimCtrlKeys", nil)
 }
 
+// PrefTitleVimMappings says "Vim Mappings"
+// in the language the app shows.
+func PrefTitleVimMappings() string { return In(i18n.Locale()).PrefTitleVimMappings() }
+
+// PrefTitleVimMappings says "Vim Mappings"
+// in the language of msgs.
+func (msgs Messages) PrefTitleVimMappings() string {
+	return Catalog.Format(msgs.locale, "prefTitleVimMappings", nil)
+}
+
+// PrefDescVimMappings says "Set separate normal, visual, operator-pending and insert keys in settings.json."
+// in the language the app shows.
+func PrefDescVimMappings() string { return In(i18n.Locale()).PrefDescVimMappings() }
+
+// PrefDescVimMappings says "Set separate normal, visual, operator-pending and insert keys in settings.json."
+// in the language of msgs.
+func (msgs Messages) PrefDescVimMappings() string {
+	return Catalog.Format(msgs.locale, "prefDescVimMappings", nil)
+}
+
+// VimMappingsInvalid says "Vim mappings in settings.json: {err}. Keeping the previous mappings."
+// in the language the app shows.
+func VimMappingsInvalid(err string) string { return In(i18n.Locale()).VimMappingsInvalid(err) }
+
+// VimMappingsInvalid says "Vim mappings in settings.json: {err}. Keeping the previous mappings."
+// in the language of msgs.
+func (msgs Messages) VimMappingsInvalid(err string) string {
+	return Catalog.Format(msgs.locale, "vimMappingsInvalid", map[string]any{"err": err})
+}
+
+// VimMappingsMissingCommand says "Vim mappings: the Mayoi command {command} is no longer available."
+// in the language the app shows.
+func VimMappingsMissingCommand(command string) string {
+	return In(i18n.Locale()).VimMappingsMissingCommand(command)
+}
+
+// VimMappingsMissingCommand says "Vim mappings: the Mayoi command {command} is no longer available."
+// in the language of msgs.
+func (msgs Messages) VimMappingsMissingCommand(command string) string {
+	return Catalog.Format(msgs.locale, "vimMappingsMissingCommand", map[string]any{"command": command})
+}
+
 // PrefTitleLocale says "Language"
 // in the language the app shows.
 func PrefTitleLocale() string { return In(i18n.Locale()).PrefTitleLocale() }

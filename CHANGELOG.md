@@ -4,6 +4,8 @@ The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
+- Use `vimMappings` to set separate keys for Vim normal, visual, operator-pending and insert modes.
+- Bind Space sequences in Vim to Mayoi commands such as Quick Open and Source Control.
 
 - Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 - `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.

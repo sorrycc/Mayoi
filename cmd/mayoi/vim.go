@@ -41,7 +41,8 @@ func (m vimMode) visual() bool { return m == vimVisual || m == vimVisualLine }
 type vimState struct {
 	mode vimMode
 	// keys are the keys of a command typed so far.
-	keys []rune
+	keys    []rune
+	mapping vimMappingState
 	// anchor and cursor are the ends of the selection in visual mode, the
 	// runes at either end selected.
 	anchor, cursor int
@@ -535,7 +536,9 @@ func (a *app) vimKey(d *editor, ev ui.InputEvent) bool {
 			}
 		})
 	}
-	a.vimTake(d, r)
+	if !a.vimMappedKey(d, r, ev.Time) {
+		a.vimTake(d, r)
+	}
 	return true
 }
 

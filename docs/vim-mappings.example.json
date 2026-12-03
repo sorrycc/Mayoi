@@ -1,0 +1,31 @@
+{
+  "vim": true,
+  "vimMappings": {
+    "timeoutMs": 300,
+    "normal": [
+      {"before": ["H"], "after": ["^"]},
+      {"before": ["L"], "after": ["g", "_"]},
+      {"before": ["J"], "after": ["5", "j"]},
+      {"before": ["K"], "after": ["5", "k"]},
+      {"before": ["<Leader>", "/"], "commands": ["edit.findInFiles"]},
+      {"before": ["<Leader>", "p"], "commands": ["go.quickOpen"]},
+      {"before": ["<Leader>", "s"], "commands": ["go.symbol"]},
+      {"before": ["<Leader>", "g", "g"], "commands": ["view.scm"]},
+      {"before": ["<Leader>", "g", "d", "f"], "commands": ["git.openChanges"]},
+      {"before": ["<Leader>", "g", "a"], "commands": ["git.openAllChanges"]}
+    ],
+    "visual": [
+      {"before": ["H"], "after": ["^"]},
+      {"before": ["L"], "after": ["g", "_"]},
+      {"before": ["J"], "after": ["5", "j"]},
+      {"before": ["K"], "after": ["5", "k"]}
+    ],
+    "operatorPending": [
+      {"before": ["H"], "after": ["^"]},
+      {"before": ["L"], "after": ["g", "_"]}
+    ],
+    "insert": [
+      {"before": ["j", "j"], "after": ["<Esc>"]}
+    ]
+  }
+}

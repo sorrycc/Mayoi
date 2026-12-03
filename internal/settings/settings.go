@@ -253,6 +253,8 @@ type Prefs struct {
 	// VimCtrlKeys has vim's normal mode take ⌃F, ⌃B and ⌃R on Windows and
 	// Linux, rather than Find, Toggle Sidebar and Open Recent.
 	VimCtrlKeys bool `json:"vimCtrlKeys,omitempty"`
+	// VimMappings is the optional, user-only Vim mapping configuration.
+	VimMappings json.RawMessage `json:"vimMappings,omitempty"`
 	// Appearance is "light", "dark", or "" to follow the system.
 	Appearance string `json:"appearance,omitempty"`
 	// Theme is "matrix" for The Matrix, "purplegold" for Purple Gold,

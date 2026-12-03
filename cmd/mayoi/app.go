@@ -202,6 +202,9 @@ type app struct {
 	vimPlaying int
 	vimBudget  int
 	vimFailed  bool
+
+	vimMapRaw    string
+	vimMapConfig *vimMappings
 	// vimLastEx is the command run last after :, which @: runs again, and
 	// vimLastSub what followed :s, which & does again. vimGlobalOn is set
 	// while :g runs its command.

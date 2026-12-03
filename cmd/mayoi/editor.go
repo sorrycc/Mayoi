@@ -254,7 +254,15 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 		keepLine, keepY = d.lateLine, d.lateY
 	}
 	d.lateLine = -1
+	focused := d.vscroll.Focused(c)
+	if a.prefs().Vim {
+		a.vimMappings()
+	}
+	if !focused || !a.prefs().Vim {
+		d.vim.mapping = vimMappingState{}
+	}
 	// What was typed since the last frame, for undo.
+	a.vimBeforeObserve(d, focused)
 	d.observe()
 	if d.typedSel && keepLine < 0 {
 		// A bracket typed closed: an edit of the app's, which keeps the
@@ -298,7 +306,6 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 	// Vim's normal and visual modes take the keys as commands: the area
 	// types nothing, and shows a block for its caret.
 	vimKeys := a.prefs().Vim && d.vim.mode != vimInsert
-	focused := d.vscroll.Focused(c)
 	g := a.geometry(d, lines)
 	wrap := g.lines != nil
 	if wrap {
@@ -364,6 +371,9 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 		// A paste goes to every selection, a line at each when it has as
 		// many lines as there are of them.
 		area.OnPaste(func(text string) bool {
+			if a.prefs().Vim && d.vim.mode == vimInsert {
+				d.vim.mapping.breakInsert = true
+			}
 			a.detectPastedLanguage(d.document, text)
 			if len(d.cursors) == 0 || text == "" {
 				return false
@@ -373,6 +383,9 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			return true
 		})
 		a.takeKeys(area, placeEditor, func(ev ui.InputEvent) bool {
+			if a.prefs().Vim {
+				d.vim.mapping.breakSequence(ev, d.vim.mode)
+			}
 			switch ev.Kind {
 			case ui.InputPointerDown:
 				d.pressing = true
@@ -488,6 +501,12 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			}
 		}
 		anchor, caret := area.TextAnchorCaret()
+		if focused && a.prefs().Vim && a.vimObserveInsert(d, anchor, caret, c.Now()) {
+			// The native area takes committed text before the frame.
+			// Resync both its selection and snapshot on the next frame.
+			a.invalidate()
+			return
+		}
 		if whole {
 			anchor, caret = d.sel[0], d.sel[1] // the area selects after this build
 		}

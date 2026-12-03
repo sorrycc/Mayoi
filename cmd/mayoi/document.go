@@ -166,12 +166,14 @@ type editor struct {
 	winVersion uint64
 	colors     colorCache
 	// measured is the text, font and covered line range [lo, hi] whose widths
-	// the editor has already taken into widest and width.
+	// the editor has already taken into widest and width; shaped caches
+	// non-ASCII line widths for font so edits only reshape modified lines.
 	measured struct {
 		version uint64
 		lo, hi  int
 		width   float32
 		font    codeFont
+		shaped  map[string]float32
 	}
 	selShape selectionShape
 	stuck    stickyCache
@@ -556,8 +558,11 @@ func (d *document) measureWidest() {
 // runeColumns returns how many monospaced columns r occupies, counting
 // East Asian wide and fullwidth characters as two columns.
 func runeColumns(r rune) int {
-	if r < utf8.RuneSelf {
+	if r < 0x1100 {
 		return 1
+	}
+	if r >= 0x4E00 && r <= 0x9FFF {
+		return 2
 	}
 	switch width.LookupRune(r).Kind() {
 	case width.EastAsianWide, width.EastAsianFullwidth:

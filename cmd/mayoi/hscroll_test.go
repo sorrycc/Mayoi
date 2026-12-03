@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/width"
 )
 
 func TestDisplayColumnsAndWidthCounterWideChars(t *testing.T) {
@@ -147,5 +148,47 @@ func TestMeasuredRangeMergesAcrossVerticalScroll(t *testing.T) {
 	if d.measured.lo != initLo || d.measured.hi != afterDownHi {
 		t.Fatalf("expected covered range [%d, %d] preserved when scrolling back up, got [%d, %d]",
 			initLo, afterDownHi, d.measured.lo, d.measured.hi)
+	}
+}
+
+func TestRuneColumnsMatchesWidthTable(t *testing.T) {
+	check := func(r rune) {
+		want := 1
+		switch width.LookupRune(r).Kind() {
+		case width.EastAsianWide, width.EastAsianFullwidth:
+			want = 2
+		}
+		if got := runeColumns(r); got != want {
+			t.Fatalf("runeColumns(%U) = %d, want %d", r, got, want)
+		}
+	}
+	for r := rune(0); r <= 0xFFFF; r++ {
+		check(r)
+	}
+	for _, r := range []rune{'🙂', '🚀', '𠀀', '丽'} {
+		check(r)
+	}
+}
+
+func TestHorizontalScrollStepsAvoidPerKeystrokeRelayout(t *testing.T) {
+	longLine := strings.Repeat("a", 150)
+	hs, d := editHarness(t, "step.txt", longLine+"\n")
+	hs.a.window.SidebarClosed = true
+	hs.tt.SetSize(700, 400)
+	hs.settle()
+
+	changes := 0
+	prev := d.hscroll.MaxX
+	for range 32 {
+		snap := d.buf.Snapshot()
+		d.buf.Replace(snap.Len()-1, snap.Len()-1, "a")
+		hs.settle()
+		if d.hscroll.MaxX != prev {
+			changes++
+			prev = d.hscroll.MaxX
+		}
+	}
+	if changes > 3 {
+		t.Fatalf("expected stepped content width to change at most 3 times over 32 keystrokes, changed %d times", changes)
 	}
 }

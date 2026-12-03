@@ -604,6 +604,9 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 		if m := &d.measured; !wrap {
 			sameText := m.version == snap.Version() && m.font == f
 			if !sameText || first < m.lo || last > m.hi {
+				if m.font != f {
+					clear(m.shaped)
+				}
 				if (m.version != snap.Version() && d.widestVersion == snap.Version()) || m.font != f {
 					// Reset the shaped max width after a full re-measure or font change
 					// so deleting a long line narrows the sideways scroll again.
@@ -631,7 +634,17 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 						d.widest = max(d.widest, displayColumns(line))
 					}
 					if needShape && !isASCII(line) {
-						m.width = max(m.width, f.width(line))
+						w, ok := m.shaped[line]
+						if !ok {
+							w = f.width(line)
+							if m.shaped == nil {
+								m.shaped = make(map[string]float32)
+							} else if len(m.shaped) >= 512 {
+								clear(m.shaped)
+							}
+							m.shaped[line] = w
+						}
+						m.width = max(m.width, w)
 					}
 				}
 				m.version, m.font = snap.Version(), f
@@ -644,7 +657,19 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 		}
 		if !wrap {
 			textW := max(float32(d.widest)*f.charW, d.measured.width)
-			contentW = max(view.W, textX+textW+textPadR)
+			if want := textX + textW + textPadR; want > view.W {
+				// Step the content width up in chunks so typing on the longest
+				// line does not relayout the text area on every keystroke.
+				if step := 16 * f.charW; step > 0 {
+					extra := want - view.W
+					steps := int(extra / step)
+					if float32(steps)*step < extra {
+						steps++
+					}
+					want = view.W + float32(steps)*step
+				}
+				contentW = want
+			}
 		}
 		if contentW > 0 {
 			area.Width(contentW)

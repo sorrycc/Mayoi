@@ -82,7 +82,8 @@ Closing a changed file saves it without asking. Untitled files wait for ⌘S. Tu
 Type, delete, paste and undo at several places at once, as in VS Code.
 
 - **Selection → Add Cursor Above** and **Add Cursor Below** (⌥⌘↑, ⌥⌘↓; Ctrl+Alt+Up and Down on Windows)
-  add a caret on the next line at the same column; going back the other way takes the last one away.
+  add a caret on the next line at the same column, or copy a selection on one line, its columns kept across short
+  lines; going back the other way takes the last one away.
 - ⌥-click (Alt-click) adds a caret, or takes one away; ⌥-drag selects from it. ⌘-click still goes to a definition.
   Linux desktops that move windows with Alt-drag take the click first: use the middle button, or the commands, which
   have no keys on Linux, as its desktops switch workspaces with Ctrl+Alt and the arrows; bind your own.
@@ -297,7 +298,11 @@ one file's history follows renames. The chip's ×, or Enter on its row, shows th
 Click a commit to see it in the preview tab, the keyboard staying in the list, so clicking through commits leaves one
 tab; Enter, a double click or **Open Changes** in its menu keeps it in a tab of its own, focused. The tab shows its
 message, author, date, hash, branches and tags at the top, then each file it changed from its first parent, as the
-**Changes** tab shows them. The button in the diff's toolbar or **Git → Show Files of Commits** shows a panel at the
+**Changes** tab shows them. Choosing several commits that are each the first parent of the one above, with Shift-click,
+Shift+arrow or Cmd-click, shows every change they made in the preview tab instead, from the parent of the oldest to the
+newest, under a card that counts the commits in that span, chosen or not; a range opened from a history's paths shows
+those files alone. A choice whose commits do not chain that way previews the clicked commit alone.
+The button in the diff's toolbar or **Git → Show Files of Commits** shows a panel at the
 tab's right, hidden at first, that lists those files in a tree of their folders or by path as **View as Tree** has the
 changes: a click, or the arrows, scrolls the diff to a file, and the file at the top of the diff is chosen as it
 scrolls. Drag its edge to widen it; the same button or menu item hides it again, in every commit's tab. The arrow at the start of a commit's row lists the files it changed under it,

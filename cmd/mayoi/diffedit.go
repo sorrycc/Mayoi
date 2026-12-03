@@ -27,6 +27,8 @@ type diffEdit struct {
 	compose    string // the text an input method marks, which sits in the buffer
 	composeAt  int    // where the marked text begins, in rune offsets
 	composeWas string // the text the mark took the place of, which an escape gives back
+
+	composeBefore ui.TextSnapshot
 }
 
 func (a *app) activeDiffEditor() *editor {
@@ -620,7 +622,8 @@ func (a *app) diffCaretAtPoint(v *diffView, e *diffEdit, x, y float32, extend bo
 // went down on the working tree side, and takes the moves until it comes
 // up, as selecting does.
 func (a *app) diffEditPointerDown(v *diffView, e *diffEdit, ev ui.InputEvent) bool {
-	if ev.Button != 0 {
+	column := ev.Button == 0 && ev.Mods == ui.Alt|ui.Shift || ev.Button == 2 && ev.Mods&^ui.Shift == 0
+	if ev.Button != 0 && !(column && a.multiOK(e.ed)) {
 		return false
 	}
 	e.endCompose()
@@ -635,7 +638,7 @@ func (a *app) diffEditPointerDown(v *diffView, e *diffEdit, ev ui.InputEvent) bo
 		at := e.ed.sel[1]
 		e.ed.setSpans(all, p, false)
 		a.toggleCaret(e.ed, at)
-	case ev.Mods == ui.Alt|ui.Shift && a.multiOK(e.ed):
+	case column && a.multiOK(e.ed):
 		line, col := a.diffPointerColumn(v, e, ev.X)
 		e.ed.collapse()
 		e.ed.mdrag = &multiDrag{column: true, line: line, col: col}
@@ -964,6 +967,7 @@ func (e *diffEdit) beginCompose(text string) {
 		at, marked = e.composeAt, utf8.RuneCountInString(e.compose)
 	} else {
 		e.doc.observe()
+		e.composeBefore = e.doc.hist.snap
 		e.ed.composing = len(e.ed.cursors) > 0
 		e.doc.hist.group = groupOpen
 		// Composing begins in the selection's place: the mark takes what
@@ -1003,6 +1007,7 @@ func (e *diffEdit) commitCompose(text string) {
 		e.ed.sel = [2]int{end, end}
 	}
 	e.compose, e.composeWas = "", ""
+	e.composeBefore = ui.TextSnapshot{}
 	e.doc.hist.group = groupNone
 }
 
@@ -1012,29 +1017,48 @@ func (e *diffEdit) endCompose() {
 	if e.compose == "" {
 		return
 	}
-	if e.ed.composing {
-		before := e.doc.hist.snap
-		e.doc.buf.Restore(before)
-		if before == e.doc.savedSnap {
-			e.doc.markSaved()
-		}
-		e.doc.hist.snap = e.doc.buf.Snapshot()
-		e.ed.sel = e.ed.heldSel
-		e.ed.composing, e.ed.held = false, false
-		e.compose, e.composeWas = "", ""
-		e.doc.hist.group = groupNone
-		return
-	}
+	multi := e.ed.composing
 	snap := e.doc.buf.Snapshot()
 	at := min(e.composeAt, snap.Len())
 	n := utf8.RuneCountInString(e.compose)
 	if at+n <= snap.Len() {
 		e.doc.buf.Replace(at, at+n, e.composeWas)
-		e.doc.observe()
+		if !multi {
+			e.doc.observe()
+		}
 	}
-	end := at + utf8.RuneCountInString(e.composeWas)
-	e.ed.sel = [2]int{at, end}
+	if multi {
+		e.ed.sel = e.ed.heldSel
+		e.ed.composing, e.ed.held = false, false
+		before := e.composeBefore
+		if e.doc.hist.snap == before {
+			text := e.doc.buf.String()
+			if text == before.String() {
+				e.doc.buf.Restore(before)
+				if before == e.doc.savedSnap {
+					e.doc.markSaved()
+				}
+				e.doc.hist.snap = e.doc.buf.Snapshot()
+			} else {
+				// An outside edit is one edit, not typing to repeat at every cursor.
+				edit, _, _ := reloadEdit(before.String(), text)
+				moved := movedByEdits([]textEdit{edit})
+				sel := e.ed.sel
+				e.doc.hist.grouped(histStep{before, sel, slices.Clone(e.ed.cursors)})
+				e.ed.appliedEdits([2]int{moved(sel[0]), moved(sel[1])}, []textEdit{edit})
+			}
+		} else {
+			if n := len(e.doc.hist.undo); n > 0 && e.doc.hist.undo[n-1].snap == before {
+				e.doc.hist.undo[n-1].sel = e.ed.heldSel
+			}
+			e.doc.hist.snap = e.doc.buf.Snapshot()
+		}
+	} else {
+		end := at + utf8.RuneCountInString(e.composeWas)
+		e.ed.sel = [2]int{at, end}
+	}
 	e.compose, e.composeWas = "", ""
+	e.composeBefore = ui.TextSnapshot{}
 	e.doc.hist.group = groupNone
 }
 

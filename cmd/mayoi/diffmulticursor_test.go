@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -455,4 +456,139 @@ func TestDiffMultiPassivePointerKeepsComposition(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDiffMultiMovesBeforeRowsCatchUp(t *testing.T) {
+	for _, stage := range []string{"paused", "running", "layout"} {
+		t.Run(stage, func(t *testing.T) {
+			hs, v, path, _ := diffSelTab(t, layoutSplit)
+			e := diffEditOf(t, hs, v, path, 5)
+			hs.settle()
+			hs.key(multiKey|ui.Alt, ui.KeyDown)
+			hs.a.diffInput(v, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyEnter})
+			hs.a.runDiffEditCommands(v, e)
+			if stage != "paused" {
+				e.f.started = e.f.started.Add(-diffViewPause)
+				if !hs.a.refreshDiffFile(v, e.f) {
+					t.Fatal("did not start comparing the edited document")
+				}
+			}
+			if stage == "layout" {
+				deadline := time.Now().Add(5 * time.Second)
+				for e.f.running && time.Now().Before(deadline) {
+					hs.a.drain()
+					time.Sleep(time.Millisecond)
+				}
+				if e.f.running {
+					t.Fatal("comparison did not finish")
+				}
+			}
+			hs.a.diffInput(v, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDown})
+			hs.a.runDiffEditCommands(v, e)
+			all, _ := e.ed.spans()
+			snap := e.doc.buf.Snapshot()
+			if len(all) != 2 || snap.LineAt(all[0].caret) != 7 || snap.LineAt(all[1].caret) != 25 {
+				t.Fatalf("movement used old diff lines: %v", all)
+			}
+		})
+	}
+}
+
+func TestDiffMultiAddsBeforeRowsCatchUp(t *testing.T) {
+	for _, column := range []bool{false, true} {
+		t.Run(map[bool]string{false: "add", true: "column"}[column], func(t *testing.T) {
+			hs, v, path, _ := diffSelTab(t, layoutSplit)
+			e := diffEditOf(t, hs, v, path, 5)
+			hs.settle()
+			hs.a.diffInput(v, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyEnter})
+			mods := multiKey | ui.Alt
+			if column {
+				mods |= ui.Shift
+			}
+			hs.a.diffInput(v, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyDown, Mods: mods})
+			hs.a.runDiffEditCommands(v, e)
+			all, _ := e.ed.spans()
+			snap := e.doc.buf.Snapshot()
+			if len(all) != 2 || snap.LineAt(all[0].caret) != 6 || snap.LineAt(all[1].caret) != 7 {
+				t.Fatalf("adding selections used old diff lines: %v", all)
+			}
+		})
+	}
+}
+
+func TestDiffMultiCancelKeepsExternalEdit(t *testing.T) {
+	const original = "foo\nfoo\nbar\n"
+	for _, tc := range []struct {
+		name      string
+		recorded  bool
+		at        int
+		want      string
+		secondary [2]int
+	}{
+		{"buffer", false, 11, original + "EXTERNAL\n", [2]int{4, 7}},
+		{"editor", true, 11, original + "EXTERNAL\n", [2]int{4, 7}},
+		{"between", false, 2, "fooEXTERNAL\n\nfoo\nbar\n", [2]int{13, 16}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hs, v, e := diffMultiHarness(t, layoutInline, original)
+			e.ed.selectSpans([]cursor{{0, 3, -1}, {4, 7, -1}}, 0, false)
+			hs.a.diffInput(v, ui.InputEvent{Kind: ui.InputCompose, Text: "ni"})
+			hs.settle()
+			if tc.recorded {
+				e.ed.edit(e.ed.sel, textEdit{tc.at, tc.at, "EXTERNAL\n"})
+			} else {
+				e.doc.buf.Replace(tc.at, tc.at, "EXTERNAL\n")
+			}
+			hs.a.diffInput(v, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyEscape})
+			hs.settleDiff(v)
+			expectText(t, e.ed, tc.want)
+			expectSpans(t, e.ed, [2]int{0, 3}, tc.secondary)
+			if !e.doc.dirty() || e.compose != "" || e.ed.composing || e.ed.held {
+				t.Fatal("cancelled composition retained state or hid the external edit")
+			}
+			hs.key(ui.Cmd, ui.KeyZ)
+			expectText(t, e.ed, original)
+			expectSpans(t, e.ed, [2]int{0, 3}, [2]int{4, 7})
+			if e.doc.dirty() {
+				t.Fatal("undo did not restore the saved document")
+			}
+			hs.key(ui.Cmd|ui.Shift, ui.KeyZ)
+			expectText(t, e.ed, tc.want)
+			expectSpans(t, e.ed, [2]int{0, 3}, tc.secondary)
+		})
+	}
+}
+
+func TestDiffMultiMiddleButtonColumnDrag(t *testing.T) {
+	for _, mods := range []ui.Modifiers{0, ui.Shift} {
+		t.Run(map[ui.Modifiers]string{0: "middle", ui.Shift: "shiftMiddle"}[mods], func(t *testing.T) {
+			hs, v, path, at := diffSelTab(t, layoutSplit)
+			e := diffEditOf(t, hs, v, path, 2)
+			hs.settle()
+			x0, y0 := at(diffEditRow(v, path, 2), 1, 1.3)
+			x1, y1 := at(diffEditRow(v, path, 3), 1, 3.3)
+			x0, x1 = x0-hs.a.window.SidebarWidth, x1-hs.a.window.SidebarWidth
+			y0, y1 = y0-titleBarH-tabStripH-crumbsH, y1-titleBarH-tabStripH-crumbsH
+			for _, event := range []ui.InputEvent{
+				{Kind: ui.InputPointerDown, Button: 2, Mods: mods, X: x0, Y: y0},
+				{Kind: ui.InputPointerMove, Button: 2, Mods: mods, X: x1, Y: y1},
+				{Kind: ui.InputPointerUp, Button: 2, X: x1, Y: y1},
+			} {
+				if !hs.a.diffInput(v, event) {
+					t.Fatalf("did not take middle-button column gesture: %+v", event)
+				}
+			}
+			hs.settle()
+			expectSpans(t, e.ed, [2]int{15, 17}, [2]int{24, 26})
+		})
+	}
+}
+
+func TestRemoveCursorsWhileTerminalHasKeyboard(t *testing.T) {
+	hs, d := editHarness(t, "multi.txt", "foo\nfoo\n")
+	d.selectSpans([]cursor{{0, 3, -1}, {4, 7, -1}}, 0, false)
+	hs.a.keyFocus = placeTerminal
+	hs.a.run("sel.removeCursors")
+	hs.settle()
+	expectSpans(t, d, [2]int{0, 3})
 }

@@ -97,6 +97,14 @@ func (a *app) multiHiddenRuns(d *editor, snap ui.TextSnapshot) []hiddenRun {
 		return a.hiddenRuns(d, snap)
 	}
 	v, e := t.diff, t.diff.editing
+	version := e.f.docVersion
+	if e.f.buffers != nil {
+		version = e.f.buffers.snapshots[e.side].Version()
+	}
+	// Versions advance before the background result and its rows are applied.
+	if version != snap.Version() || e.f.running || e.f.gitStale || v.built.gen != v.gen {
+		return nil
+	}
 	var runs []hiddenRun
 	next := 0
 	for _, r := range v.rows {

@@ -527,7 +527,7 @@ func (a *app) formatterFor(d *document) (*plugin.Plugin, string) {
 // then on the main thread, formatted or not.
 func (a *app) format(d *editor, limit time.Duration, quiet bool, then func()) {
 	p, id := a.formatterFor(d.document)
-	if p == nil && a.lspFormat(d, limit, then) {
+	if p == nil && a.lspFormat(d, limit, quiet, then) {
 		return
 	}
 	if p == nil {

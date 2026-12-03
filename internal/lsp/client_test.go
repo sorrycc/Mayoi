@@ -58,8 +58,8 @@ func TestClient(t *testing.T) {
 	if locs, err := c.DefinitionAt(ctx, uri, Position{0, 1}); err != nil || len(locs) != 1 || Path(locs[0].URI) != filepath.FromSlash("/tmp/def.fake") || locs[0].Range.Start.Line != 3 {
 		t.Fatalf("definition = %+v, %v", locs, err)
 	}
-	if items, err := c.CompletionAt(ctx, uri, Position{0, 1}); err != nil || len(items) != 1 || items[0].InsertText != "println()" {
-		t.Fatalf("completion = %+v, %v", items, err)
+	if list, err := c.CompletionAt(ctx, uri, Position{0, 1}, nil); err != nil || len(list.Items) != 1 || list.Items[0].InsertText != "println()" {
+		t.Fatalf("completion = %+v, %v", list, err)
 	}
 	if edits, err := c.Format(ctx, uri, 4, true); err != nil || len(edits) != 1 || edits[0].NewText != "// formatted\n" {
 		t.Fatalf("format = %+v, %v", edits, err)
@@ -67,6 +67,38 @@ func TestClient(t *testing.T) {
 	c.Closed(uri)
 	if c.IsOpen(uri) {
 		t.Fatal("still open")
+	}
+}
+
+func TestCompletionResponses(t *testing.T) {
+	for _, tc := range []struct {
+		name, response      string
+		count               int
+		incomplete, invalid bool
+	}{
+		{"list", `{"isIncomplete":true,"items":[{"label":"http"}]}`, 1, true, false},
+		{"array", `[{"label":"Get"}]`, 1, false, false},
+		{"empty", `null`, 0, false, false},
+		{"invalid", `"invalid"`, 0, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0])
+			cmd.Env = append(os.Environ(), "MAYOI_FAKE_LSP=1")
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			client, err := Start(ctx, Options{Cmd: cmd, RootURI: URI(t.TempDir()), InitOptions: json.RawMessage(`{"completion":` + tc.response + `}`)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			if len(client.CompletionTriggers()) != 1 || client.CompletionTriggers()[0] != "." {
+				t.Fatal("lost completion trigger characters")
+			}
+			list, err := client.CompletionAt(ctx, "file:///a.fake", Position{}, &CompletionContext{TriggerKind: 2, TriggerCharacter: "."})
+			if (err != nil) != tc.invalid || len(list.Items) != tc.count || list.IsIncomplete != tc.incomplete {
+				t.Fatalf("response %+v, %v", list, err)
+			}
+		})
 	}
 }
 
@@ -128,6 +160,48 @@ func TestStartRefused(t *testing.T) {
 		var refused *ResponseError
 		if !errors.As(err, &refused) || refused.Message != "Could not find a valid TypeScript installation" {
 			t.Fatalf("err = %v", err)
+		}
+	}
+}
+
+func TestDocumentSyncSkipsUnchangedText(t *testing.T) {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "MAYOI_FAKE_LSP=1")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := Start(ctx, Options{Cmd: cmd, RootURI: URI(t.TempDir())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	uri := URI("/work/sync.fake")
+	for _, step := range []struct {
+		text    string
+		close   bool
+		version int
+	}{
+		{text: "first", version: 1},
+		{text: "first", version: 1},
+		{text: "second", version: 2},
+		{text: "second", version: 2},
+		{text: "second", close: true, version: 1},
+	} {
+		if step.close {
+			c.Closed(uri)
+		}
+		c.Open(uri, "fake", step.text)
+		data, err := c.Call(ctx, "test/snapshot", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var snapshot struct {
+			Document struct{ TextDocument struct{ Version int } }
+		}
+		if err := json.Unmarshal(data, &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshot.Document.TextDocument.Version; got != step.version {
+			t.Fatalf("text %q, close %v: server version %d, want %d", step.text, step.close, got, step.version)
 		}
 	}
 }

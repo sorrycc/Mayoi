@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -105,18 +106,67 @@ var lineComments = map[string]string{
 	"SQL": "--", "PostgreSQL SQL dialect": "--", "MySQL": "--", "Lua": "--", "Haskell": "--", "Elm": "--",
 	"Common Lisp": ";", "Clojure": ";", "Scheme": ";", "Racket": ";", "EmacsLisp": ";", "Fennel": ";",
 	"VimL": `"`, "Erlang": "%", "TeX": "%", "MATLAB": "%", "Fortran": "!",
+	"JSON": "//", "GraphQL": "#",
+}
+
+// blockComments are the comments of languages with no line comment, by
+// Chroma's name: Toggle Line Comment wraps each line in one.
+var blockComments = map[string][2]string{
+	"CSS": {"/*", "*/"}, "HTML": {"<!--", "-->"}, "XML": {"<!--", "-->"}, "markdown": {"<!--", "-->"},
 }
 
 // commentFor returns the line comment of a document's language, "" when
 // it has none.
 func commentFor(d *document) string {
-	if c := pluginComment(d.path); c != "" {
+	if c := documentPluginComment(d); c != "" {
 		return c
 	}
-	if d.hl == nil {
+	if d.hl != nil {
+		if c := lineComments[highlight.Name(d.hl.Lexer())]; c != "" {
+			return c
+		}
+	}
+	// A language chosen for the document is all that counts.
+	if d.language != "" {
 		return ""
 	}
-	return lineComments[highlight.Name(d.hl.Lexer())]
+	// Files Chroma has no lexer for.
+	name := strings.ToLower(filepath.Base(d.path))
+	switch {
+	case filepath.Ext(name) == ".less":
+		return "//"
+	case strings.HasPrefix(name, ".") && strings.HasSuffix(name, "ignore"):
+		return "#"
+	}
+	return ""
+}
+
+// commentAt returns the comment of the document's language at a line:
+// its line comment, or else the start and end of its block comment. In
+// Vue and Svelte files it is that of the part the line is in.
+func commentAt(d *document, snap ui.TextSnapshot, line int) (string, [2]string) {
+	if c := commentFor(d); c != "" || d.hl == nil {
+		return c, [2]string{}
+	}
+	switch name := highlight.Name(d.hl.Lexer()); name {
+	case "vue", "Svelte":
+		s, _ := snap.LineRange(line)
+		return sectionComment(snap.Slice(0, s))
+	default:
+		return "", blockComments[name]
+	}
+}
+
+// sectionComment is the comment of a Vue or Svelte file after the text
+// before: its script's, its style's, or its markup's.
+func sectionComment(before string) (string, [2]string) {
+	switch {
+	case strings.LastIndex(before, "<script") > strings.LastIndex(before, "</script"):
+		return "//", [2]string{}
+	case strings.LastIndex(before, "<style") > strings.LastIndex(before, "</style"):
+		return "", [2]string{"/*", "*/"}
+	}
+	return "", [2]string{"<!--", "-->"}
 }
 
 // leading returns the whitespace that starts s.
@@ -302,12 +352,19 @@ func opensColonBlock(d *document) bool {
 // toggleComment comments the lines of the selection out, or in when all
 // of them are.
 func toggleComment(d *editor) {
-	mark := commentFor(d.document)
-	if mark == "" {
-		return
-	}
 	snap := d.buf.Snapshot()
 	first, last := lineSpan(snap, d.sel)
+	if jsxChildrenLines(d.document, snap, first, last) {
+		toggleJSXComment(d, snap, first, last)
+		return
+	}
+	mark, block := commentAt(d.document, snap, first)
+	if mark == "" {
+		if block[0] != "" {
+			toggleBlockComments(d, snap, first, last, block)
+		}
+		return
+	}
 	type ln struct {
 		s      int
 		indent int // runes
@@ -360,13 +417,135 @@ func toggleComment(d *editor) {
 	d.edit(sel, edits...)
 }
 
-// moveLines moves the lines of the selection up a line, or down.
-func moveLines(d *editor, down bool) {
-	snap := d.buf.Snapshot()
-	first, last := lineSpan(snap, d.sel)
-	lines := snap.LineCount()
-	if !down && first == 0 || down && last == lines-1 {
+// toggleBlockComments wraps each line of first to last in a block
+// comment, or unwraps them when all of them are wrapped.
+func toggleBlockComments(d *editor, snap ui.TextSnapshot, first, last int, block [2]string) {
+	open, end := block[0], block[1]
+	type ln struct {
+		s, e int // runes, of the text without the spaces around it
+		text string
+	}
+	var lines []ln
+	all := true
+	for i := first; i <= last; i++ {
+		s, e := snap.LineRange(i)
+		text := snap.Slice(s, e)
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" {
+			continue
+		}
+		s += utf8.RuneCountInString(leading(text))
+		e -= utf8.RuneCountInString(text) - utf8.RuneCountInString(strings.TrimRight(text, " \t"))
+		lines = append(lines, ln{s, e, trimmed})
+		if len(trimmed) < len(open)+len(end) || !strings.HasPrefix(trimmed, open) || !strings.HasSuffix(trimmed, end) {
+			all = false
+		}
+	}
+	if len(lines) == 0 {
 		return
+	}
+	no, ne := utf8.RuneCountInString(open), utf8.RuneCountInString(end)
+	sel := d.sel
+	var edits []textEdit
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := lines[i]
+		if all {
+			a, b := no, ne
+			body := l.text[len(open) : len(l.text)-len(end)]
+			if strings.HasPrefix(body, " ") {
+				a++
+				body = body[1:]
+			}
+			if strings.HasSuffix(body, " ") {
+				b++
+			}
+			edits = append(edits, textEdit{l.e - b, l.e, ""}, textEdit{l.s, l.s + a, ""})
+			sel = shiftSel(sel, l.e-b, -b)
+			sel = shiftSel(sel, l.s, -a)
+		} else {
+			edits = append(edits, textEdit{l.e, l.e, " " + end}, textEdit{l.s, l.s, open + " "})
+			sel = insertSel(sel, l.e, ne+1)
+			sel = insertSel(sel, l.s, no+1)
+		}
+	}
+	d.edit(sel, edits...)
+}
+
+// insertSel moves the offsets of a selection by n runes inserted at at:
+// those after it, and a caret at it, but not the start of a selection
+// there, which takes the inserted text in.
+func insertSel(sel [2]int, at, n int) [2]int {
+	out := sel
+	for k, x := range sel {
+		if x > at || x == at && (sel[0] == sel[1] || x != min(sel[0], sel[1])) {
+			out[k] = x + n
+		}
+	}
+	return out
+}
+
+// moveLines moves the lines of all selections up or down, keeping
+// adjacent selected lines together.
+func moveLines(d *editor, down bool) {
+	if d.locked() {
+		return
+	}
+	d.observe()
+	snap := d.buf.Snapshot()
+	all, p := d.spans()
+	var edits []textEdit
+	moved := false
+	for rest := all; len(rest) > 0; {
+		first, last := lineSpan(snap, [2]int{rest[0].anchor, rest[0].caret})
+		count := 1
+		for _, s := range rest[1:] {
+			lo, hi := lineSpan(snap, [2]int{s.anchor, s.caret})
+			if lo > last+1 {
+				break
+			}
+			last = max(last, hi)
+			count++
+		}
+		block := rest[:count]
+		rest = rest[count:]
+		edit, shift := moveLineBlock(snap, first, last, down)
+		if shift == 0 {
+			continue
+		}
+		moved = true
+		if edit.text != snap.Slice(edit.start, edit.end) {
+			edits = append(edits, edit)
+		}
+		for i := range block {
+			block[i].anchor += shift
+			block[i].caret += shift
+			block[i].goal = -1
+		}
+	}
+	if !moved {
+		return
+	}
+	// Swapping identical lines can move selections without editing the file.
+	if len(edits) == 0 {
+		d.column, d.added = nil, nil
+		d.selectSpans(all, p, false)
+		return
+	}
+	// Save the original selections for undo. Replacing a block as text
+	// does not map the selections inside it to their new positions.
+	d.hist.grouped(histStep{d.hist.snap, d.sel, slices.Clone(d.cursors)})
+	d.collapse()
+	d.applyEdits([2]int{all[p].anchor, all[p].caret}, edits)
+	if len(all) > 1 {
+		d.setSpans(all, p, false)
+	}
+}
+
+// moveLineBlock swaps a block with its neighbor and returns how far
+// the block moved in runes. A block at the edge stays in place.
+func moveLineBlock(snap ui.TextSnapshot, first, last int, down bool) (textEdit, int) {
+	if !down && first == 0 || down && last == snap.LineCount()-1 {
+		return textEdit{}, 0
 	}
 	bs, _ := snap.LineRange(first)
 	_, be := snap.LineRange(last)
@@ -374,14 +553,11 @@ func moveLines(d *editor, down bool) {
 	if down {
 		ns, ne := snap.LineRange(last + 1)
 		next := snap.Slice(ns, ne)
-		d.edit(shiftSel(d.sel, 0, utf8.RuneCountInString(next)+1),
-			textEdit{bs, ne, next + "\n" + block})
-		return
+		return textEdit{bs, ne, next + "\n" + block}, ne - ns + 1
 	}
-	ps, _ := snap.LineRange(first - 1)
-	prev := snap.Slice(ps, bs-1)
-	n := utf8.RuneCountInString(prev) + 1
-	d.edit(shiftSel(d.sel, 0, -n), textEdit{ps, be, block + "\n" + prev})
+	ps, pe := snap.LineRange(first - 1)
+	prev := snap.Slice(ps, pe)
+	return textEdit{ps, be, block + "\n" + prev}, ps - bs
 }
 
 // copyLines puts a copy of the lines of the selection above them, or
@@ -540,6 +716,9 @@ func (a *app) swipeSideways(s *ui.ScrollState, ev ui.InputEvent) bool {
 // editorKey takes the keys of the editor that the app handles itself,
 // before its text area: they queue an edit for the next frame.
 func (a *app) editorKey(d *editor, ev ui.InputEvent) bool {
+	if ev.Kind == ui.InputPointerDown {
+		a.closeCompletion()
+	}
 	if a.swipeSideways(&d.hscroll, ev) {
 		return true
 	}
@@ -642,9 +821,17 @@ func (a *app) editorKey(d *editor, ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputKeyDown {
 		return false
 	}
+	// The input method owns these keys until composition ends.
+	if d.snippet != nil && d.composing && (ev.Mods == 0 || ev.Mods == ui.Shift) &&
+		(ev.Key == ui.KeyTab || ev.Key == ui.KeyEnter || ev.Key == ui.KeyEscape) {
+		return true
+	}
 	// The suggestions of a wiki link being typed take the keys that
 	// choose among them.
 	if a.wikiKey(d, ev) {
+		return true
+	}
+	if a.completionKey(d, ev) {
 		return true
 	}
 	// The mouse's back and forward buttons go through the history of the
@@ -671,6 +858,9 @@ func (a *app) editorKey(d *editor, ev ui.InputEvent) bool {
 	// A key goes on from the name the pointer rests on, and its card.
 	if a.rest.ed != nil {
 		a.hushRest()
+	}
+	if a.snippetKey(d, ev) {
+		return true
 	}
 	if ev.Key == ui.KeyEscape && ev.Mods == 0 && d.peek >= 0 {
 		d.peek = -1

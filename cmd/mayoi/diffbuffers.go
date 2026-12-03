@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/egoist/mygo/ui"
@@ -14,7 +15,12 @@ import (
 	"mayoi/locales"
 )
 
+// bufferComparison is what a comparison of two buffers compares: on each
+// side an open document, by its id, or fixed text, id 0, which no
+// document holds and which reads only, as the clipboard or a version Git
+// keeps. key tells comparisons apart that share their ids.
 type bufferComparison struct {
+	key       string
 	ids       [2]int
 	names     [2]string
 	languages [2]string
@@ -29,6 +35,43 @@ func (b *bufferComparison) label(side int) string {
 		name += " · " + locales.PrClosed()
 	}
 	return name
+}
+
+// setText makes a side of a comparison the fixed text of name,
+// highlighted as path would be.
+func (b *bufferComparison) setText(side int, name, path, text string) {
+	b.ids[side], b.names[side] = 0, name
+	b.snapshots[side] = ui.NewTextBuffer(text).Snapshot()
+	b.lexers[side] = highlight.Lexer(path)
+}
+
+// fixed reports whether a side is fixed text, which no document holds.
+func (b *bufferComparison) fixed(side int) bool { return b.ids[side] == 0 }
+
+// openBufferCompare shows a comparison of two buffers in a tab of its
+// own after the tab shown, path the file the sides are versions of, as
+// what a fixed side is highlighted and opened as.
+func (a *app) openBufferCompare(b bufferComparison, path string) *diffView {
+	a.nextID++
+	b.key = strconv.Itoa(a.nextID)
+	v := newBufferCompareView(parseDiffLayout(a.settings.DiffLayout), b)
+	f := v.files[0]
+	f.path, f.peerPath = path, path
+	a.captureBuffers(f)
+	col := a.fileColumn()
+	at := a.addTab(col, min(col.active+1, len(col.tabs)), &colTab{diff: v})
+	a.activate(col, at, true)
+	return v
+}
+
+// swap puts the buffers compared the other way round.
+func (b *bufferComparison) swap() {
+	b.ids[0], b.ids[1] = b.ids[1], b.ids[0]
+	b.names[0], b.names[1] = b.names[1], b.names[0]
+	b.languages[0], b.languages[1] = b.languages[1], b.languages[0]
+	b.closed[0], b.closed[1] = b.closed[1], b.closed[0]
+	b.snapshots[0], b.snapshots[1] = b.snapshots[1], b.snapshots[0]
+	b.lexers[0], b.lexers[1] = b.lexers[1], b.lexers[0]
 }
 
 func newBufferCompareView(layout diffLayout, sources bufferComparison) *diffView {
@@ -69,6 +112,9 @@ func (a *app) captureBuffer(f *diffFile, side int, d *document) bool {
 
 func (a *app) captureBuffers(f *diffFile) {
 	for side, id := range f.buffers.ids {
+		if f.buffers.fixed(side) {
+			continue
+		}
 		d, err := docByID(a, id)
 		if err != nil {
 			if !f.buffers.closed[side] {
@@ -146,13 +192,13 @@ func (a *app) openBufferSource(id, line int) {
 func (a *app) openBufferRow(f *diffFile, r diffRow) {
 	b := f.buffers
 	for _, side := range []int{1, 0} {
-		if line := r.sideLine(side); line >= 0 && !b.closed[side] {
+		if line := r.sideLine(side); line >= 0 && !b.closed[side] && !b.fixed(side) {
 			a.openBufferSource(b.ids[side], line)
 			return
 		}
 	}
 	for _, side := range []int{1, 0} {
-		if !b.closed[side] {
+		if !b.closed[side] && !b.fixed(side) {
 			a.openBufferSource(b.ids[side], 0)
 			return
 		}

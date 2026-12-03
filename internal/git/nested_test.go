@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -49,5 +50,47 @@ func TestNested(t *testing.T) {
 	}
 	if len(roots) != 2 || roots[0] != "a" || roots[1] != "group/b" {
 		t.Errorf("roots %q", roots)
+	}
+}
+
+func TestNestedSkipsDirectoryLinks(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := filepath.Join(dir, "reference-projects")
+	repo := filepath.Join(group, "project-a")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	link := func(target, alias string) {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			if out, err := exec.Command("cmd", "/c", "mklink", "/J", alias, target).CombinedOutput(); err != nil {
+				t.Fatalf("mklink /J: %v: %s", err, out)
+			}
+		} else if err := os.Symlink(target, alias); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(repo, filepath.Join(dir, "current"))
+	link(dir, filepath.Join(group, "loop"))
+
+	repos, err := Nested(dir, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roots []string
+	for _, r := range repos {
+		roots = append(roots, r.Root)
+	}
+	if len(roots) != 1 || roots[0] != repo {
+		t.Fatalf("roots = %q, want only %q", roots, repo)
 	}
 }

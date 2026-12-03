@@ -37,6 +37,8 @@ var (
 type document struct {
 	outputOwner, outputKey string
 
+	pastedLanguage bool // inferred by paste, cleared when the buffer becomes empty
+
 	language      string // explicit language, reset when saved under a new path
 	languageOwner string // retain the selected declaration across plugin reloads
 	lexerOwner    *plugin.Plugin
@@ -103,6 +105,7 @@ type document struct {
 	widest        int
 	widestVersion uint64
 	diskGone      bool // the file was removed from the disk
+	diskTold      bool // a toast said the file changed on disk under changes of its own
 	autoSave      autoSave
 
 	// sync is where the document is in reading and writing its file, and
@@ -141,6 +144,8 @@ type editor struct {
 	// closers are the offsets of the closing brackets and quotes the
 	// editor put after the caret, which typing them steps over.
 	closers []int
+	// Numbered ranges must survive edits across frames, separately for each view.
+	snippet *snippetSession
 	// sticky are the lines stuck at the top of the editor in the last
 	// frame, which a click goes to.
 	sticky []int
@@ -194,7 +199,7 @@ type editor struct {
 	// cursors are the selections besides sel, which edit with it, sorted
 	// and apart, nil while there is one (multicursor.go). goal is the
 	// column moves up and down keep for sel while it is goalSel; column
-	// is the rectangle a column selection grows, added the carets Add
+	// is the rectangle a column selection grows, added the selections Add
 	// Cursor Above or Below added in a row, and mdrag a press that adds
 	// a caret or selects a column. matchWhole is the text Add Next
 	// Occurrence matches as a whole word, as it started from a caret.
@@ -231,6 +236,8 @@ type editor struct {
 	// areaInput is whether the text area took input since the frame read
 	// its selection, which may have moved it.
 	areaInput bool
+	// Suggestions wait until the area has updated its caret after observed typing.
+	completionTyped bool
 	// version is the version of the text the editor showed last.
 	version uint64
 	// resync has the next frame give the text area the selection, which
@@ -404,7 +411,16 @@ func (d *document) name() string {
 	return filepath.Base(d.path)
 }
 
-func (d *document) dirty() bool { return d.buf.Version() != d.saved || d.crlf != d.diskCRLF }
+// dirty reports whether the document has changes not on disk. An untitled
+// document that started empty is clean whenever it is empty again, however
+// it got there, so closing it asks nothing.
+func (d *document) dirty() bool {
+	snap := d.buf.Snapshot()
+	if d.path == "" && d.savedSnap.Len() == 0 && snap.Len() == 0 {
+		return d.crlf != d.diskCRLF
+	}
+	return snap.Version() != d.saved || d.crlf != d.diskCRLF
+}
 
 // unread reports whether the text of a document is not read yet,
 // or could not be.
@@ -521,6 +537,7 @@ func (d *document) encode() (ui.TextSnapshot, []byte, error) {
 // wrote marks the text snap, with line endings crlf, the file's.
 func (d *document) wrote(snap ui.TextSnapshot, crlf bool) {
 	d.savedSnap, d.saved = snap, snap.Version()
+	d.diskTold = false
 	d.diskCRLF = crlf
 }
 

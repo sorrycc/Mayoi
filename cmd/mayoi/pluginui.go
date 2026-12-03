@@ -308,31 +308,43 @@ func diagRuns(d *document, snap interface {
 	}
 	var out []diagRun
 	for _, dg := range plugins.diagnosticsOf(d.path) {
-		s, e := dg.Range.Start, dg.Range.End
-		if e.Line < s.Line || (e.Line == s.Line && e.Character < s.Character) {
-			s, e = e, s
-		}
+		s, e := diagEnds(dg)
 		for l := max(s.Line, first); l <= min(e.Line, last, snap.LineCount()-1); l++ {
-			text := snap.Line(l)
-			n := len([]rune(text))
-			from, to := 0, n
-			if l == s.Line {
-				from = utf16ToRunes(text, s.Character)
-			}
-			if l == e.Line {
-				to = utf16ToRunes(text, e.Character)
-			}
-			if to <= from {
-				// An empty range marks the word, or the line's end.
-				to = min(from+1, n)
-				if to <= from {
-					from, to = max(n-1, 0), n
-				}
-			}
+			from, to := diagSpan(s, e, l, snap.Line(l))
 			out = append(out, diagRun{lineRun{l, from, to}, dg.Severity})
 		}
 	}
 	return out
+}
+
+// diagEnds are where a diagnostic starts and ends, the first first.
+func diagEnds(dg diagnostic) (s, e position) {
+	s, e = dg.Range.Start, dg.Range.End
+	if e.Line < s.Line || (e.Line == s.Line && e.Character < s.Character) {
+		s, e = e, s
+	}
+	return s, e
+}
+
+// diagSpan is the runes of line l, whose text is text, that a diagnostic
+// from s to e underlines.
+func diagSpan(s, e position, l int, text string) (from, to int) {
+	n := len([]rune(text))
+	from, to = 0, n
+	if l == s.Line {
+		from = utf16ToRunes(text, s.Character)
+	}
+	if l == e.Line {
+		to = utf16ToRunes(text, e.Character)
+	}
+	if to <= from {
+		// An empty range marks the word, or the line's end.
+		to = min(from+1, n)
+		if to <= from {
+			from, to = max(n-1, 0), n
+		}
+	}
+	return from, to
 }
 
 // utf16ToRunes is the rune offset in s of a UTF-16 offset.
@@ -515,7 +527,7 @@ func (a *app) formatterFor(d *document) (*plugin.Plugin, string) {
 // then on the main thread, formatted or not.
 func (a *app) format(d *editor, limit time.Duration, quiet bool, then func()) {
 	p, id := a.formatterFor(d.document)
-	if p == nil && a.lspFormat(d, limit, then) {
+	if p == nil && a.lspFormat(d, limit, quiet, then) {
 		return
 	}
 	if p == nil {
@@ -561,16 +573,16 @@ func (a *app) format(d *editor, limit time.Duration, quiet bool, then func()) {
 // applyFormat makes what a formatter returned: the whole new text, or
 // edits, as one step of undo.
 func (a *app) applyFormat(d *editor, snap ui.TextSnapshot, res json.RawMessage) {
-	var text string
+	var text *string
 	if json.Unmarshal(res, &text) == nil {
-		if text == "" || text == snap.String() {
+		if text == nil || *text == snap.String() {
 			return
 		}
 		// The least of the text that changed, so the caret and the marks
 		// keep their places around it.
 		old := snap.String()
-		s, e1, e2 := commonEnds(old, text)
-		edit := textEdit{len([]rune(old[:s])), len([]rune(old[:e1])), text[s:e2]}
+		s, e1, e2 := commonEnds(old, *text)
+		edit := textEdit{len([]rune(old[:s])), len([]rune(old[:e1])), (*text)[s:e2]}
 		sel := d.sel
 		moved := func(x int) int { return movedBy(x, edit.start, edit.end, len([]rune(edit.text))) }
 		d.edit([2]int{moved(sel[0]), moved(sel[1])}, edit)
@@ -637,7 +649,11 @@ func (a *app) formatsOnSave(d *document) bool {
 	if plugins == nil || d.path == "" {
 		return false
 	}
-	return a.prefs().FormatOnSave[languageOf(d)] || a.prefs().FormatOnSave["*"]
+	onSave := a.prefs().FormatOnSave
+	if enabled, set := onSave[languageOf(d)]; set {
+		return enabled
+	}
+	return onSave["*"]
 }
 
 // pluginLanguageOf is the language a plugin declares for a file, by its
@@ -675,6 +691,22 @@ func pluginLexer(path string) chroma.Lexer {
 func pluginComment(path string) string {
 	if _, l := pluginLanguageOf(path); l != nil {
 		return l.Comment
+	}
+	return ""
+}
+
+// documentPluginComment is the line comment a plugin declares for a
+// document's language: the one set for it, or else its file's.
+func documentPluginComment(d *document) string {
+	if d.language == "" {
+		return pluginComment(d.path)
+	}
+	if d.lexerOwner != nil {
+		for _, l := range d.lexerOwner.Contributes.Languages {
+			if strings.EqualFold(l.ID, d.language) {
+				return l.Comment
+			}
+		}
 	}
 	return ""
 }

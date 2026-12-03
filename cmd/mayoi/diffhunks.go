@@ -242,7 +242,7 @@ func (a *app) applyHunks(v *diffView, f *diffFile, hs []linediff.Hunk, act hunkA
 				return err
 			}
 			index, lines := strings.Split(text, "\n"), strings.Split(work, "\n")
-			picked := overlapping(linediff.Hunks(index, lines), hs)
+			picked := overlapping(splitHunks(index, lines), hs)
 			if len(picked) == 0 {
 				return nil
 			}
@@ -260,7 +260,7 @@ func (a *app) applyHunks(v *diffView, f *diffFile, hs []linediff.Hunk, act hunkA
 			}
 			_, crlf, _ := readWork(path)
 			from, index := strings.Split(head, "\n"), strings.Split(text, "\n")
-			picked := overlapping(linediff.Hunks(from, index), hs)
+			picked := overlapping(splitHunks(from, index), hs)
 			if len(picked) == 0 {
 				return nil
 			}

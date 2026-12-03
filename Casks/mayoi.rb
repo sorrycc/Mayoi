@@ -1,9 +1,9 @@
 cask "mayoi" do
   arch arm: "arm64", intel: "amd64"
 
-  version "0.23.2"
-  sha256 arm:   "4445da5a745dfc78a9f29186fa8e575692381b7350aab473a9fb57274934c97b",
-         intel: "f0d0b522497789031bc44f43a0c4a63e0954cbe3a19df84cf32566c7c9641d48"
+  version "0.23.9"
+  sha256 arm:   "101264d338a3c5f94be5d9a3801de621200c6ecbd070acde935220b554172cce",
+         intel: "4d28d3bde25976a24edfb786945be439488f1b11ff72a0c859e8aa5123207ccb"
 
   url "https://github.com/sorrycc/Mayoi/releases/download/v#{version}/mayoi-#{version}-#{arch}.dmg"
   name "Mayoi"

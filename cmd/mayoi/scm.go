@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path"
@@ -71,11 +72,16 @@ type scmRow struct {
 	// are read or when they could not be.
 	under *git.Commit
 	note  string
+	// scope is the row of the paths whose history the commits are, and
+	// empty the row that says no commit changed them.
+	scope bool
+	empty bool
 }
 
 // file reports whether a row is a file's.
 func (r *scmRow) file() bool {
-	return r.panel == nil && !r.header && r.commit == nil && !r.more && r.dir == "" && r.under == nil
+	return r.panel == nil && !r.header && r.commit == nil && !r.more && r.dir == "" && r.under == nil &&
+		!r.scope && !r.empty
 }
 
 // choice is the list of rows a row is chosen with: the files, the commits
@@ -138,6 +144,9 @@ type scmState struct {
 	// selectAll is Select All of the Edit menu, which the list takes in
 	// its next frame.
 	selectAll bool
+	// revealScope scrolls the list to the row of the file whose history
+	// it shows, once it is there.
+	revealScope bool
 }
 
 // scmScrollQuiet is how long the list rests after scrolling before its
@@ -217,14 +226,23 @@ func (a *gitContext) scmRows() []scmRow {
 			rows = append(rows, scmRow{group: scmGroup(g), e: e, key: fmt.Sprintf("%d:%s", g, e.Path)})
 		}
 	}
-	if h := g.history; (len(h) > 0 || s.section == scmHistory) && s.section != scmChanges {
+	if h := g.history; (len(h) > 0 || s.section == scmHistory || len(g.historyPaths) > 0) && s.section != scmChanges {
 		rows = append(rows, scmRow{group: groupCommits, header: true, count: len(h), key: "group:commits"})
 		if !s.collapsed[groupCommits] {
+			// The paths whose history the commits are show under the
+			// header, with the button that goes back to the branch's.
+			if len(g.historyPaths) > 0 {
+				rows = append(rows, scmRow{group: groupCommits, scope: true, key: "scope:" + strings.Join(g.historyPaths, "\x00")})
+			}
 			for i := range h {
 				rows = append(rows, scmRow{group: groupCommits, commit: &h[i], at: i, key: "commit:" + h[i].Hash})
 				if s.openCommits[h[i].Hash] {
 					rows = a.commitFileRows(rows, &h[i], i)
 				}
+			}
+			// No commit changed the paths, or they could not be read.
+			if len(h) == 0 && len(g.historyPaths) > 0 && g.historyOf == a.historyKey() {
+				rows = append(rows, scmRow{group: groupCommits, empty: true, key: "commits:empty"})
 			}
 			if len(h) >= max(g.historyN, historyPage) {
 				rows = append(rows, scmRow{group: groupCommits, more: true, key: "commits:more"})
@@ -499,6 +517,14 @@ func (a *gitContext) scmList(c *ui.Context) {
 	if len(rows) == 0 {
 		return
 	}
+	// A file's history shows at once, past the changes above it.
+	if s.revealScope {
+		s.revealScope = false
+		if i := slices.IndexFunc(rows, func(r scmRow) bool { return r.scope }); i >= 0 {
+			s.row = i
+			s.list.ScrollIntoView(i)
+		}
+	}
 	s.list.Selected = &s.row
 	s.list.Header = func(i int) bool { return i < len(rows) && rows[i].header }
 	s.list.Key = func(i int) any {
@@ -513,6 +539,10 @@ func (a *gitContext) scmList(c *ui.Context) {
 			return r.panel.label
 		case r.header:
 			return ""
+		case r.scope:
+			return locales.ScmPathHistory(a.historyLabel())
+		case r.empty:
+			return a.historyEmpty()
 		case r.note != "":
 			return r.note
 		case r.dir != "":
@@ -544,6 +574,10 @@ func (a *gitContext) scmList(c *ui.Context) {
 				a.scmCommit(c, r, &action)
 			case r.under != nil:
 				a.scmCommitFile(c, i, r, &action)
+			case r.scope:
+				a.scmScope(c)
+			case r.empty:
+				a.scmEmpty(c)
 			case r.more:
 				a.scmMore(c, &action)
 			case r.dir != "":
@@ -645,7 +679,9 @@ func (a *gitContext) scmListInput(out ui.Element, rows []scmRow, reveal func(int
 		case r.dir != "":
 			a.toggleDir(r)
 		case r.commit != nil:
-			a.showCommit(*r.commit, true)
+			a.showHistoryCommit(*r.commit, true)
+		case r.scope:
+			a.clearHistory()
 		case r.more:
 			g.historyN = max(g.historyN, historyPage) + historyPage
 		}
@@ -1059,10 +1095,13 @@ func (a *gitContext) scmFile(c *ui.Context, r scmRow, action *func()) {
 	row.Children(func() {
 		name := filepath.Base(e.Path)
 		icon, col := entryIcon(p, e, name)
-		ui.Icon(c, icon).FontSize(14).TextColor(col)
+		iconElement(c, icon, 14, col)
 		label := ui.Text(c, name).FontSize(13).SingleLine().Shrink(0).TextColor(gitColor(p, letter))
 		if letter == 'D' {
 			label.Strikethrough()
+		}
+		if e.Link {
+			linkMark(c, p)
 		}
 		rel := a.git.repo.Rel(e.Path)
 		// Rel is a slash path. filepath.Dir on Windows prints src\lib for
@@ -1171,6 +1210,84 @@ func (a *gitContext) selectScmRow(i int, mods ui.Modifiers) {
 		s.anchor = r.key
 	}
 	s.row = i
+	if mods != 0 && list == "commit:" {
+		a.previewChosenCommits(rows, i)
+	}
+}
+
+// previewChosenCommits shows the changes of the commits chosen in the
+// history in the preview tab after a click or a key that chooses them: a
+// single commit, or a choice that is not a range of them, shows the clicked
+// row's commit alone; a range whose commits are each the first parent of the
+// one above shows from the parent of its oldest to its newest.
+func (a *gitContext) previewChosenCommits(rows []scmRow, clicked int) {
+	newestAt, oldestAt := -1, -1
+	for i := range rows {
+		r := &rows[i]
+		if r.commit == nil || !a.scm.selection.Has(r.key) {
+			continue
+		}
+		if newestAt < 0 {
+			newestAt = i
+		}
+		oldestAt = i
+	}
+	if newestAt < 0 {
+		return
+	}
+	if newestAt == oldestAt {
+		a.showHistoryCommit(*rows[newestAt].commit, false)
+		return
+	}
+	// A range is the commits' changes when each is the first parent of the
+	// one above; otherwise the diff would miss one chosen and bring in one
+	// left out. A history's paths list only the commits that changed them,
+	// so the rows cannot show that the commits between two of them are the
+	// diff's: a range there opens only for commits that follow one another.
+	count, above := 1, *rows[newestAt].commit
+	for i := newestAt + 1; i <= oldestAt; i++ {
+		r := &rows[i]
+		if r.commit == nil {
+			continue
+		}
+		if len(above.Parents) == 0 || r.commit.Hash != above.Parents[0] {
+			// Not a range: the commit clicked shows alone, unless the
+			// click took it out of the choice.
+			alone := newestAt
+			if clicked >= newestAt && clicked <= oldestAt && rows[clicked].commit != nil && a.scm.selection.Has(rows[clicked].key) {
+				alone = clicked
+			}
+			a.showHistoryCommit(*rows[alone].commit, false)
+			return
+		}
+		above, count = *r.commit, count+1
+	}
+	a.previewCommitRange(*rows[oldestAt].commit, *rows[newestAt].commit, count)
+}
+
+// previewCommitRange shows the changes of a range of commits in the
+// preview tab: from the parent of its oldest, or the empty tree when it has
+// none, to its newest.
+func (a *gitContext) previewCommitRange(oldest, newest git.Commit, count int) {
+	base := git.EmptyTree(oldest.Hash)
+	if len(oldest.Parents) > 0 {
+		base = oldest.Parents[0]
+	}
+	cm := git.Commit{Hash: rangeKey(commitRange{count: count, first: oldest.Hash, base: base, last: newest.Hash})}
+	paths := slices.Clone(a.git.historyPaths)
+	if len(paths) == 0 {
+		a.previewCommit(cm)
+		return
+	}
+	at := ""
+	if a.git.historyFollow {
+		// The file went by another name before a rename; the diff names
+		// it by its name in the newest commit.
+		at = a.fileOf(newest.Hash)
+		paths = []string{at}
+	}
+	folder := len(paths) == 1 && !a.git.historyFollow
+	a.showCommitPaths(cm, paths, at, false, a.app.settings.DiffHistoryOnly, folder)
 }
 
 // scmInput takes Copy and Select All of the Edit menu while the list has
@@ -1353,7 +1470,7 @@ func (a *gitContext) scmCommit(c *ui.Context, r scmRow, action *func()) {
 				}
 			}
 			if mods&(ui.Cmd|ui.Shift) == 0 {
-				a.previewCommit(*cm)
+				a.showHistoryCommit(*cm, false)
 			}
 		}
 	}
@@ -1657,6 +1774,47 @@ func (a *gitContext) scmMore(c *ui.Context, action *func()) {
 	}
 }
 
+// scmScope is the row of the paths whose history the commits are: the
+// file's, the folder's or their count, and the button that shows the
+// branch's history again.
+func (a *gitContext) scmScope(c *ui.Context) {
+	p := a.app.pal
+	row := ui.Row(c).Grow(1).Height(scmRowHeight).Padding(0, 4, 0, 6).AlignItems(ui.Center)
+	row.Tooltip(a.historyTip())
+	row.Children(func() {
+		ui.Box(c).Size(12, scmRowHeight)
+		chip := ui.Row(c).Height(20).MaxWidthPercent(100).Gap(4).Padding(0, 2, 0, 5).Radius(5).
+			AlignItems(ui.Center).Background(p.hover)
+		chip.Children(func() {
+			ui.Icon(c, a.historyIcon()).FontSize(11).Shrink(0).TextColor(p.muted)
+			ui.Text(c, a.historyLabel()).FontSize(11.5).TextColor(p.muted).SingleLine().Shrink(1).MinWidth(0)
+			if a.app.smallButton(c, iconX, locales.ScmPathHistoryClear()) {
+				a.app.post(a.clearHistory)
+			}
+		})
+	})
+}
+
+// scmEmpty says that no commit changed the paths whose history is read,
+// or why their history could not be read.
+func (a *gitContext) scmEmpty(c *ui.Context) {
+	p := a.app.pal
+	ui.Row(c).Grow(1).Height(scmRowHeight).Padding(0, 4, 0, 12).AlignItems(ui.Center).Tooltip(a.git.historyErr).Children(func() {
+		ui.Box(c).Size(12, scmRowHeight)
+		ui.Text(c, a.historyEmpty()).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(1)
+	})
+}
+
+// historyEmpty is what the row under an empty history's scope says: why
+// it could not be read, or that no commit changed its paths.
+func (a *gitContext) historyEmpty() string {
+	if err := a.git.historyErr; err != "" {
+		line, _, _ := strings.Cut(strings.TrimSpace(err), "\n")
+		return line
+	}
+	return locales.ScmPathHistoryNone(a.historyLabel())
+}
+
 // shortAgo says how long before now t was, in a few letters.
 func shortAgo(t, now time.Time) string {
 	d := now.Sub(t)
@@ -1705,12 +1863,9 @@ func (a *gitContext) scmFolder(c *ui.Context, r scmRow, action *func()) {
 	a.app.scmGuides(row, r.depth)
 	hovered, clicked := row.Hovered(), row.Clicked()
 	row.Children(func() {
-		folder := iconFolderOpen
-		if closed {
-			folder = iconFolder
-		}
+		folder, tint := folderIcon(p, r.name, !closed)
 		chevron(c, !closed).FontSize(12).TextColor(p.muted)
-		ui.Icon(c, folder).FontSize(14).TextColor(p.accent).Margin(0, 2, 0, 0)
+		iconElement(c, folder, 14, tint).Margin(0, 2, 0, 0)
 		ui.Text(c, r.name).FontSize(13).TextColor(p.text).SingleLine().Shrink(1)
 		ui.Spacer(c)
 		if !hovered {
@@ -1945,12 +2100,13 @@ func openLabel(e git.Entry) string {
 	return locales.OpenFile()
 }
 
-// entryIcon is the icon of a changed file, or of a submodule.
+// entryIcon is the icon of a changed file, or of a submodule, by its
+// path, as the icon theme's associations may name its end, else name.
 func entryIcon(p *palette, e git.Entry, name string) (*ui.SVG, ui.Color) {
 	if e.Submodule() {
-		return iconFolder, p.accent
+		return folderIcon(p, cmp.Or(e.Path, name), false)
 	}
-	return fileIcon(p, name)
+	return fileIcon(p, cmp.Or(e.Path, name))
 }
 
 // scmActionEntries returns the chosen files on the same side of the index

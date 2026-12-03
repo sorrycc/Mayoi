@@ -81,6 +81,9 @@ type State struct {
 	// archived first first. Mayoi keeps them here, never in the agents'
 	// own files.
 	ArchivedSessions []ArchivedSession `json:"archivedSessions,omitempty"`
+	// DiffOneFileFolded remembers whether unchanged lines were folded in
+	// One File at a Time mode. New installations show the whole file.
+	DiffOneFileFolded bool `json:"diffOneFileFolded,omitempty"`
 }
 
 // SessionRef tells a session of a coding agent apart from every other:
@@ -166,12 +169,16 @@ type Prefs struct {
 	TrimTrailingWhitespace bool `json:"trimTrailingWhitespace,omitempty"`
 	// TabSize is how many columns a tab takes in the editor, from 1 to 8.
 	TabSize int `json:"tabSize"`
+	// ColumnGuides marks column-width boundaries; an empty list hides them.
+	ColumnGuides []int `json:"columnGuides,omitempty"`
 	// EditorAgentContext offers selection actions in ordinary files to
 	// collect code snippets and send them with review comments.
 	EditorAgentContext bool `json:"editorAgentContext,omitempty"`
 	// EditorHover shows a name's hover card in the editor as the pointer
 	// rests on it, as Show Hover does from the keyboard.
 	EditorHover bool `json:"editorHover"`
+	// SearchFollowSymlinks includes linked directories in local Find in Files.
+	SearchFollowSymlinks bool `json:"searchFollowSymlinks"`
 	// PreviewMermaid draws the blocks of Mermaid of a Markdown preview as
 	// the diagrams they make, rather than their source.
 	PreviewMermaid bool `json:"previewMermaid"`
@@ -196,9 +203,18 @@ type Prefs struct {
 	// DiffFiles is how many files a diff shows at once: "" every file
 	// changed, one after another, or "one" the file chosen alone.
 	DiffFiles string `json:"diffFiles,omitempty"`
+	// DiffEditMode is the default edit mode for local Changes and
+	// Untracked diffs. It defaults to false; manual toggles affect
+	// only the current diff file without changing this preference.
+	DiffEditMode bool `json:"diffEditMode,omitempty"`
+	// DiffHistoryOnly shows only the files of the history a commit's diff
+	// was opened from, when it is true; the diff's Only Selected Paths
+	// toggle says so for a tab whatever the setting.
+	DiffHistoryOnly bool `json:"diffHistoryOnly"`
 	// DiffHighlight is what a diff shows of a line that changed: "line"
-	// no more than the line, "char" the characters that changed, or ""
-	// the words that changed. What it shows is only so: a diff's block
+	// no more than the line, "char" the characters that changed, "none"
+	// not even the line, or "" the words that changed. What it shows is
+	// only so: a diff's block
 	// actions are for its hunks of lines, whatever it highlights.
 	DiffHighlight string `json:"diffHighlight,omitempty"`
 	// DiffWhitespace controls the comparison: "eol" ignores line-end
@@ -249,6 +265,15 @@ type Prefs struct {
 	// "grokbot" for Grok Bot or "cursor" for Cursor, light or dark as
 	// Appearance is, or "" for Mayoi's own.
 	Theme string `json:"theme,omitempty"`
+	// IconTheme is the id of the file icon theme a plugin contributes, as
+	// "material-icon-theme.default", or "" for Mayoi's own icons.
+	IconTheme string `json:"iconTheme,omitempty"`
+	// IconThemeAssociations give files and folders icons of the icon
+	// theme, by the ids of its icons.
+	IconThemeAssociations *IconAssociations `json:"iconThemeAssociations,omitempty"`
+	// AppIcon is the icon Mayoi shows while it runs, "amber" for Amber, or
+	// "" for its own. An icon it doesn't know shows as its own.
+	AppIcon string `json:"appIcon,omitempty"`
 	// SidebarRight puts the sidebar right of the editors, rather than left.
 	SidebarRight bool `json:"sidebarRight,omitempty"`
 	// ExplorerCompactFolders shows a chain of single-child folders on one
@@ -289,6 +314,10 @@ type Prefs struct {
 	// sessions the Sessions view lists, besides ~/.claude, each
 	// ~/.claude-* folder and $CLAUDE_CONFIG_DIR. A folder may start with ~.
 	AgentSessionsClaudeDirs []string `json:"agentSessionsClaudeDirs,omitempty"`
+	// TerminalClaudeTheme has Claude Code of this machine use a theme
+	// made of the colors of Mayoi's, in its config folder of
+	// $CLAUDE_CONFIG_DIR or ~/.claude.
+	TerminalClaudeTheme bool `json:"terminalClaudeTheme,omitempty"`
 	// ProjectTabs keeps the folders open in one window, a rail on its left
 	// choosing which shows, rather than a window for each.
 	ProjectTabs bool `json:"projectTabs,omitempty"`
@@ -333,6 +362,10 @@ type Prefs struct {
 	// FormatOnSave formats a document with a plugin's formatter as it
 	// saves, by language, as "go", or "*" for every language.
 	FormatOnSave map[string]bool `json:"formatOnSave,omitempty"`
+	// OrganizeImportsOnSave organizes imports through LSP on manual saves, by language or "*".
+	OrganizeImportsOnSave map[string]bool `json:"organizeImportsOnSave,omitempty"`
+	// FixAllOnSave applies LSP source fixes on manual saves, by language or "*".
+	FixAllOnSave map[string]bool `json:"fixAllOnSave,omitempty"`
 	// Formatters chooses the formatter of a language where plugins offer
 	// several: the formatter's id, or its plugin's name.
 	Formatters map[string]string `json:"formatters,omitempty"`
@@ -340,6 +373,15 @@ type Prefs struct {
 	// from, as ~/.mayoi/plugins/plugins.json has them, which Mayoi keeps
 	// here for settings sync to bring to the person's other machines.
 	PluginSources map[string]PluginSource `json:"pluginSources,omitempty"`
+}
+
+// IconAssociations give files and folders the icons of a file icon theme
+// by the ids of its icons. A key of Files is a name, as "Jenkinsfile", a
+// path's end, as "docs/notes.md", or "*." and an extension, as "*.mdx";
+// a key of Folders is a folder's name, or a path's end.
+type IconAssociations struct {
+	Files   map[string]string `json:"files,omitempty"`
+	Folders map[string]string `json:"folders,omitempty"`
 }
 
 // TabStyle is a project's own look on the rail: Label, up to two
@@ -579,6 +621,11 @@ type Tab struct {
 	// the number of its name.
 	Untitled string `json:"untitled,omitempty"`
 	Number   int    `json:"number,omitempty"`
+	// Language is the language chosen for the tab's document, "" for the
+	// one its file name gives, and LanguagePlugin the plugin that declares
+	// it, "" for Mayoi's own.
+	Language       string `json:"language,omitempty"`
+	LanguagePlugin string `json:"languagePlugin,omitempty"`
 	// Issue is the number of the issue, or of the pull request whose
 	// conversation, the tab shows, of the repository at RepoRoot.
 	Issue int `json:"issue,omitempty"`
@@ -599,8 +646,8 @@ func Default() *Settings {
 	return &Settings{
 		Prefs: Prefs{
 			FontSize: 13, FontFamily: "monospace", FontWeight: 400, LineHeight: 1.55, TabSize: 4,
-			AutoSave: true, Blame: true, EditorHover: true, TerminalCopyOnSelect: true, TerminalBackendHcShowInHerdr: true, PreviewMermaid: true, PreviewMath: true,
-			DiffAlignedRows: true, DiffContext: 3, DiffSyncScroll: true, MergeAutoApply: true,
+			AutoSave: true, Blame: true, EditorHover: true, SearchFollowSymlinks: true, TerminalCopyOnSelect: true, TerminalBackendHcShowInHerdr: true, PreviewMermaid: true, PreviewMath: true,
+			DiffAlignedRows: true, DiffContext: 3, DiffSyncScroll: true, MergeAutoApply: true, DiffHistoryOnly: true,
 			UsageStats: true, ConfirmBeforeQuit: true,
 		},
 	}
@@ -697,13 +744,17 @@ func (p *Prefs) normalize() {
 		p.TabSize = 4
 	}
 	p.TabSize = min(max(p.TabSize, 1), 8)
+	// Folder preferences copy Prefs by value and can share its slices.
+	p.ColumnGuides = slices.DeleteFunc(slices.Clone(p.ColumnGuides), func(n int) bool { return n <= 0 })
+	slices.Sort(p.ColumnGuides)
+	p.ColumnGuides = slices.Compact(p.ColumnGuides)
 	p.FontFeatures = slices.DeleteFunc(p.FontFeatures, func(f string) bool { return strings.TrimSpace(f) == "" })
 	p.AISecretFiles = slices.DeleteFunc(p.AISecretFiles, func(f string) bool { return strings.TrimSpace(f) == "" })
 	if p.TerminalFontSize != 0 {
 		p.TerminalFontSize = clamp(p.TerminalFontSize, 9, 28)
 	}
 	switch p.DiffHighlight {
-	case "line", "char":
+	case "line", "char", "none":
 	default:
 		p.DiffHighlight = ""
 	}
@@ -1202,8 +1253,9 @@ func (s *Settings) OnPrefsWritten(fn func()) {
 // chooses, what the person keeps on the machine, the looks of the
 // projects on the rail, by folders of this machine, and the hc to run
 // with its environment, which may hold secrets and runs as a terminal
-// opens, and the folders of Claude Code of this machine.
-var unsynced = []string{"scmRepositoryOpen", "scmRemotes", "syncIgnored", "projectTabStyle", "terminalShell", "terminalShellArgs", "terminalBackendHcPath", "terminalBackendHcEnv", "agentSessionsClaudeDirs"}
+// opens, and the folders of Claude Code of this machine, and whether its
+// Claude Code takes Mayoi's theme, which writes the config of this machine.
+var unsynced = []string{"scmRepositoryOpen", "scmRemotes", "syncIgnored", "projectTabStyle", "terminalShell", "terminalShellArgs", "terminalBackendHcPath", "terminalBackendHcEnv", "agentSessionsClaudeDirs", "terminalClaudeTheme"}
 
 // PrefKeys are the keys of the preferences in the settings' file.
 var PrefKeys = func() []string {

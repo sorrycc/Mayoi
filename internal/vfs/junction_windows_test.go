@@ -8,8 +8,8 @@ import (
 )
 
 // A directory junction, which Windows makes with mklink /J as it does a
-// link, is listed as the folder it points to.
-func TestAJunctionIsListedAsAFolder(t *testing.T) {
+// link, is listed as a link to a folder.
+func TestAJunctionIsListedAsADirectoryLink(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "real"), 0o755); err != nil {
 		t.Fatal(err)
@@ -23,8 +23,8 @@ func TestAJunctionIsListedAsAFolder(t *testing.T) {
 	}
 	for _, e := range entries {
 		if e.Name == "junction" {
-			if !e.Dir {
-				t.Errorf("the junction to a folder is listed as a file")
+			if !e.Dir || !e.Link {
+				t.Errorf("the junction is not listed as a directory link: %+v", e)
 			}
 			return
 		}

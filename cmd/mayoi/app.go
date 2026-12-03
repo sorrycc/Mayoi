@@ -138,6 +138,9 @@ type host interface {
 	// none; carryTab moves a tab of this project to another, or copies
 	// it, and shows that project.
 	otherProjects() []*app
+	// railProjects are the projects of the window's rail in its order,
+	// this one among them.
+	railProjects() []*app
 	projectOf(t *colTab) *app
 	carryTab(t *colTab, to *app, copy bool)
 	// everyProject are the projects of every window, this one among
@@ -241,11 +244,16 @@ type app struct {
 	// treeSynced is the document the tree last followed, selectInTree the
 	// file it should choose once its row shows.
 	treeSynced, selectInTree string
-	git                      gitState
-	gitClock                 func() time.Time // nil uses real time; tests use the frame clock
-	repositories             repositoryState
-	commitTools              commitTools
-	scm                      scmState
+	// treeRename is the row of the explorer whose name is being edited.
+	treeRename   *treeRename
+	git          gitState
+	gitClock     func() time.Time // nil uses real time; tests use the frame clock
+	repositories repositoryState
+	commitTools  commitTools
+	// compareSelected is the file the Explorer's Select for Compare chose,
+	// which Compare with Selected compares another with.
+	compareSelected string
+	scm             scmState
 
 	// treeOpening follows the folders of the tree as they open.
 	treeOpening treeOpening
@@ -325,8 +333,10 @@ type app struct {
 	panelScroll ui.ScrollState
 	panelLayout panelHeaderLayout
 	// termTheme is the theme of the settings the terminals have the colors
-	// of.
+	// of, and termGen the plugins' generation then, as a plugin's theme
+	// may change under its name.
 	termTheme string
+	termGen   uint64
 	// termFont is the font the terminals have.
 	termFont terminal.Font
 	// termCopy is whether the terminals copy what is selected.
@@ -411,9 +421,7 @@ type app struct {
 	asks       []*confirm // the questions asked in the background, waiting their turn
 	signin     *signin
 	diagram    *diagramOverlay // a preview's diagram shown over the window
-	// completeAsked is the Complete Word last asked, as defAsked: each
-	// its own, so one does not drop another's answer.
-	completeAsked int
+	completion completionSuggest
 	// picksOpened counts the pickers opened, Quick Open's and the plugins':
 	// an answer asked for before one opened does not take its place.
 	picksOpened int
@@ -637,7 +645,8 @@ func (a *app) folder() string {
 	if a.root != "" || a.window.Folder == "" {
 		return a.root
 	}
-	return filepath.Clean(a.window.Folder)
+	// As openFolder has it: a remote folder keeps its slashes on Windows.
+	return remote.Clean(a.window.Folder)
 }
 
 // blank reports whether the window shows nothing: no folder, no tabs and
@@ -657,7 +666,7 @@ func (a *app) blank() bool {
 // closeFolder closes the workspace, once its documents are closed,
 // keeping its session for when it opens again.
 func (a *app) closeFolder() {
-	ses := a.session()
+	ses, root := a.session(), a.root
 	a.closeAll(func() {
 		a.stash(ses)
 		a.window.Expanded = nil
@@ -672,6 +681,7 @@ func (a *app) closeFolder() {
 		a.closed, a.recent = nil, nil
 		a.window.Folder = ""
 		a.settings.Changed()
+		releaseServers(root)
 	}, nil)
 }
 
@@ -721,15 +731,14 @@ func (a *app) saveDocElse(d *document, then, cancelled func()) {
 	// Saved by hand, a file that changed on its host asks again, unless
 	// its question is still waiting for an answer, as a save waits on it.
 	asked := d.sync == syncConflict && len(d.waiters) > 0
-	// A plugin's formatter first, as formatOnSave asks, for so long.
-	a.requestSave(d, saveWaiter{done: saved, failed: failed, format: a.formatsOnSave(d)})
+	// Save actions and formatting share one bounded preparation before writing.
+	a.requestSave(d, saveWaiter{done: saved, failed: failed, format: a.formatsOnSave(d), actions: len(a.saveActions(d)) > 0})
 	if d.sync == syncConflict && !asked {
 		a.saveConflict(d)
 	}
 }
 
-// formatOnSaveLimit is how long saving waits for a formatter, which
-// saves without its changes past it.
+// formatOnSaveLimit bounds save actions and formatting before writing the current text.
 const formatOnSaveLimit = 1500 * time.Millisecond
 
 // docEditor is an editor of a document, the one shown first, nil for none.
@@ -840,9 +849,16 @@ func (a *app) diskChanged(changed, removed []string) {
 		}
 		d := a.docs[i]
 		d.diskGone = false
+		if d.dirty() && !d.unread() && !d.diskTold && a.mergeTab(d.path) == nil {
+			// Once until it is saved or read again: what changed it may
+			// write it again and again.
+			d.diskTold = true
+			a.tell(note{message: locales.DiffChangedOnDisk(d.name()), label: locales.ButtonCompare(), action: func() { a.compareWithDisk(d) }})
+		}
 		if d.dirty() || d.unread() {
 			continue
 		}
+		d.diskTold = false
 		a.reloadDoc(d)
 	}
 	for _, p := range removed {
@@ -1001,6 +1017,7 @@ func (a *app) refreshIndex() {
 		a.post(func() {
 			if a.indexRead.Done(key) && a.folderKey() == key {
 				a.index = files
+				a.inFiles.linkRead.Invalidate()
 				a.quick.stale = true
 			}
 		})

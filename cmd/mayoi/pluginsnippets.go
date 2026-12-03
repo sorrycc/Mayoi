@@ -129,9 +129,18 @@ func (a *app) snippetVars(d *editor) map[string]string {
 // expandSnippet puts a snippet's body in place of the selection, indented
 // as the caret's line is, with the first tab stop selected.
 func expandSnippet(d *editor, body string, vars map[string]string) {
-	text, stop := snippetText(body, vars)
-	snap := d.buf.Snapshot()
 	s, e := min(d.sel[0], d.sel[1]), max(d.sel[0], d.sel[1])
+	text, stops := snippetInsertion(d, body, vars, s)
+	d.collapse()
+	d.endSnippet()
+	first := stops[firstSnippetStop(stops)]
+	d.edit([2]int{first.from, first.to}, textEdit{s, e, text})
+	d.startSnippet(stops)
+}
+
+func snippetInsertion(d *editor, body string, vars map[string]string, s int) (string, []snippetStop) {
+	text, stops := snippetText(body, vars)
+	snap := d.buf.Snapshot()
 	ls, _ := snap.LineRange(snap.LineAt(s))
 	indent := leading(snap.Slice(ls, s))
 	unit := d.indent.unit()
@@ -152,18 +161,18 @@ func expandSnippet(d *editor, body string, vars map[string]string) {
 	}
 	offsets[len(text)] = b.Len()
 	out := b.String()
-	from := s + utf8.RuneCountInString(out[:offsets[stop[0]]])
-	to := s + utf8.RuneCountInString(out[:offsets[stop[1]]])
-	d.edit([2]int{from, to}, textEdit{s, e, out})
+	for i := range stops {
+		stops[i].from = s + utf8.RuneCountInString(out[:offsets[stops[i].from]])
+		stops[i].to = s + utf8.RuneCountInString(out[:offsets[stops[i].to]])
+	}
+	return out, stops
 }
 
 // snippetText is a snippet's body with its tab stops, placeholders,
-// choices and variables made text, and where its first tab stop is, in
-// bytes: $1, else $0, else the end.
-func snippetText(body string, vars map[string]string) (string, [2]int) {
+// choices and variables made text, with every numbered range in bytes.
+func snippetText(body string, vars map[string]string) (string, []snippetStop) {
 	var b strings.Builder
-	type stop struct{ from, to int }
-	stops := map[int]stop{}
+	var stops []snippetStop
 	var parse func(s string, depth int)
 	parse = func(s string, depth int) {
 		for i := 0; i < len(s); i++ {
@@ -178,9 +187,7 @@ func snippetText(body string, vars map[string]string) (string, [2]int) {
 					j++
 				}
 				n, _ := strconv.Atoi(s[i+1 : j])
-				if _, ok := stops[n]; !ok {
-					stops[n] = stop{b.Len(), b.Len()}
-				}
+				stops = append(stops, snippetStop{number: n, from: b.Len(), to: b.Len(), nested: depth > 0})
 				i = j - 1
 			case c == '$' && i+1 < len(s) && s[i+1] == '{':
 				end := matchBrace(s, i+1)
@@ -195,7 +202,8 @@ func snippetText(body string, vars map[string]string) (string, [2]int) {
 					name, rest = inner[:k], inner[k:]
 				}
 				if n, err := strconv.Atoi(name); err == nil {
-					from := b.Len()
+					index := len(stops)
+					stops = append(stops, snippetStop{number: n, from: b.Len(), to: b.Len(), nested: depth > 0})
 					switch {
 					case strings.HasPrefix(rest, ":"):
 						parse(rest[1:], depth+1)
@@ -204,15 +212,13 @@ func snippetText(body string, vars map[string]string) (string, [2]int) {
 						first, _, _ := strings.Cut(choices, ",")
 						b.WriteString(first)
 					}
-					if _, ok := stops[n]; !ok {
-						stops[n] = stop{from, b.Len()}
-					}
+					stops[index].to = b.Len()
 					continue
 				}
 				if v, ok := vars[name]; ok && v != "" {
 					b.WriteString(v)
 				} else if strings.HasPrefix(rest, ":") {
-					parse(rest[1:], depth+1)
+					parse(rest[1:], depth)
 				}
 			case c == '$' && i+1 < len(s) && (s[i+1] == '_' || s[i+1] >= 'A' && s[i+1] <= 'Z'):
 				j := i + 1
@@ -227,13 +233,7 @@ func snippetText(body string, vars map[string]string) (string, [2]int) {
 		}
 	}
 	parse(body, 0)
-	out := b.String()
-	for _, n := range []int{1, 0} {
-		if st, ok := stops[n]; ok {
-			return out, [2]int{st.from, st.to}
-		}
-	}
-	return out, [2]int{len(out), len(out)}
+	return linkSnippetStops(b.String(), stops)
 }
 
 // matchBrace is where the brace that closes the one at open is, -1 for

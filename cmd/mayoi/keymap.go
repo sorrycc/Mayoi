@@ -53,8 +53,14 @@ func (a *app) keyEvent(ev ui.InputEvent, where keyPlace) bool {
 	}
 	if a.keyInput(ev, where) {
 		if where != placeTerminal {
-			k := ev.Key
-			a.held = &k
+			// MyGo does not send text for Command-modified keys on macOS,
+			// and AppKit may not deliver their key-up while Command is held.
+			if macKeys() && ev.Mods&ui.Super != 0 {
+				a.held = nil
+			} else {
+				k := ev.Key
+				a.held = &k
+			}
 		}
 		return true
 	}
@@ -421,7 +427,7 @@ func (a *app) runBinding(name string, args json.RawMessage, where keyPlace) {
 		}
 	case "renameFile":
 		if path := a.explorerChoice(); path != "" && !a.explorerMulti(path) {
-			a.askRename(path)
+			a.renameInTree(path)
 		}
 	case "explorer.newFile", "explorer.newFolder":
 		a.askNewEntry(a.targetDir(), name == "explorer.newFolder")
@@ -592,10 +598,11 @@ func (a *app) revealActive() {
 	}
 }
 
-// renameActive asks for a new name for the file of the document shown.
+// renameActive edits the name of the file of the document shown in the
+// explorer, or asks for it where the explorer cannot show it.
 func (a *app) renameActive() {
 	if t := a.activeTab(); t != nil && t.ed != nil && t.ed.path != "" {
-		a.askRename(t.ed.path)
+		a.renameInTree(t.ed.path)
 	}
 }
 

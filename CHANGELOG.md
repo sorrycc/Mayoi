@@ -9,7 +9,7 @@ needs a `## <version>` section here, or its build fails.
 - Plugin formatters can clear a document by returning an empty string.
 - **Selection → Format Document** reports when a language server takes too long to format.
 - A language's `formatOnSave: false` overrides `"*": true`.
-- Choosing several commits in **Source Control** shows every change they made in the preview tab.
+- Choosing adjacent commits in **Source Control** shows every change they made in the preview tab.
 - Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 - `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.
 - Moving identical lines leaves the file unmodified.

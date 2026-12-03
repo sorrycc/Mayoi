@@ -2,10 +2,12 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -432,5 +434,111 @@ func TestScmCommitRangePreview(t *testing.T) {
 	if v == nil || v.commit == nil || v.commit.rng == nil ||
 		v.commit.rng.first != second.Hash || v.commit.rng.last != third.Hash {
 		t.Fatalf("the range of the arrows: %+v", v)
+	}
+	// Shrinking the choice to one commit previews that commit alone.
+	hs.key(ui.Shift, ui.KeyUp)
+	if v = a.activeTab().diff; v == nil || v.commit == nil || v.commit.rng != nil || v.commit.hash != third.Hash {
+		t.Fatalf("one commit after the arrows: %+v", v)
+	}
+	click(0, "third")
+	click(ui.Shift, "second")
+	click(ui.Cmd, "second")
+	if v = a.activeTab().diff; v == nil || v.commit == nil || v.commit.rng != nil || v.commit.hash != third.Hash {
+		t.Fatalf("one commit after a deselection: %+v", v)
+	}
+}
+
+// TestScmCommitRangePreviewAcrossBranches: a choice whose commits are not
+// each the first parent of the one above is not a range — the diff would
+// miss a chosen commit or bring in one left out — so the clicked commit
+// shows alone. A choice that does follow first parents, a merge among them
+// too, stays a range.
+func TestScmCommitRangePreviewAcrossBranches(t *testing.T) {
+	hs := newHarness(t, true)
+	runGit := hs.gitRepo()
+	when := func(minutes int) string {
+		return time.Now().Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339)
+	}
+	runAt := func(minutes int, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", hs.root, "-c", "user.email=t@t", "-c", "user.name=t"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when(minutes), "GIT_COMMITTER_DATE="+when(minutes))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write := func(name string, minutes int, subject string) {
+		t.Helper()
+		if err := os.WriteFile(hs.path(name), []byte(subject+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runAt(minutes, "add", ".")
+		runAt(minutes, "commit", "-qm", subject)
+	}
+	// A is the fixture's first commit. B and D are on main, C is on feat
+	// off A, and M merges feat: date order reads M, D, C, B, A.
+	root := strings.TrimSpace(runGit("rev-parse", "HEAD"))
+	write("b.txt", 1, "main B")
+	runAt(2, "checkout", "-q", "-b", "feat", root)
+	write("c.txt", 2, "feat C")
+	runAt(3, "checkout", "-q", "main")
+	write("d.txt", 3, "main D")
+	runAt(4, "merge", "--no-ff", "-m", "merge feat", "feat")
+	a, tt := hs.a, hs.tt
+	a.run("view.scm")
+	hs.settleGit()
+	commitOf := func(subject string) git.Commit {
+		t.Helper()
+		for _, cm := range a.git.history {
+			if cm.Subject == subject {
+				return cm
+			}
+		}
+		t.Fatalf("no commit %q", subject)
+		return git.Commit{}
+	}
+	at := map[string]ui.Rect{}
+	for _, name := range []string{"merge feat", "main D", "feat C", "main B"} {
+		b, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		at[name] = b
+	}
+	click := func(mods ui.Modifiers, name string) {
+		b := at[name]
+		tt.ClickAtWith(mods, b.X+b.W/2, b.Y+b.H/2)
+		hs.settle()
+	}
+	// D and C are adjacent rows, but C is not D's parent: the diff would
+	// hold D and B, and miss C.
+	click(0, "main D")
+	click(ui.Shift, "feat C")
+	if v := a.activeTab().diff; v == nil || v.commit == nil || v.commit.rng != nil || v.commit.hash != commitOf("feat C").Hash {
+		t.Fatalf("the preview across the branches: %+v", v)
+	}
+	// C and B are adjacent too, and neither is the other's parent.
+	click(0, "feat C")
+	click(ui.Shift, "main B")
+	if v := a.activeTab().diff; v == nil || v.commit == nil || v.commit.rng != nil || v.commit.hash != commitOf("main B").Hash {
+		t.Fatalf("the preview across the branches: %+v", v)
+	}
+	// A merge is a commit like another: its first parent is the row above,
+	// and its own changes hold the branch it merged.
+	click(0, "merge feat")
+	click(ui.Shift, "main D")
+	v := a.activeTab().diff
+	if v == nil || v.commit == nil || v.commit.rng == nil || v.commit.rng.count != 2 {
+		t.Fatalf("the range of the merge: %+v", v)
+	}
+	if rng := v.commit.rng; rng.first != commitOf("main D").Hash || rng.last != commitOf("merge feat").Hash ||
+		rng.base != commitOf("main B").Hash {
+		t.Fatalf("range %+v", *rng)
+	}
+	hs.settleDiff(v)
+	got := rowFiles(v)
+	slices.Sort(got)
+	if want := []string{hs.path("c.txt"), hs.path("d.txt")}; !slices.Equal(got, want) {
+		t.Fatalf("the merge range's files %v, want %v", got, want)
 	}
 }

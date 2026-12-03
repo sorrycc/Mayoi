@@ -362,6 +362,8 @@ type diffView struct {
 	wrap     *bool
 	wrapGen  int
 
+	splitRatio float32 // left side's share of the width, zero for half
+
 	files []*diffFile
 	// all is every file a commit changed, as it was read. paths are the
 	// history's the commit was opened from, folder set when they are one

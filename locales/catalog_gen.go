@@ -5916,6 +5916,16 @@ func (msgs Messages) DiffPaneLabel() string {
 	return Catalog.Format(msgs.locale, "diffPaneLabel", nil)
 }
 
+// DiffResizeSides says "Resize Diff Sides"
+// in the language the app shows.
+func DiffResizeSides() string { return In(i18n.Locale()).DiffResizeSides() }
+
+// DiffResizeSides says "Resize Diff Sides"
+// in the language of msgs.
+func (msgs Messages) DiffResizeSides() string {
+	return Catalog.Format(msgs.locale, "diffResizeSides", nil)
+}
+
 // DiffPrevChange says "Previous Change ([)"
 // in the language the app shows.
 func DiffPrevChange() string { return In(i18n.Locale()).DiffPrevChange() }

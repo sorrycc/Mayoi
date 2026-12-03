@@ -548,6 +548,7 @@
   "diffOpenLeft": "左を開く",
   "diffOpenRight": "右を開く",
   "diffPaneLabel": "変更の差分",
+  "diffResizeSides": "差分の左右の幅を調整",
   "diffPrevChange": "前の変更 ([)",
   "diffPrevFile": "前のファイル (,)",
   "diffRemoveFile": "ファイルを削除…",

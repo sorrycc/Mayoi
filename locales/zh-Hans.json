@@ -548,6 +548,7 @@
   "diffOpenLeft": "打开左侧",
   "diffOpenRight": "打开右侧",
   "diffPaneLabel": "更改的差异",
+  "diffResizeSides": "调整差异两侧宽度",
   "diffPrevChange": "上一个更改 ([)",
   "diffPrevFile": "上一个文件 (,)",
   "diffRemoveFile": "移除文件…",

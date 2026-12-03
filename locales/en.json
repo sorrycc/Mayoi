@@ -813,6 +813,7 @@
   "diffOpenLeft": "Open Left",
   "diffOpenRight": "Open Right",
   "diffPaneLabel": "Diff of the Changes",
+  "diffResizeSides": "Resize Diff Sides",
   "diffPrevChange": "Previous Change ([)",
   "diffPrevFile": "Previous File (,)",
   "diffRemoveFile": "Remove File…",

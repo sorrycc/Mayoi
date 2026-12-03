@@ -5,7 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
-- Adding cursors above or below copies the selection’s columns, keeping them across short lines.
+- **Selection → Add Cursor Above** and **Below** copy a selection, keeping its columns across short lines.
 - Plugin formatters can clear a document by returning an empty string.
 - **Selection → Format Document** reports when a language server takes too long to format.
 - A language's `formatOnSave: false` overrides `"*": true`.

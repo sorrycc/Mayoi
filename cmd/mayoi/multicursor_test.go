@@ -77,6 +77,95 @@ func TestAddCursorBelowAndAbove(t *testing.T) {
 	expectSpans(t, d, [2]int{1, 1})
 }
 
+func TestAddCursorCopiesSelectionColumns(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		key, back  ui.Key
+		first, dir int
+		backward   bool
+	}{
+		{"below/forward", ui.KeyDown, ui.KeyUp, 0, 1, false},
+		{"below/backward", ui.KeyDown, ui.KeyUp, 0, 1, true},
+		{"above/forward", ui.KeyUp, ui.KeyDown, 4, -1, false},
+		{"above/backward", ui.KeyUp, ui.KeyDown, 4, -1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hs, d := editHarness(t, "a.txt", "abcdef\nabcd\nx\n\nabcdef")
+			want := [][2]int{{2, 5}, {9, 11}, {13, 13}, {14, 14}, {17, 20}}
+			if tc.backward {
+				for i := range want {
+					want[i][0], want[i][1] = want[i][1], want[i][0]
+				}
+			}
+			hs.place(d, want[tc.first][0], want[tc.first][1])
+			for i := 1; i < len(want); i++ {
+				last := tc.first + i*tc.dir
+				hs.key(multiKey|ui.Alt, tc.key)
+				expectSpans(t, d, want[min(tc.first, last):max(tc.first, last)+1]...)
+				expectSel(t, d, want[last][0], want[last][1])
+			}
+			hs.key(multiKey|ui.Alt, tc.key)
+			expectSpans(t, d, want...)
+			for i := len(want) - 2; i >= 0; i-- {
+				last := tc.first + i*tc.dir
+				hs.key(multiKey|ui.Alt, tc.back)
+				expectSpans(t, d, want[min(tc.first, last):max(tc.first, last)+1]...)
+			}
+			hs.key(multiKey|ui.Alt, tc.key)
+			last := tc.first + tc.dir
+			expectSpans(t, d, want[min(tc.first, last):max(tc.first, last)+1]...)
+		})
+	}
+}
+
+func TestAddCursorSelectionResumesFromShortLine(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "abcdef\nabcd\nx\n\nabcdef")
+	hs.place(d, 5, 2)
+	for range 4 {
+		hs.key(multiKey|ui.Alt, ui.KeyDown)
+	}
+	for range 2 {
+		hs.key(multiKey|ui.Alt, ui.KeyUp)
+	}
+	expectSpans(t, d, [2]int{5, 2}, [2]int{11, 9}, [2]int{13, 13})
+	for range 2 {
+		hs.key(multiKey|ui.Alt, ui.KeyDown)
+	}
+	expectSpans(t, d, [2]int{5, 2}, [2]int{11, 9}, [2]int{13, 13}, [2]int{14, 14}, [2]int{20, 17})
+}
+
+func TestAddCursorFromClampedCaret(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "abcdef\nx\nabcdef")
+	hs.place(d, 5, 5)
+	hs.key(multiKey|ui.Alt|ui.Shift, ui.KeyDown)
+	expectSpans(t, d, [2]int{5, 5}, [2]int{8, 8})
+	hs.key(multiKey|ui.Alt, ui.KeyDown)
+	expectSpans(t, d, [2]int{5, 5}, [2]int{8, 8}, [2]int{14, 14})
+}
+
+func TestAddCursorSelectionTypingAndUndo(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "abcdef\nabcd\nx\n\nabcdef")
+	hs.place(d, 5, 2)
+	for range 4 {
+		hs.key(multiKey|ui.Alt, ui.KeyDown)
+	}
+	hs.tt.Type("Z")
+	hs.settle()
+	expectText(t, d, "abZf\nabZ\nxZ\nZ\nabZf")
+	hs.key(ui.Cmd, ui.KeyZ)
+	expectText(t, d, "abcdef\nabcd\nx\n\nabcdef")
+	expectSpans(t, d, [2]int{5, 2}, [2]int{11, 9}, [2]int{13, 13}, [2]int{14, 14}, [2]int{20, 17})
+}
+
+func TestAddCursorSelectionUsesDisplayColumns(t *testing.T) {
+	hs, d := editHarness(t, "a.txt", "a日本bc\n\tXY\nab日de\n1234567")
+	hs.place(d, 1, 4)
+	for range 3 {
+		hs.key(multiKey|ui.Alt, ui.KeyDown)
+	}
+	expectSpans(t, d, [2]int{1, 4}, [2]int{6, 9}, [2]int{11, 15}, [2]int{17, 22})
+}
+
 func TestAddCursorSkipsFoldedLines(t *testing.T) {
 	hs, d := editHarness(t, "a.txt", "a1\nb2\nc3\nd4\ne5\n")
 	snap := d.buf.Snapshot()
@@ -84,6 +173,9 @@ func TestAddCursorSkipsFoldedLines(t *testing.T) {
 	hs.place(d, 1, 1)
 	hs.key(multiKey|ui.Alt, ui.KeyDown)
 	expectSpans(t, d, [2]int{1, 1}, [2]int{10, 10}) // line 3, past the fold
+	hs.place(d, 0, 2)
+	hs.key(multiKey|ui.Alt, ui.KeyDown)
+	expectSpans(t, d, [2]int{0, 2}, [2]int{9, 11})
 }
 
 func TestEscapeAndClickGoBackToOneCaret(t *testing.T) {

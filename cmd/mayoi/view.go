@@ -80,6 +80,18 @@ func (a *app) view(c *ui.Context) {
 		a.frame++
 		a.dragging, a.dragNow = a.dragNow, false
 	}
+	// Cancel a diff's pending mark before another view advances its shared history.
+	for _, col := range a.cols {
+		for _, t := range col.tabs {
+			v := t.diff
+			if v == nil || v.editing == nil || !v.editing.ed.composing {
+				continue
+			}
+			if t != col.tab() || !v.pane.FocusWithin(c) {
+				v.editing.endCompose()
+			}
+		}
+	}
 	a.copyDrop = c.Modifiers()&ui.Alt != 0
 	a.shortcuts(c)
 	c.SetZoom(float32(math.Pow(1.2, float64(a.settings.ZoomLevel))))

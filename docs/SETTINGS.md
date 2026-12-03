@@ -383,7 +383,8 @@ differ in width lines them up only roughly.
   false` turns a plugin off. A folder can't set it, so that a repository can't turn on a plugin. See
   [PLUGINS.md](PLUGINS.md).
 - **`formatOnSave`** formats a document with a plugin's formatter as it saves, by language, as `{"go": true}`, or
-  `{"*": true}` for every language that has a formatter.
+  `{"*": true}` for every language that has a formatter. A language-specific value overrides `"*"`, so
+  `{"*": true, "typescript": false}` disables save formatting for TypeScript while enabling other languages.
 - **`organizeImportsOnSave`** asks the language server through LSP to add missing imports, remove unused imports
   and sort them on manual saves, by language, as `{"go": true}`, or `{"*": true}` for every language whose server
   offers it. It is off by default.

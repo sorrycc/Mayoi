@@ -141,9 +141,9 @@ func (col *column) showing(doc *document) int {
 	return slices.IndexFunc(col.tabs, func(t *colTab) bool { return t.ed != nil && t.ed.document == doc })
 }
 
-// showingImage returns the place of the tab of the column that shows the
+// showingMedia returns the place of the tab of the column that shows the
 // image file path, -1 when none does.
-func (col *column) showingImage(path string) int {
+func (col *column) showingMedia(path string) int {
 	return slices.IndexFunc(col.tabs, func(t *colTab) bool { return t.view != nil && t.view.path == path })
 }
 
@@ -355,8 +355,8 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 	} else {
 		path = filepath.Clean(path)
 	}
-	if isImage(path) {
-		a.openImage(col, at, path, focus)
+	if isImage(path) || isLocalMP4(path) {
+		a.openMedia(col, at, path, focus)
 		return
 	}
 	var doc *document
@@ -496,10 +496,10 @@ func (a *app) keepEdited() {
 	}
 }
 
-// openImage shows an image file in a tab of a column, opening one at
+// openMedia shows an image or video file in a tab of a column, opening one at
 // place at unless the column has one.
-func (a *app) openImage(col *column, at int, path string, focus bool) {
-	if at := col.showingImage(path); at >= 0 {
+func (a *app) openMedia(col *column, at int, path string, focus bool) {
+	if at := col.showingMedia(path); at >= 0 {
 		a.keepTab(col.tabs[at])
 		a.activate(col, at, focus)
 		return
@@ -509,8 +509,8 @@ func (a *app) openImage(col *column, at int, path string, focus bool) {
 		a.fail("%s", locales.FailOpen(filepath.Base(path), err.Error()))
 		return
 	}
-	v := newImageViewer(path)
-	a.loadImage(v)
+	v := newMediaViewer(path)
+	a.loadMedia(v)
 	if a.tree != nil {
 		a.tree.Watch(path)
 	}
@@ -926,7 +926,7 @@ func (a *app) split(down bool) {
 		return
 	case t.view != nil:
 		// The same picture, fitted afresh.
-		v := newImageViewer(t.view.path)
+		v := newMediaViewer(t.view.path)
 		v.src, v.w, v.h, v.size, v.err, v.loaded = t.view.src, t.view.w, t.view.h, t.view.size, t.view.err, t.view.loaded
 		a.addTab(nc, 0, &colTab{view: v})
 		a.activate(nc, 0, true)
@@ -1069,7 +1069,7 @@ func (a *app) moveTab(t *colTab, to *column, at int) {
 				return o.issue != nil && o.issue.number > 0 && o.issue.number == t.issue.number && o.issue.repoRoot == t.issue.repoRoot
 			})
 		default:
-			j = to.showingImage(t.view.path)
+			j = to.showingMedia(t.view.path)
 		}
 		if j >= 0 {
 			keep := to.tabs[j]

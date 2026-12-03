@@ -55,8 +55,9 @@ var zoomSteps = []float32{0.05, 0.1, 0.25, 1.0 / 3, 0.5, 2.0 / 3, 1, 1.5, 2, 3, 
 // dragging it once it is larger: an image file in a tab of its own, or
 // the preview of an SVG or Markdown document.
 type viewer struct {
-	path string // the image file; "" for a document preview
-	src  ui.ImageSource
+	video *videoPlayer
+	path  string // the image file; "" for a document preview
+	src   ui.ImageSource
 	// w and h are the picture's size in DIPs, a pixel each for an image,
 	// and size the bytes of the file.
 	w, h float32
@@ -101,8 +102,13 @@ type viewer struct {
 	jsonl *jsonlTable
 }
 
-// newImageViewer makes the viewer of an image file, which load reads.
-func newImageViewer(path string) *viewer { return &viewer{path: path} }
+func newMediaViewer(path string) *viewer {
+	v := &viewer{path: path}
+	if isLocalMP4(path) {
+		v.video = &videoPlayer{}
+	}
+	return v
+}
 
 // newPreviewViewer makes the preview of an SVG, Mermaid or Markdown document.
 func newPreviewViewer(d *document) *viewer {
@@ -115,9 +121,13 @@ func newPreviewViewer(d *document) *viewer {
 
 func (v *viewer) name() string { return filepath.Base(v.path) }
 
-// loadImage reads and decodes the image file in the background, keeping the
-// picture shown until the new one is ready.
-func (a *app) loadImage(v *viewer) {
+// A video opens on demand in the window that draws it.
+func (a *app) loadMedia(v *viewer) {
+	if v.video != nil {
+		v.video.close()
+		v.err = ""
+		return
+	}
 	v.loading++
 	n, path := v.loading, v.path
 	bg.Go(func() {
@@ -310,6 +320,9 @@ func (a *app) followMermaid(v *viewer) {
 
 // stop stops what the viewer waits for, as it goes.
 func (v *viewer) stop() {
+	if v.video != nil {
+		v.video.close()
+	}
 	if v.wait != nil {
 		v.wait.Stop()
 		v.wait = nil
@@ -472,6 +485,10 @@ func (a *app) viewerInput(v *viewer, ev ui.InputEvent) bool {
 // viewerView is the pane of a viewer: the picture on a checkerboard,
 // which shows what is transparent, or what kept it from showing.
 func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
+	if v.video != nil {
+		a.videoView(c, v, name)
+		return
+	}
 	if v.markdown != nil {
 		a.markdownView(c, v, name)
 		return

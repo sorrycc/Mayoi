@@ -40,6 +40,12 @@ var galleryStates = []struct {
 }{
 	{"empty", func(hs *harness) {}},
 	{"editor", func(hs *harness) { hs.a.openFile(hs.path("main.go"), true) }},
+	{"video-open-error", func(hs *harness) {
+		path := hs.path("clip.mp4")
+		os.WriteFile(path, nil, 0o644)
+		hs.a.openFile(path, true)
+		hs.a.activeViewer().err = os.ErrPermission.Error()
+	}},
 	{"completion", func(hs *harness) {
 		hs.a.openFile(hs.path("main.go"), true)
 		hs.settle()

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"os"
 	"testing"
 	"time"
@@ -34,7 +33,7 @@ func TestLSPFormatTimeout(t *testing.T) {
 			wantFailures := 0
 			if manual {
 				wantFailures = 1
-				if !told(hs, locales.LspFailed(context.DeadlineExceeded.Error())) {
+				if !told(hs, locales.LspFormatTimeout()) {
 					t.Fatalf("timeout was not shown: %q", hs.tt.Texts())
 				}
 			}

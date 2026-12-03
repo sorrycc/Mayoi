@@ -1064,8 +1064,11 @@ func (a *app) lspFormat(d *editor, limit time.Duration, quiet bool, then func())
 				}
 			}()
 			if err != nil {
-				if !quiet || !errors.Is(err, context.DeadlineExceeded) {
+				switch {
+				case !errors.Is(err, context.DeadlineExceeded):
 					a.fail("%s", locales.LspFailed(firstLine(err.Error())))
+				case !quiet: // asked for by hand; a save goes on unformatted
+					a.fail("%s", locales.LspFormatTimeout())
 				}
 				return
 			}

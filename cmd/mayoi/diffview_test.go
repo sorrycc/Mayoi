@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"mayoi/internal/git"
+)
 
 // A line modified below one added has a number on each side; its words
 // that changed are those against its own peer, on either side.
@@ -38,5 +42,25 @@ func TestDiffAnchorIgnoresStaleFileRow(t *testing.T) {
 
 	if got := v.anchorOf(0); got != (diffAnchor{}) {
 		t.Errorf("stale row has anchor %+v", got)
+	}
+}
+
+// A range's key names what it shows again, and is not taken for another
+// kind of diff.
+func TestCommitRangeKey(t *testing.T) {
+	rng := commitRange{count: 3, first: "aaaa", base: "bbbb", last: "cccc"}
+	key := rangeKey(rng)
+	got, ok := parseRangeKey(key)
+	if !ok || got != rng {
+		t.Fatalf("parse %q: %+v, ok %v", key, got, ok)
+	}
+	v := newCommitView(layoutInline, key, git.Commit{})
+	if v.commit == nil || v.commit.rng == nil || v.commit.key() != key || v.commitDetail() {
+		t.Fatalf("view of %q: %+v", key, v.commit)
+	}
+	for _, other := range []string{"abc", "a..b", "pr:1:a..b", "range:1:a:b..c", "range:x:a:b..c", "range:2:a:..c"} {
+		if _, ok := parseRangeKey(other); ok {
+			t.Errorf("%q parsed as a range", other)
+		}
 	}
 }

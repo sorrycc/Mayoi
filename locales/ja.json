@@ -1879,6 +1879,7 @@
   "hoverNone": "ここに表示するものはありません",
   "lspNone": "{language} の言語サーバーを持つプラグインはありません",
   "lspFailed": "言語サーバーが失敗しました: {err}",
+  "lspFormatTimeout": "言語サーバーのフォーマットが時間内に終わりませんでした。もう一度お試しください。",
   "lspNotReady": "言語サーバーはまだ起動中です",
   "lspDown": "言語サーバーは動いていません",
   "definitionNone": "定義が見つかりません",

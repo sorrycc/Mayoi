@@ -1055,6 +1055,11 @@ type CommitFile struct {
 	Status     byte
 }
 
+// EmptyTree is the hash of the tree with nothing in it, which git reads in
+// any repository: the changes of a range of commits start there when its
+// first commit has no parent.
+const EmptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
 // CommitFiles returns the files a commit changed from its first parent,
 // or that the first commit added, by path.
 func (r *Repo) CommitFiles(c Commit) ([]CommitFile, error) {

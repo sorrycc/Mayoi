@@ -119,6 +119,8 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 			ui.Box(c).Fill().Background(p.editor)
 		case cm.err != "":
 			message(cm.err)
+		case cm.rng != nil:
+			message(locales.NoDifferencesBetween(git.ShortHash(cm.rng.first), git.ShortHash(cm.hash)))
 		case cm.from != "":
 			message(locales.NoDifferencesBetween(git.ShortHash(cm.from), git.ShortHash(cm.hash)))
 		default:
@@ -1097,7 +1099,10 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 		return h
 	}
 	subject := info.Subject
-	if cm.from != "" {
+	switch {
+	case cm.rng != nil:
+		subject = locales.ChangesInCommits(cm.rng.count)
+	case cm.from != "":
 		subject = locales.ChangesFromTo(a.diffContext(v).revisionLabel(cm.from), a.diffContext(v).revisionLabel(cm.hash))
 	}
 	k.subject = ui.Span{Text: subject, Size: 15, Weight: 600, Color: p.text}
@@ -1134,6 +1139,12 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 		}}
 	}
 	var pieces []cardPiece
+	if cm.rng != nil {
+		// A range: the commits at its ends, and what changed in it.
+		pieces = append(pieces, hashChip(cm.rng.first, false), text(label("→", 400, p.muted), false), hashChip(cm.hash, false),
+			text(label(locales.CardFilesChanged(len(v.files)), 400, p.muted), true))
+		return a.finishCommitCard(c, v, k, w, pieces)
+	}
 	if cm.from != "" {
 		// A comparison: its two commits, and what changed between them.
 		pieces = append(pieces, hashChip(cm.from, false), text(label("→", 400, p.muted), false), hashChip(cm.hash, false),

@@ -669,6 +669,7 @@ func (a *gitContext) scmListInput(out ui.Element, rows []scmRow, reveal func(int
 				s.selection.Add(r.key)
 			}
 		}
+		a.previewChosenCommits(rows)
 	}
 	if s.row >= 0 && s.row < len(rows) && out.Submitted() {
 		switch r := rows[s.row]; {
@@ -1210,6 +1211,65 @@ func (a *gitContext) selectScmRow(i int, mods ui.Modifiers) {
 		s.anchor = r.key
 	}
 	s.row = i
+	if list == "commit:" {
+		a.previewChosenCommits(rows)
+	}
+}
+
+// chosenCommitRange returns the oldest and the newest of the commits
+// chosen in the rows, and how many commits their range has, those between
+// them chosen or not. The rows list the newest first.
+func (a *gitContext) chosenCommitRange(rows []scmRow) (oldest, newest git.Commit, count int, ok bool) {
+	newestAt, oldestAt, chosen := -1, -1, 0
+	for i := range rows {
+		r := &rows[i]
+		if r.commit == nil || !a.scm.selection.Has(r.key) {
+			continue
+		}
+		if newestAt < 0 {
+			newestAt = i
+		}
+		oldestAt = i
+		chosen++
+	}
+	if chosen < 2 {
+		return git.Commit{}, git.Commit{}, 0, false
+	}
+	for i := newestAt; i <= oldestAt; i++ {
+		if rows[i].commit != nil {
+			count++
+		}
+	}
+	return *rows[oldestAt].commit, *rows[newestAt].commit, count, true
+}
+
+// previewChosenCommits shows the changes of the commits chosen in the
+// history in the preview tab when more than one is, from the parent of the
+// oldest to the newest.
+func (a *gitContext) previewChosenCommits(rows []scmRow) {
+	oldest, newest, count, ok := a.chosenCommitRange(rows)
+	if !ok {
+		return
+	}
+	base := git.EmptyTree
+	if len(oldest.Parents) > 0 {
+		base = oldest.Parents[0]
+	}
+	cm := git.Commit{Hash: rangeKey(commitRange{count: count, first: oldest.Hash, base: base, last: newest.Hash})}
+	paths := slices.Clone(a.git.historyPaths)
+	if len(paths) == 0 {
+		a.previewCommit(cm)
+		return
+	}
+	at := ""
+	if a.git.historyFollow {
+		// The file went by another name before a rename; the diff names
+		// it by its name in the newest commit.
+		at = a.fileOf(newest.Hash)
+		paths = []string{at}
+	}
+	folder := len(paths) == 1 && !a.git.historyFollow
+	a.showCommitPaths(cm, paths, at, false, a.app.settings.DiffHistoryOnly, folder)
 }
 
 // scmInput takes Copy and Select All of the Edit menu while the list has

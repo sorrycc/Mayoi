@@ -998,6 +998,8 @@ func (a *app) breadcrumbs(c *ui.Context, col *column, t *colTab) {
 		parts = []crumb{{locales.PullRequest(), ""}, {t.name(), ""}}
 	} else if t.diff != nil && t.diff.commit != nil && t.diff.commit.from != "" {
 		parts = []crumb{{locales.Comparison(), ""}, {t.name(), ""}}
+	} else if t.diff != nil && t.diff.commit != nil && t.diff.commit.rng != nil {
+		parts = []crumb{{locales.Range(), ""}, {t.name(), ""}}
 	} else if t.diff != nil && t.diff.commit != nil {
 		parts = []crumb{{locales.DiffCommitName(git.ShortHash(t.diff.commit.hash)), ""}, {t.name(), ""}}
 	} else {

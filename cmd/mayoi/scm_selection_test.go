@@ -337,3 +337,100 @@ func TestScmCommitSelectionAndCopy(t *testing.T) {
 	}
 	expectScmSelection(t, hs, "loose.txt")
 }
+
+// TestScmCommitRangePreview shows the changes of the commits chosen, more
+// than one, in the preview tab: from the parent of the oldest to the
+// newest, and from the empty tree when the range starts at the root.
+func TestScmCommitRangePreview(t *testing.T) {
+	hs := newHarness(t, true)
+	runGit := hs.gitRepo()
+	for _, msg := range []string{"second", "third"} {
+		if err := os.WriteFile(hs.path(msg+".txt"), []byte(msg+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit("add", ".")
+		runGit("commit", "-qm", msg)
+	}
+	a, tt := hs.a, hs.tt
+	a.run("view.scm")
+	hs.settleGit()
+	commitOf := func(subject string) git.Commit {
+		t.Helper()
+		for _, cm := range a.git.history {
+			if cm.Subject == subject {
+				return cm
+			}
+		}
+		t.Fatalf("no commit %q", subject)
+		return git.Commit{}
+	}
+	// The rows are found before a preview shows their subjects elsewhere.
+	at := map[string]ui.Rect{}
+	for _, name := range []string{"third", "second", "first"} {
+		b, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		at[name] = b
+	}
+	click := func(mods ui.Modifiers, name string) {
+		b := at[name]
+		tt.ClickAtWith(mods, b.X+b.W/2, b.Y+b.H/2)
+		hs.settle()
+	}
+	// A range from the second commit to the third shows both their
+	// changes, from the second commit's parent, which the first is.
+	click(0, "third")
+	click(ui.Shift, "second")
+	tab := a.activeTab()
+	if tab == nil || tab.diff == nil || tab.diff.commit == nil || tab.diff.commit.rng == nil {
+		t.Fatalf("the range's preview: %+v", tab)
+	}
+	v := tab.diff
+	second, third, first := commitOf("second"), commitOf("third"), commitOf("first")
+	if rng := v.commit.rng; rng.count != 2 || rng.first != second.Hash || rng.last != third.Hash || rng.base != first.Hash {
+		t.Fatalf("range %+v", *rng)
+	}
+	if !tab.transient {
+		t.Error("the range's preview is not the preview tab")
+	}
+	hs.settleDiff(v)
+	got := rowFiles(v)
+	slices.Sort(got)
+	if want := []string{hs.path("second.txt"), hs.path("third.txt")}; !slices.Equal(got, want) {
+		t.Fatalf("files %v, want %v", got, want)
+	}
+	if !tt.HasText("Changes in 2 commits") || v.name() != git.ShortHash(second.Hash)+" → "+git.ShortHash(third.Hash) {
+		t.Fatalf("name %q, texts %v", v.name(), tt.Texts())
+	}
+	hs.shot("scm-range-preview")
+	// A range grown to the root reads its changes from the empty tree.
+	click(ui.Shift, "first")
+	v = a.activeTab().diff
+	if v == nil || v.commit == nil || v.commit.rng == nil || v.commit.rng.count != 3 ||
+		v.commit.rng.first != first.Hash || v.commit.rng.base != git.EmptyTree {
+		t.Fatalf("range from the root: %+v", v)
+	}
+	hs.settleDiff(v)
+	if got := rowFiles(v); !slices.Contains(got, hs.path("second.txt")) || !slices.Contains(got, hs.path("third.txt")) ||
+		!slices.Contains(got, hs.path("main.go")) {
+		t.Fatalf("root range files %v", got)
+	}
+	// A plain click shows the commit alone again.
+	click(0, "third")
+	v = a.activeTab().diff
+	if v == nil || v.commit == nil || v.commit.rng != nil || v.commit.hash != third.Hash {
+		t.Fatalf("a commit after a range: %+v", v)
+	}
+	hs.settleDiff(v)
+	if got := rowFiles(v); !slices.Equal(got, []string{hs.path("third.txt")}) {
+		t.Fatalf("a commit's files %v", got)
+	}
+	// Shift+Down extends the range, and the preview with it.
+	hs.key(ui.Shift, ui.KeyDown)
+	v = a.activeTab().diff
+	if v == nil || v.commit == nil || v.commit.rng == nil ||
+		v.commit.rng.first != second.Hash || v.commit.rng.last != third.Hash {
+		t.Fatalf("the range of the arrows: %+v", v)
+	}
+}

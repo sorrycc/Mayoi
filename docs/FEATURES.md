@@ -82,7 +82,8 @@ Closing a changed file saves it without asking. Untitled files wait for ⌘S. Tu
 Type, delete, paste and undo at several places at once, as in VS Code.
 
 - **Selection → Add Cursor Above** and **Add Cursor Below** (⌥⌘↑, ⌥⌘↓; Ctrl+Alt+Up and Down on Windows)
-  add a caret on the next line at the same column; going back the other way takes the last one away.
+  add a caret on the next line at the same column, or copy a selection on one line, its columns kept across short
+  lines; going back the other way takes the last one away.
 - ⌥-click (Alt-click) adds a caret, or takes one away; ⌥-drag selects from it. ⌘-click still goes to a definition.
   Linux desktops that move windows with Alt-drag take the click first: use the middle button, or the commands, which
   have no keys on Linux, as its desktops switch workspaces with Ctrl+Alt and the arrows; bind your own.

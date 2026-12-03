@@ -199,7 +199,7 @@ type editor struct {
 	// cursors are the selections besides sel, which edit with it, sorted
 	// and apart, nil while there is one (multicursor.go). goal is the
 	// column moves up and down keep for sel while it is goalSel; column
-	// is the rectangle a column selection grows, added the carets Add
+	// is the rectangle a column selection grows, added the selections Add
 	// Cursor Above or Below added in a row, and mdrag a press that adds
 	// a caret or selects a column. matchWhole is the text Add Next
 	// Occurrence matches as a whole word, as it started from a caret.

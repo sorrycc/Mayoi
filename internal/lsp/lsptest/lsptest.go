@@ -252,7 +252,8 @@ func Serve(in io.Reader, out io.Writer) {
 			}
 		case "textDocument/formatting":
 			events = append(events, m.Method)
-			reply([]any{map[string]any{"range": map[string]any{
+			// Formatting has no position; the first word controls held replies.
+			answer([]any{map[string]any{"range": map[string]any{
 				"start": map[string]any{"line": 0, "character": 0}, "end": map[string]any{"line": 0, "character": 0}}, "newText": "// formatted\n"}})
 		case "shutdown":
 			reply(nil)

@@ -1035,7 +1035,7 @@ func completionIcon(kind int) string {
 
 // lspFormat formats a document with its language server, when it has one
 // that formats, within limit; it reports false when there is none.
-func (a *app) lspFormat(d *editor, limit time.Duration, then func()) bool {
+func (a *app) lspFormat(d *editor, limit time.Duration, quiet bool, then func()) bool {
 	s := a.lspFor(d.document, false)
 	c := s.live()
 	if c == nil || !c.Formatting() {
@@ -1064,8 +1064,11 @@ func (a *app) lspFormat(d *editor, limit time.Duration, then func()) bool {
 				}
 			}()
 			if err != nil {
-				if !errors.Is(err, context.DeadlineExceeded) {
+				switch {
+				case !errors.Is(err, context.DeadlineExceeded):
 					a.fail("%s", locales.LspFailed(firstLine(err.Error())))
+				case !quiet: // asked for by hand; a save goes on unformatted
+					a.fail("%s", locales.LspFormatTimeout())
 				}
 				return
 			}

@@ -18996,6 +18996,16 @@ func (msgs Messages) LspFailed(err string) string {
 	return Catalog.Format(msgs.locale, "lspFailed", map[string]any{"err": err})
 }
 
+// LspFormatTimeout says "The language server didn't finish formatting in time. Try again."
+// in the language the app shows.
+func LspFormatTimeout() string { return In(i18n.Locale()).LspFormatTimeout() }
+
+// LspFormatTimeout says "The language server didn't finish formatting in time. Try again."
+// in the language of msgs.
+func (msgs Messages) LspFormatTimeout() string {
+	return Catalog.Format(msgs.locale, "lspFormatTimeout", nil)
+}
+
 // LspNotReady says "The language server is still starting"
 // in the language the app shows.
 func LspNotReady() string { return In(i18n.Locale()).LspNotReady() }

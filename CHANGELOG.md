@@ -5,7 +5,8 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
-- Open a local MP4 in a workspace tab to play, pause and seek through the video.
+- Video files show a video icon in the file tree and tabs.
+- Preview local videos, including MP4, M4V, MOV and WebM, using the system’s playback controls.
 - Plugin formatters can clear a document by returning an empty string.
 - **Selection → Format Document** reports when a language server takes too long to format.
 - A language's `formatOnSave: false` overrides `"*": true`.

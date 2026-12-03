@@ -355,7 +355,7 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 	} else {
 		path = filepath.Clean(path)
 	}
-	if isImage(path) || isLocalMP4(path) {
+	if isImage(path) || isLocalVideo(path) {
 		a.openMedia(col, at, path, focus)
 		return
 	}

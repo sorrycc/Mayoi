@@ -17,8 +17,20 @@ import (
 	"mayoi/locales"
 )
 
-func isLocalMP4(path string) bool {
-	return !remote.Is(path) && strings.EqualFold(filepath.Ext(path), ".mp4")
+var videoTypes = map[string]string{
+	"mp4": "video/mp4", "m4v": "video/mp4",
+	"mov": "video/quicktime", "webm": "video/webm", "ogv": "video/ogg",
+	"mkv": "video/x-matroska", "avi": "video/x-msvideo",
+	"mpg": "video/mpeg", "mpeg": "video/mpeg",
+	"3gp": "video/3gpp", "3g2": "video/3gpp2",
+}
+
+func videoType(path string) string {
+	return videoTypes[strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))]
+}
+
+func isLocalVideo(path string) bool {
+	return !remote.Is(path) && videoType(path) != ""
 }
 
 type videoPlayer struct {
@@ -103,9 +115,9 @@ func videoHandler(base, path string) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
-			w.Header().Set("Content-Type", "video/mp4")
+			w.Header().Set("Content-Type", videoType(path))
 			w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-			http.ServeContent(w, r, "video.mp4", info.ModTime(), f)
+			http.ServeContent(w, r, filepath.Base(path), info.ModTime(), f)
 		default:
 			http.NotFound(w, r)
 		}
@@ -122,7 +134,7 @@ video{display:block;object-fit:contain}p{position:absolute;top:40%;width:100%;te
 const video = document.querySelector('video');
 video.onerror = () => {
   const message = document.querySelector('p');
-  message.textContent = video.error.message || 'MP4 (MediaError ' + video.error.code + ')';
+  message.textContent = video.error.message || 'MediaError ' + video.error.code;
   message.hidden = false;
 };
 video.src = 'media';

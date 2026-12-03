@@ -104,7 +104,7 @@ type viewer struct {
 
 func newMediaViewer(path string) *viewer {
 	v := &viewer{path: path}
-	if isLocalMP4(path) {
+	if isLocalVideo(path) {
 		v.video = &videoPlayer{}
 	}
 	return v

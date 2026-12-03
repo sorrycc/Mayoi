@@ -11,6 +11,7 @@ needs a `## <version>` section here, or its build fails.
 - Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 - `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.
 - Moving identical lines leaves the file unmodified.
+- Regex replace turns `\n`, `\t`, `\r` and `\\` in the replace text into a line break, tab, return and backslash.
 
 ## 0.23.9
 

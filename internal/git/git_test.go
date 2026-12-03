@@ -1032,3 +1032,14 @@ func TestSubmodulesSkipIndexWithoutGitmodules(t *testing.T) {
 		t.Fatalf("discovery without .gitmodules: %v %v", modules, err)
 	}
 }
+
+// The empty tree is the hash of the repository's own format: a SHA-256
+// one, whose hashes are longer, has another.
+func TestEmptyTreeFollowsTheHashFormat(t *testing.T) {
+	if got, want := EmptyTree(strings.Repeat("a", 40)), "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; got != want {
+		t.Errorf("the empty tree of sha1 is %s, want %s", got, want)
+	}
+	if got, want := EmptyTree(strings.Repeat("a", 64)), "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"; got != want {
+		t.Errorf("the empty tree of sha256 is %s, want %s", got, want)
+	}
+}

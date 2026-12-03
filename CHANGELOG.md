@@ -6,10 +6,12 @@ needs a `## <version>` section here, or its build fails.
 ## Unreleased
 
 - Editable diffs support multiple cursors and selections for typing, deletion and clipboard edits.
+- Fix missing word highlights when the selected word scrolls out of view.
 - **Selection → Add Cursor Above** and **Below** copy a selection, keeping its columns across short lines.
 - Plugin formatters can clear a document by returning an empty string.
 - **Selection → Format Document** reports when a language server takes too long to format.
 - A language's `formatOnSave: false` overrides `"*": true`.
+- Choosing adjacent commits in **Source Control** shows every change they made in the preview tab.
 - Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 - `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.
 - Moving identical lines leaves the file unmodified.

@@ -21,6 +21,14 @@ gradients in `build/screenshots/framed`, and puts the README's, 1600 pixels wide
 macOS, Python with Pillow and `pngquant`. To take one feature's shots, run
 `FSHOTS=<dir> go test -run TestFeatColumns ./cmd/mayoi`.
 
+## Pull requests
+
+Describe a pull request with the headings of [the template](.github/pull_request_template.md). The PR description
+check asks for words under ELI5, What Changed, Why, Testing and AI Disclosure, and leaves the other sections to you.
+It fails without blocking the merge, says in its summary what to add, and runs again when you edit the description.
+Drafts are not checked until they are ready for review. To run its tests:
+`node --test .github/pr-description/check.test.mjs`.
+
 ## Releasing
 
 Write the release notes under `## Unreleased` in `CHANGELOG.md`, as [AGENTS.md](AGENTS.md) describes, and commit them, then:

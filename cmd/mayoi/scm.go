@@ -1210,6 +1210,84 @@ func (a *gitContext) selectScmRow(i int, mods ui.Modifiers) {
 		s.anchor = r.key
 	}
 	s.row = i
+	if mods != 0 && list == "commit:" {
+		a.previewChosenCommits(rows, i)
+	}
+}
+
+// previewChosenCommits shows the changes of the commits chosen in the
+// history in the preview tab after a click or a key that chooses them: a
+// single commit, or a choice that is not a range of them, shows the clicked
+// row's commit alone; a range whose commits are each the first parent of the
+// one above shows from the parent of its oldest to its newest.
+func (a *gitContext) previewChosenCommits(rows []scmRow, clicked int) {
+	newestAt, oldestAt := -1, -1
+	for i := range rows {
+		r := &rows[i]
+		if r.commit == nil || !a.scm.selection.Has(r.key) {
+			continue
+		}
+		if newestAt < 0 {
+			newestAt = i
+		}
+		oldestAt = i
+	}
+	if newestAt < 0 {
+		return
+	}
+	if newestAt == oldestAt {
+		a.showHistoryCommit(*rows[newestAt].commit, false)
+		return
+	}
+	// A range is the commits' changes when each is the first parent of the
+	// one above; otherwise the diff would miss one chosen and bring in one
+	// left out. A history's paths list only the commits that changed them,
+	// so the rows cannot show that the commits between two of them are the
+	// diff's: a range there opens only for commits that follow one another.
+	count, above := 1, *rows[newestAt].commit
+	for i := newestAt + 1; i <= oldestAt; i++ {
+		r := &rows[i]
+		if r.commit == nil {
+			continue
+		}
+		if len(above.Parents) == 0 || r.commit.Hash != above.Parents[0] {
+			// Not a range: the commit clicked shows alone, unless the
+			// click took it out of the choice.
+			alone := newestAt
+			if clicked >= newestAt && clicked <= oldestAt && rows[clicked].commit != nil && a.scm.selection.Has(rows[clicked].key) {
+				alone = clicked
+			}
+			a.showHistoryCommit(*rows[alone].commit, false)
+			return
+		}
+		above, count = *r.commit, count+1
+	}
+	a.previewCommitRange(*rows[oldestAt].commit, *rows[newestAt].commit, count)
+}
+
+// previewCommitRange shows the changes of a range of commits in the
+// preview tab: from the parent of its oldest, or the empty tree when it has
+// none, to its newest.
+func (a *gitContext) previewCommitRange(oldest, newest git.Commit, count int) {
+	base := git.EmptyTree(oldest.Hash)
+	if len(oldest.Parents) > 0 {
+		base = oldest.Parents[0]
+	}
+	cm := git.Commit{Hash: rangeKey(commitRange{count: count, first: oldest.Hash, base: base, last: newest.Hash})}
+	paths := slices.Clone(a.git.historyPaths)
+	if len(paths) == 0 {
+		a.previewCommit(cm)
+		return
+	}
+	at := ""
+	if a.git.historyFollow {
+		// The file went by another name before a rename; the diff names
+		// it by its name in the newest commit.
+		at = a.fileOf(newest.Hash)
+		paths = []string{at}
+	}
+	folder := len(paths) == 1 && !a.git.historyFollow
+	a.showCommitPaths(cm, paths, at, false, a.app.settings.DiffHistoryOnly, folder)
 }
 
 // scmInput takes Copy and Select All of the Edit menu while the list has

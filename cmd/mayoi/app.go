@@ -1020,18 +1020,32 @@ func (a *app) refreshIgnored() {
 		return
 	}
 	key := a.folderKey()
+	roots := a.ignoredRoots(key)
 	if !a.ignoredRead.Start(key) {
 		return
 	}
 	bg.Go(func() {
 		defer recoverCrash()
-		ignored := workspace.Ignored(key.root)
+		ignored := workspace.Ignored(roots...)
 		a.post(func() {
 			if a.ignoredRead.Done(key) && a.folderKey() == key {
 				a.ignored = ignored
 			}
 		})
 	})
+}
+
+// ignoredRoots are the work trees whose ignored files the tree dims: the
+// folder's own, and those found in a folder that is no work tree itself
+// (#17), which source control has discovered by then.
+func (a *app) ignoredRoots(key folderKey) []string {
+	roots := []string{key.root}
+	for _, ctx := range a.repositories.contexts {
+		if r := ctx.git.repo; r != nil && !slices.Contains(roots, r.Root) {
+			roots = append(roots, r.Root)
+		}
+	}
+	return roots
 }
 
 // folderKey names the folder as it was opened: opened again, it is

@@ -6,6 +6,8 @@ needs a `## <version>` section here, or its build fails.
 ## Unreleased
 
 - Function signatures highlight the current parameter and show docs, with arrows to switch overloads.
+- The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
+- Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.
 
 ## 0.23.11
 

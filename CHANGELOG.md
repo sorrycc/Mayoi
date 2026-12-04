@@ -5,7 +5,8 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
-- On Windows, `terminalBackendHcPath` accepts the path to the herdr-core executable or its folder.
+- On Windows, Mayoi checks herdr-core's default install folder when it can't find `hc` on `PATH`.
+- On Windows, `terminalBackendHcPath` accepts a folder or a program path with or without `.exe`.
 - Saving from an editable diff now applies format-on-save, save code actions and whitespace trimming.
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
 - Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.

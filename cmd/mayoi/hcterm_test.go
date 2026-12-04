@@ -30,6 +30,7 @@ func useFakeHC(t *testing.T, reply func(args []string) ([]byte, error)) *fakeHC 
 	f := &fakeHC{reply: reply}
 	oldRun, oldLook, oldBin := hcRun, lookPath, hcLocalBin
 	bin := t.TempDir()
+	t.Setenv("LOCALAPPDATA", bin)
 	hcLocalBin = func() string { return bin }
 	t.Cleanup(func() { hcRun, lookPath, hcLocalBin = oldRun, oldLook, oldBin })
 	hcRun = func(args ...string) ([]byte, error) {
@@ -108,6 +109,7 @@ func TestHCPathPreference(t *testing.T) {
 	a := hs.a
 	oldLook, oldBin := lookPath, hcLocalBin
 	dir := t.TempDir()
+	t.Setenv("LOCALAPPDATA", dir)
 	hcLocalBin = func() string { return dir }
 	lookPath = func(string) (string, error) { return "", errors.New("not found") }
 	t.Cleanup(func() {

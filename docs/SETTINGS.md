@@ -248,15 +248,14 @@ differ in width lines them up only roughly.
   with its scrollback. Closing the terminal ends it. In a remote folder the shell runs on the host, one of hc's
   machines (`hc machine ls`): the first terminal of a host hc doesn't know asks to add it, which may copy `hc` there,
   and until then, or if you decline, terminals of the host use ssh until Mayoi quits. Mayoi takes `Ctrl+\`, hc's detach key,
-  and sends it to the shell. Mayoi finds `hc` at `terminalBackendHcPath` when it is set, then on the path or in
-  `~/.local/bin`; without it, terminals run in Mayoi, and the first one asks once whether to install it.
-  **View → Install hc…** installs it there with herdr's installer, on macOS and Linux, and new terminals use it without
+  and sends it to the shell. Without `hc`, terminals run in Mayoi. On macOS and Linux, the first one asks once
+  whether to install it in `~/.local/bin`. **View → Install hc…** uses the same installer, and new terminals use it without
   a restart.
 - **`terminalBackendHcPath`** is the `hc` Mayoi runs when `terminalBackend` is `"hc"`: a path to the program, or a
   folder that has it, which may start with `~`; a bare name, as `"herdr-core"`, is found on the path, and any other
-  relative path is the working folder of Mayoi, so give an absolute path. Mayoi looks there first, and quietly falls
-  back to the path and `~/.local/bin` when it isn't there, so a path that is wrong still runs another `hc` if there is
-  one. With it set, Mayoi doesn't offer to install hc. It has no effect with another backend.
+  relative path is the working folder of Mayoi, so give an absolute path. On Windows the program path can omit `.exe`.
+  Mayoi checks this setting first, then `PATH`, then `%LOCALAPPDATA%\Programs\herdr-core` on Windows, then `~/.local/bin`.
+  With it set, Mayoi doesn't offer to install hc. It has no effect with another backend.
 - **`terminalBackendHcEnv`** is the environment of the `hc` commands Mayoi starts when `terminalBackend` is `"hc"`: a
   list of `KEY=value` strings, as `["HC_NO_UPDATE=1"]`. Strings without `=` or with a NUL are ignored. It reaches the
   commands Mayoi starts, not a terminal already attached; a server hc already has running keeps the environment it

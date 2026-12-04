@@ -1849,7 +1849,7 @@
   "prefTitleTerminalBackend": "Terminal Backend",
   "prefDescTerminalBackend": "What runs a terminal's shell: Mayoi, or herdr-core, whose shells outlive the window.",
   "prefTitleTerminalBackendHcPath": "hc Path",
-  "prefDescTerminalBackendHcPath": "The hc to run with herdr-core: a path to it, a folder that has it, or a name on the path. Found there first, then on the path and in ~/.local/bin.",
+  "prefDescTerminalBackendHcPath": "The hc to run with herdr-core: a path to it, a folder that has it, or a name on the path. Found there first, then on the path and in the usual install folders.",
   "prefTitleTerminalBackendHcEnv": "hc Environment",
   "prefDescTerminalBackendHcEnv": "Environment variables for hc's commands, as KEY=value. Entries without an equals sign or with a NUL are ignored.",
   "prefTitleTerminalBackendHcShowInHerdr": "Show in Herdr",

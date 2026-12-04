@@ -224,6 +224,7 @@ func TestHCAttachMenuHidden(t *testing.T) {
 	oldLook, oldBin := lookPath, hcLocalBin
 	lookPath = func(string) (string, error) { return "", errors.New("not found") }
 	bin := t.TempDir()
+	t.Setenv("LOCALAPPDATA", bin)
 	hcLocalBin = func() string { return bin }
 	t.Cleanup(func() { lookPath, hcLocalBin = oldLook, oldBin })
 	for _, m := range hs.a.menu(false, func(string, *mygo.Window) {}).Items() {

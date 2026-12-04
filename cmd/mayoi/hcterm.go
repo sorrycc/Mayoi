@@ -109,11 +109,8 @@ var hcLocalBin = func() string {
 	return filepath.Join(home, ".local", "bin")
 }
 
-// hcPath is the hc Mayoi runs: terminalBackendHcPath when the terminal
-// backend is "hc", else "hc" on the path, else the one herdr's
-// installer put in hcLocalBin, which the path of a Mayoi opened from the
-// Finder may lack. That is herdr-core when another hc was on the path as
-// it installed. "" when there is none.
+// hcPath looks for hc at its configured path, on PATH, then in the default
+// Windows install folder and ~/.local/bin. It returns "" when hc is missing.
 func hcPath() string {
 	if c := hcConfigNow.Load(); c != nil {
 		if path := hcPathAt(c.path); path != "" {
@@ -122,6 +119,11 @@ func hcPath() string {
 	}
 	if _, err := lookPath("hc"); err == nil {
 		return "hc"
+	}
+	if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && filepath.IsAbs(local) {
+		if path := hcInDir(filepath.Join(local, "Programs", "herdr-core")); path != "" {
+			return path
+		}
 	}
 	return hcInDir(hcLocalBin())
 }
@@ -171,6 +173,9 @@ func hcPathAt(path string) string {
 	}
 	if fi, err := os.Stat(path); err == nil && fi.IsDir() {
 		return hcInDir(path)
+	}
+	if runtime.GOOS == "windows" && filepath.Ext(path) == "" && hcExecutable(path+".exe") {
+		return path + ".exe"
 	}
 	return ""
 }

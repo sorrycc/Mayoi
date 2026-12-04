@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- On Windows, opening the SSH host picker no longer flashes terminal windows.
 - Saving from an editable diff now applies format-on-save, save code actions and whitespace trimming.
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
 - Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.

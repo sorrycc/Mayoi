@@ -39,7 +39,8 @@ the same commit and says why.
 
 ## Failure
 
-- A failure says what happened, keeps what the person needs to understand it, and offers the next step.
+- A failure says what happened, keeps what the person needs to understand it, and offers the next step
+  (`TestCopyRules` holds a timeout to it).
 - Nothing that failed vanishes.
 - Where a failure has no next step of its own, offer **Help → Report a Problem…** (`reportURL`).
 

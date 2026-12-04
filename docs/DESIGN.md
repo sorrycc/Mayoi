@@ -8,7 +8,8 @@ The order: it works, then it is easy, then it looks good. Polish never covers a 
 ## Motion
 
 - Every animation takes its length from a token in `cmd/mayoi/motion.go`: `motionTap` (100 ms), `motionLeave`
-  (110), `motionHover` (120), `motionShow` (150), `motionMove` (200) and `motionEnter` (240); a ring that turns while something runs, once each `motionSpin`
+  (110), `motionHover` (120), `motionShow` (150), `motionMove` (200) and `motionEnter` (240); a row a link
+  brought into view glows over `motionGlow` (1600), a color that fades, so with Reduce Motion on too; a ring that turns while something runs, once each `motionSpin`
   (1200), and the shapes of what loads the first time pulse at that pace too (`spinRing`, `pulseShape`). `TestMotionUsesTokens` fails on a length
   written out anywhere else.
 - What a person does a hundred times a day does not move. A dialog opened by a key (the command palette, Quick Open,
@@ -31,6 +32,8 @@ The order: it works, then it is easy, then it looks good. Polish never covers a 
 - Numbers that change in place use tabular digits (`FontFeatures("tnum")`), as the caret's position in the status
   bar and find's count (`TestStatusPositionHoldsItsWidth`).
 - Hover never moves what is clicked.
+- In the settings, a preference that changes shows its dot and its reset button by its name, on a line that keeps its
+  height: what the row says and its control stay put (`TestPrefsResetHoldsStill`).
 - A card the pointer asks for waits for it to rest `hoverDwell`, and stays quiet when there is nothing or the server
   fails: a pointer only passing never asks, and what went on from a name, a key, a press, a scroll or an edit, asks
   again only once the pointer moves (`TestRestHoverDwell`, `TestRestHoverGestures`).

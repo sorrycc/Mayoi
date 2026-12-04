@@ -1713,6 +1713,7 @@
   "prefsFound": "{count, plural, one {# setting found} other {# settings found}}",
   "prefsChangedCount": "{count, plural, one {# setting changed} other {# settings changed}}",
   "prefsNoneFound": "No settings match",
+  "prefsClearSearch": "Clear Search",
   "prefsUser": "User",
   "prefsFolder": "Folder: {folder}",
   "prefsScope": "Whose settings",

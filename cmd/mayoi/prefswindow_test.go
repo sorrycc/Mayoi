@@ -15,6 +15,7 @@ import (
 
 	"mayoi/internal/keymap"
 	"mayoi/internal/settings"
+	"mayoi/locales"
 )
 
 // prefsHarness is the settings window over the window of a harness, in
@@ -1036,5 +1037,119 @@ func TestColumnGuidesPrefsReload(t *testing.T) {
 	ph.a.folderPrefsChanged()
 	if !slices.Equal(ph.a.prefs().ColumnGuides, []int{100}) || !slices.Equal(ph.m.s.ColumnGuides, []int{80}) {
 		t.Fatal("folder reload did not replace the user's guides independently")
+	}
+}
+
+// A preference that changes shows its reset button in a place kept for
+// it: its name, what it does and its control stay put.
+func TestPrefsResetHoldsStill(t *testing.T) {
+	ph := newPrefsHarness(t)
+	ph.w.section = settings.CatFonts
+	ph.frames()
+	desc := prefDesc("fontWeight")
+	before, ok := ph.pt.Find(desc)
+	if !ok {
+		t.Fatalf("no %q", desc)
+	}
+	value, _ := ph.pt.Find("400")
+	ph.w.set("fontWeight", json.RawMessage(`500`))
+	ph.frames()
+	if _, ok := ph.pt.Find(locales.PrefsReset()); !ok {
+		t.Fatal("no reset button for a changed preference")
+	}
+	if after, _ := ph.pt.Find(desc); after != before {
+		t.Errorf("what it does moved from %v to %v as it changed", before, after)
+	}
+	if after, _ := ph.pt.Find("500"); after.X+after.W != value.X+value.W || after.Y != value.Y {
+		t.Errorf("its value moved from %v to %v as it changed", value, after)
+	}
+	ph.w.reset("fontWeight", nil)
+	ph.frames()
+	if after, _ := ph.pt.Find(desc); after != before {
+		t.Errorf("what it does moved from %v to %v as it was reset", before, after)
+	}
+}
+
+// The search marks the words it looks for in what it finds, whatever
+// their case, and a search that finds nothing offers to clear it.
+func TestPrefsSearchMarks(t *testing.T) {
+	col, hit := ui.RGB(1, 1, 1), ui.RGB(2, 2, 2)
+	texts := func(spans []ui.Span) (out []string) {
+		for _, sp := range spans {
+			mark := ""
+			if sp.Background == hit {
+				mark = "*"
+			}
+			out = append(out, mark+sp.Text)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		text, query string
+		want        []string
+	}{
+		{"Font Size", "size", []string{"Font ", "*Size"}},
+		{"Font Size", "SIZE font", []string{"*Font", " ", "*Size"}},
+		{"Line Height", "zzz", []string{"Line Height"}},
+		{"aaa", "aa", []string{"*aa", "a"}},
+		{"字体大小", "大小", []string{"字体", "*大小"}},
+		// Its lower case is longer than it: shown plain.
+		{"İstanbul", "stan", []string{"İstanbul"}},
+	} {
+		if got := texts(foundSpans(tc.text, tc.query, col, hit)); !slices.Equal(got, tc.want) {
+			t.Errorf("%q for %q: %q, want %q", tc.text, tc.query, got, tc.want)
+		}
+	}
+	ph := newPrefsHarness(t)
+	ph.w.query = "font size"
+	ph.frames()
+	if _, ok := ph.pt.Find(prefTitle("fontSize")); !ok {
+		t.Error("a title marked does not read as itself")
+	}
+	ph.w.query = "nothing like it"
+	ph.frames()
+	if err := ph.pt.Click(locales.PrefsClearSearch()); err != nil {
+		t.Fatal(err)
+	}
+	ph.frames()
+	if focused := ph.pt.Focused(locales.PrefsSearch()); ph.w.query != "" || !focused {
+		t.Errorf("cleared to %q, the search focused %v", ph.w.query, focused)
+	}
+	if !ph.pt.HasText(prefTitle("theme")) {
+		t.Error("clearing the search does not show the section again")
+	}
+	// The shortcuts' search too.
+	k := &ph.w.keys
+	ph.w.section, k.query = prefsShortcuts, "nothing like it"
+	ph.frames()
+	if err := ph.pt.Click(locales.PrefsClearSearch()); err != nil {
+		t.Fatal(err)
+	}
+	ph.frames()
+	if focused := ph.pt.Focused(locales.KeysSearch()); k.query != "" || !focused {
+		t.Errorf("cleared the shortcuts' to %q, their search focused %v", k.query, focused)
+	}
+}
+
+// The row a link asks for glows and fades back over motionGlow, with
+// less motion too, as only its color changes, and then asks for no
+// frames.
+func TestPrefsJumpGlows(t *testing.T) {
+	for _, reduce := range []bool{false, true} {
+		ph := newPrefsHarness(t)
+		ph.pt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
+		ph.w.jump, ph.w.jumpAt = "fontSize", ph.pt.Now()
+		ph.w.section = settings.CatFonts
+		step(ph.pt)
+		if ph.w.jump == "" || !ph.pt.FramePending() {
+			t.Errorf("the row does not glow (less motion %v)", reduce)
+		}
+		ph.pt.Advance(motionGlow)
+		for range 30 {
+			step(ph.pt)
+		}
+		if ph.w.jump != "" || ph.pt.FramePending() {
+			t.Errorf("the row glows on (less motion %v)", reduce)
+		}
 	}
 }

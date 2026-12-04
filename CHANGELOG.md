@@ -3,6 +3,13 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- **Settings** search highlights the words it matched in each setting's name and description.
+- A search in **Settings** that finds nothing offers **Clear Search**, back to the section you were on.
+- A setting's reset button sits beside its modified dot, so its text and control no longer shift.
+- A setting opened from a link now glows briefly with Reduce Motion on too.
+
 ## 0.23.10
 
 - Editable diffs support multiple cursors and selections for typing, deletion and clipboard edits.

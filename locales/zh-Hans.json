@@ -1485,6 +1485,7 @@
   "prefsFound": "找到 {count} 项设置",
   "prefsChangedCount": "已更改 {count} 项",
   "prefsNoneFound": "没有匹配的设置",
+  "prefsClearSearch": "清除搜索",
   "prefsUser": "用户",
   "prefsFolder": "文件夹：{folder}",
   "prefsScope": "设置范围",

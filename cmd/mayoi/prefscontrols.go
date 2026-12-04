@@ -183,9 +183,9 @@ func (w *prefsWindow) toggle(c *ui.Context, on *bool) ui.Element {
 	t := c.Theme()
 	rtl := c.Direction() == ui.RightToLeft
 	sw := ui.SwitchBase(c, on).Size(t.Space(9), t.Space(5)).Radius(t.Space(2.5))
-	pos := sw.Animate("knob", unit(*on), 160*time.Millisecond)
-	hover := sw.Animate("hover", unit(sw.Hovered()), 110*time.Millisecond)
-	hold := sw.Animate("hold", unit(sw.Pressed()), 120*time.Millisecond)
+	pos := sw.Animate("knob", unit(*on), motionShow)
+	hover := sw.Animate("hover", unit(sw.Hovered()), motionHover)
+	hold := sw.Animate("hold", unit(sw.Pressed()), motionTap)
 	off := p.text.Alpha(0.16).Mix(p.text.Alpha(0.26), hover)
 	lit := p.fill.Mix(p.fillHover, hover)
 	sw.Background(off.Mix(lit, pos))

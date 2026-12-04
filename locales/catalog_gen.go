@@ -15030,6 +15030,16 @@ func (msgs Messages) PrefsNoneFound() string {
 	return Catalog.Format(msgs.locale, "prefsNoneFound", nil)
 }
 
+// PrefsClearSearch says "Clear Search"
+// in the language the app shows.
+func PrefsClearSearch() string { return In(i18n.Locale()).PrefsClearSearch() }
+
+// PrefsClearSearch says "Clear Search"
+// in the language of msgs.
+func (msgs Messages) PrefsClearSearch() string {
+	return Catalog.Format(msgs.locale, "prefsClearSearch", nil)
+}
+
 // PrefsUser says "User"
 // in the language the app shows.
 func PrefsUser() string { return In(i18n.Locale()).PrefsUser() }

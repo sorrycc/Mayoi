@@ -1485,6 +1485,7 @@
   "prefsFound": "{count} 件の設定",
   "prefsChangedCount": "{count} 件変更済み",
   "prefsNoneFound": "一致する設定はありません",
+  "prefsClearSearch": "検索をクリア",
   "prefsUser": "ユーザー",
   "prefsFolder": "フォルダー: {folder}",
   "prefsScope": "設定の範囲",

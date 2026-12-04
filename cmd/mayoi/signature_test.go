@@ -216,11 +216,29 @@ func TestSignatureHelpParameterLabels(t *testing.T) {
 }
 
 func TestSignatureHelpLateResponse(t *testing.T) {
-	for _, action := range []string{"newer", "newcall", "escape", "document", "picker", "restart", "project", "stopped"} {
+	for _, action := range []string{
+		"newer", "newcall", "escape", "escape-vim", "escape-snippet",
+		"document", "picker", "restart", "project", "stopped",
+	} {
 		t.Run(action, func(t *testing.T) {
 			hs, d := signatureHarness(t, "outer", `{"signatureHelpProvider":{"triggerCharacters":["("]},"signatureMode":"holdFirst"}`)
+			switch action {
+			case "escape-vim":
+				hs.a.settings.Vim = true
+				d.vim.mode = vimInsert
+			case "escape-snippet":
+				hs.place(d, 0, 5)
+				insertTestSnippet(hs, d, "${1:outer}$0")
+				hs.place(d, 5, 5)
+			}
 			hs.insert("(")
 			holdLate(hs)
+			if s := &hs.a.signature; s.ed != d || s.card != nil || !s.waitingAt.IsZero() {
+				t.Fatal("expected a pending automatic request without a card")
+			}
+			if action == "escape-snippet" && d.snippet == nil {
+				t.Fatal("typing ended the snippet before Escape")
+			}
 			old := hs.a.lspRunningFor(d.document).live()
 			switch action {
 			case "newer":
@@ -229,8 +247,14 @@ func TestSignatureHelpLateResponse(t *testing.T) {
 			case "newcall":
 				hs.insert("inner(")
 				waitSignature(hs, "inner(", 0)
-			case "escape":
+			case "escape", "escape-vim", "escape-snippet":
 				hs.key(0, ui.KeyEscape)
+				if action == "escape-vim" && d.vim.mode != vimNormal {
+					t.Fatal("pending signature request swallowed Vim Escape")
+				}
+				if action == "escape-snippet" && d.snippet != nil {
+					t.Fatal("pending signature request swallowed snippet Escape")
+				}
 			case "document":
 				hs.a.newFile()
 				hs.settle()

@@ -835,8 +835,12 @@ func (a *app) editorKey(d *editor, ev ui.InputEvent) bool {
 		return true
 	}
 	if ev.Key == ui.KeyEscape && ev.Mods == 0 && !d.composing && a.signature.ed == d {
+		// Only a card on screen takes Escape; a pending request just ends.
+		shown := a.signature.card != nil
 		a.closeSignature()
-		return true
+		if shown {
+			return true
+		}
 	}
 	// The mouse's back and forward buttons go through the history of the
 	// jumps, as a browser's do.

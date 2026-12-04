@@ -3,7 +3,7 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
-## Unreleased
+## 0.23.11
 
 - **Settings** search highlights the words it matched in each setting's name and description.
 - A search in **Settings** that finds nothing offers **Clear Search**, back to the section you were on.

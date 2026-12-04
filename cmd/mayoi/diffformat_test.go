@@ -78,11 +78,12 @@ func TestDiffEditPlatformSave(t *testing.T) {
 						hs.tt.Key(ui.Ctrl, ui.KeyS)
 					}
 					hs.settle()
+					hs.until("the platform save to finish", func() bool { return e.doc.sync == syncIdle })
 					want := "// formatted\n" + before
 					if data, err := os.ReadFile(e.doc.path); err != nil || string(data) != want || e.doc.buf.String() != want {
 						t.Fatalf("saved %q, buffer %q, error %v; want exactly one formatting result %q", data, e.doc.buf.String(), err, want)
 					}
-					if e.doc.dirty() || e.doc.sync != syncIdle {
+					if e.doc.dirty() {
 						t.Fatal("the platform's save did not finish")
 					}
 					hs.settleDiff(v)

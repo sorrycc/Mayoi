@@ -15040,6 +15040,16 @@ func (msgs Messages) PrefsNoneFound() string {
 	return Catalog.Format(msgs.locale, "prefsNoneFound", nil)
 }
 
+// PrefsClearSearch says "Clear Search"
+// in the language the app shows.
+func PrefsClearSearch() string { return In(i18n.Locale()).PrefsClearSearch() }
+
+// PrefsClearSearch says "Clear Search"
+// in the language of msgs.
+func (msgs Messages) PrefsClearSearch() string {
+	return Catalog.Format(msgs.locale, "prefsClearSearch", nil)
+}
+
 // PrefsUser says "User"
 // in the language the app shows.
 func PrefsUser() string { return In(i18n.Locale()).PrefsUser() }
@@ -15070,11 +15080,11 @@ func (msgs Messages) PrefsScope() string {
 	return Catalog.Format(msgs.locale, "prefsScope", nil)
 }
 
-// PrefsFolderNote says "These apply to this folder only, and are saved in its {file}."
+// PrefsFolderNote says "These apply to this folder only, and are saved in its {file}. A setting without a dot uses yours."
 // in the language the app shows.
 func PrefsFolderNote(file string) string { return In(i18n.Locale()).PrefsFolderNote(file) }
 
-// PrefsFolderNote says "These apply to this folder only, and are saved in its {file}."
+// PrefsFolderNote says "These apply to this folder only, and are saved in its {file}. A setting without a dot uses yours."
 // in the language of msgs.
 func (msgs Messages) PrefsFolderNote(file string) string {
 	return Catalog.Format(msgs.locale, "prefsFolderNote", map[string]any{"file": file})
@@ -15088,16 +15098,6 @@ func PrefsOpenFile() string { return In(i18n.Locale()).PrefsOpenFile() }
 // in the language of msgs.
 func (msgs Messages) PrefsOpenFile() string {
 	return Catalog.Format(msgs.locale, "prefsOpenFile", nil)
-}
-
-// PrefsInherited says "Not set for this folder: your setting applies"
-// in the language the app shows.
-func PrefsInherited() string { return In(i18n.Locale()).PrefsInherited() }
-
-// PrefsInherited says "Not set for this folder: your setting applies"
-// in the language of msgs.
-func (msgs Messages) PrefsInherited() string {
-	return Catalog.Format(msgs.locale, "prefsInherited", nil)
 }
 
 // PrefsReset says "Reset to Default"
@@ -18130,11 +18130,11 @@ func (msgs Messages) PluginsMayoiSettings() string {
 	return Catalog.Format(msgs.locale, "pluginsMayoiSettings", nil)
 }
 
-// PluginsNone says "No plugins yet. Install one above, or write one with mayoi plugin new."
+// PluginsNone says "No plugins yet. Install one below, or write one with mayoi plugin new."
 // in the language the app shows.
 func PluginsNone() string { return In(i18n.Locale()).PluginsNone() }
 
-// PluginsNone says "No plugins yet. Install one above, or write one with mayoi plugin new."
+// PluginsNone says "No plugins yet. Install one below, or write one with mayoi plugin new."
 // in the language of msgs.
 func (msgs Messages) PluginsNone() string {
 	return Catalog.Format(msgs.locale, "pluginsNone", nil)

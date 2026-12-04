@@ -90,6 +90,39 @@ func (a *app) multiOK(d *editor) bool {
 	return d != nil && !a.prefs().Vim && !a.livePreview(d) && d.preview == nil
 }
 
+// multiHiddenRuns includes the unchanged lines a diff folds away.
+func (a *app) multiHiddenRuns(d *editor, snap ui.TextSnapshot) []hiddenRun {
+	t := a.activeTab()
+	if a.activeDiffEditor() != d {
+		return a.hiddenRuns(d, snap)
+	}
+	v, e := t.diff, t.diff.editing
+	version := e.f.docVersion
+	if e.f.buffers != nil {
+		version = e.f.buffers.snapshots[e.side].Version()
+	}
+	// Versions advance before the background result and its rows are applied.
+	if version != snap.Version() || e.f.running || e.f.gitStale || v.built.gen != v.gen {
+		return nil
+	}
+	var runs []hiddenRun
+	next := 0
+	for _, r := range v.rows {
+		if r.kind != rowLine || v.files[r.file] != e.f || r.sideLine(e.side) < next {
+			continue
+		}
+		line := r.sideLine(e.side)
+		if line > next {
+			runs = append(runs, hiddenRun{next, line - 1})
+		}
+		next = line + 1
+	}
+	if next < snap.LineCount() {
+		runs = append(runs, hiddenRun{next, snap.LineCount() - 1})
+	}
+	return runs
+}
+
 // spans returns the selections sorted by their starts, the primary
 // among them at index p.
 func (d *editor) spans() (all []cursor, p int) {
@@ -434,7 +467,7 @@ const (
 func (a *app) moveSpans(d *editor, how moveKind, dir int, extend bool) {
 	snap := d.buf.Snapshot()
 	n := snap.Len()
-	runs := a.hiddenRuns(d, snap)
+	runs := a.multiHiddenRuns(d, snap)
 	all, p := d.spans()
 	for i, s := range all {
 		if !extend && !s.empty() && how == moveChar {
@@ -474,6 +507,9 @@ func (a *app) moveSpans(d *editor, how moveKind, dir int, extend bool) {
 				if dir < 0 {
 					next = r.from - 1
 				}
+			}
+			if a.activeDiffEditor() == d && (next < 0 || next >= snap.LineCount()) {
+				next = line
 			}
 			switch {
 			case next < 0:
@@ -1009,6 +1045,9 @@ func (a *app) multiKey(d *editor, ev ui.InputEvent) bool {
 		return false // typed, at all of them
 	}
 	// What else the editor takes acts at one selection.
+	if d.composing && a.activeDiffEditor() == d {
+		a.activeTab().diff.editing.endCompose()
+	}
 	d.collapse()
 	return false
 }
@@ -1031,6 +1070,9 @@ func (a *app) multiCmd(fn func(d *editor)) func() {
 			return
 		}
 		d := a.textEditor()
+		if diff := a.activeDiffEditor(); diff != nil {
+			d = diff
+		}
 		if !a.multiOK(d) {
 			return
 		}
@@ -1091,7 +1133,7 @@ func (a *app) addCursor(d *editor, dir int) {
 	}
 
 	line := snap.LineAt(edge.caret) + dir
-	if r, ok := runAt(a.hiddenRuns(d, snap), line); ok {
+	if r, ok := runAt(a.multiHiddenRuns(d, snap), line); ok {
 		line = r.to + 1
 		if dir < 0 {
 			line = r.from - 1
@@ -1122,11 +1164,14 @@ func (a *app) columnSelect(d *editor, dl, dc int) {
 		cs = &columnSel{line: al, col: columnOf(at, d.sel[0]-as), toLine: cl, toCol: columnOf(ct, d.sel[1]-cs0)}
 	}
 	line := cs.toLine + dl
-	if r, ok := runAt(a.hiddenRuns(d, snap), line); ok && dl != 0 {
+	if r, ok := runAt(a.multiHiddenRuns(d, snap), line); ok && dl != 0 {
 		line = r.to + 1
 		if dl < 0 {
 			line = r.from - 1
 		}
+	}
+	if a.activeDiffEditor() == d && (line < 0 || line >= snap.LineCount()) {
+		line = cs.toLine
 	}
 	line = min(max(line, 0), snap.LineCount()-1)
 	a.columnTo(d, cs.line, cs.col, line, max(0, cs.toCol+dc))
@@ -1138,7 +1183,7 @@ func (a *app) columnSelect(d *editor, dl, dc int) {
 // width, as are those folded.
 func (a *app) columnTo(d *editor, l0, c0, l1, c1 int) {
 	snap := d.buf.Snapshot()
-	runs := a.hiddenRuns(d, snap)
+	runs := a.multiHiddenRuns(d, snap)
 	lo, hi := min(l0, l1), max(l0, l1)
 	out := make([]cursor, 0, min(hi-lo+1, maxSpans))
 	p := -1

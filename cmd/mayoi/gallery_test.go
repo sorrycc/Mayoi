@@ -483,6 +483,38 @@ var galleryStates = []struct {
 		hs.settle()
 		hs.insert("// more\n")
 	}},
+	{"prefs-none-found", galleryPrefs(func(ph *prefsHarness) { ph.w.query = "nothing like it" })},
+	{"prefs-folder", galleryPrefs(func(ph *prefsHarness) {
+		os.MkdirAll(filepath.Join(ph.root, settings.FolderDir), 0o755)
+		os.WriteFile(settings.FolderPath(ph.root), []byte(`{"wordWrap": true, "tabSize": 2}`), 0o644)
+		ph.a.folderPrefs.f.Reload()
+		ph.w.section, ph.w.folder = settings.CatEditor, ph.root
+	})},
+	{"prefs-plugins-loading", galleryPrefs(func(ph *prefsHarness) {
+		withPlugins(ph.harness, nil)
+		ph.w.section, ph.w.plugins.reading = settings.CatPlugins, true
+	})},
+	{"prefs-plugins-error", galleryPrefs(func(ph *prefsHarness) {
+		withPlugins(ph.harness, nil)
+		ph.w.section, ph.w.plugins.indexOK = settings.CatPlugins, true
+		ph.w.plugins.indexErr = locales.PluginsIndexFailed(`Get "https://mayoi.dev/plugins.json": dial tcp: lookup mayoi.dev: no such host`)
+	})},
+}
+
+// galleryPrefs is a state of the settings window, which fn brings about,
+// shown in place of the window just opened, in its theme and language.
+func galleryPrefs(fn func(ph *prefsHarness)) func(hs *harness) {
+	return func(hs *harness) {
+		theme := hs.a.settings.Theme
+		ph := prefsOn(hs)
+		ph.m.s.Theme = theme
+		ph.pt.SetLocale(i18n.Locale())
+		fn(ph)
+		// What the app was posted runs as its own window draws.
+		hs.settle()
+		ph.frames()
+		hs.tt = ph.pt
+	}
 }
 
 // commitChecksBox makes the test folder a work tree, and shows the box of

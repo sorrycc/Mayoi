@@ -47,6 +47,11 @@ const (
 	spinRate   = 30
 )
 
+// motionGlow is how long a row that a link brought into view glows, as
+// a preference the settings window jumps to: it fades back as it is seen,
+// slow enough to find it by.
+const motionGlow = 1600 * time.Millisecond
+
 // readingShows is how long a file is read before its tab says so: one
 // read sooner, as most are, shows no spinner that flickers.
 const readingShows = 300 * time.Millisecond

@@ -5,7 +5,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -264,7 +263,14 @@ func (k *keysPane) view(c *ui.Context) {
 			if k.filter == keysConflicting && k.query == "" && !k.byKeys {
 				text = locales.KeysNoConflicts()
 			}
-			w.noneFound(c, text)
+			var clear func()
+			if k.query != "" || len(k.found) > 0 {
+				clear = func() {
+					k.query, k.found = "", nil
+					w.find()
+				}
+			}
+			w.noneFound(c, text, clear)
 			return
 		}
 		k.list(c, keyItems(rows))
@@ -690,7 +696,7 @@ func (k *keysPane) recordView(c *ui.Context) {
 			k.shown = true
 			back.Animate("in", 0, 0)
 		}
-		in := back.Animate("in", 1, 140*time.Millisecond)
+		in := back.Animate("in", 1, motionShow)
 		back.Background(ui.RGBA(0, 0, 0, 0.28*in))
 		back.Children(func() {
 			box := ui.Column(c.Key("keys-record")).Width(440).MaxWidthPercent(92).Padding(22).Gap(16).Radius(12).

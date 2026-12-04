@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -629,5 +630,19 @@ func TestSearchStopsAtMost(t *testing.T) {
 	}
 	if !s.stopped || s.count != maxSearchMatches || n != maxSearchMatches {
 		t.Errorf("stopped %v with %d matches, %d in the files", s.stopped, s.count, n)
+	}
+}
+
+// TestReplaceInFileRegexEscapes checks that a regular expression's \n
+// in the replacement puts in a line break, in the file's line endings.
+func TestReplaceInFileRegexEscapes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.txt")
+	os.WriteFile(path, []byte("a, b\r\n"), 0o600)
+	n, err := replaceInFile(path, regexp.MustCompile(`, `), replaceTemplate(`\n`, true), nil)
+	if n != 1 || err != nil {
+		t.Fatalf("%d replaced, %v", n, err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "a\r\nb\r\n" {
+		t.Errorf("got %q", data)
 	}
 }

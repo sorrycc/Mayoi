@@ -15,6 +15,7 @@ import (
 
 	"mayoi/internal/keymap"
 	"mayoi/internal/settings"
+	"mayoi/locales"
 )
 
 // prefsHarness is the settings window over the window of a harness, in
@@ -29,10 +30,16 @@ type prefsHarness struct {
 }
 
 func newPrefsHarness(t *testing.T) *prefsHarness {
+	return prefsOn(newHarness(t, true))
+}
+
+// prefsOn opens the settings window over the window of hs, its settings
+// in a file of their own, dark as hs is.
+func prefsOn(hs *harness) *prefsHarness {
+	t := hs.t
 	was := setThemeSource
 	setThemeSource = func(mygo.ThemeSource) {}
 	t.Cleanup(func() { setThemeSource = was })
-	hs := newHarness(t, true)
 	path := filepath.Join(t.TempDir(), "settings.json")
 	s := settings.Load(path)
 	// Finish delayed writes before TempDir removes the settings directory.
@@ -52,7 +59,7 @@ func newPrefsHarness(t *testing.T) *prefsHarness {
 		ph.c = c
 		w.view(c)
 	}, 940, 680)
-	ph.pt.SetDark(true)
+	ph.pt.SetDark(hs.dark)
 	ph.frames()
 	return ph
 }
@@ -424,6 +431,31 @@ func TestPrefsResetUndo(t *testing.T) {
 	w.notes[len(w.notes)-1].OnAction()
 	if !ph.a.folderPrefs.f.Has("vim") || string(ph.a.folderPrefs.f.Raw("vim")) != "true" {
 		t.Errorf("the folder chooses %s", ph.a.folderPrefs.f.Raw("vim"))
+	}
+	ph.frames()
+}
+
+// New Terminals shows Editor area as the default, and Panel, once
+// chosen, as a change Reset takes back to Editor area.
+func TestPrefsTerminalLocation(t *testing.T) {
+	ph := newPrefsHarness(t)
+	w := ph.w
+	w.section = settings.CatTerminal
+	ph.frames()
+	if ph.m.s.TerminalLocation != "editor" || !ph.m.s.IsDefaultKey("terminalLocation") {
+		t.Fatalf("terminalLocation %q by default", ph.m.s.TerminalLocation)
+	}
+	if !ph.pt.HasText("Panel") || !ph.pt.HasText("Editor area") {
+		t.Fatalf("no options: %q", ph.pt.Texts())
+	}
+	w.set("terminalLocation", json.RawMessage(`""`))
+	ph.frames()
+	if ph.m.s.TerminalLocation != "" || ph.m.s.IsDefaultKey("terminalLocation") {
+		t.Fatalf("chose %q", ph.m.s.TerminalLocation)
+	}
+	w.reset("terminalLocation", nil)
+	if ph.m.s.TerminalLocation != "editor" {
+		t.Errorf("reset to %q", ph.m.s.TerminalLocation)
 	}
 	ph.frames()
 }
@@ -1036,5 +1068,181 @@ func TestColumnGuidesPrefsReload(t *testing.T) {
 	ph.a.folderPrefsChanged()
 	if !slices.Equal(ph.a.prefs().ColumnGuides, []int{100}) || !slices.Equal(ph.m.s.ColumnGuides, []int{80}) {
 		t.Fatal("folder reload did not replace the user's guides independently")
+	}
+}
+
+// A preference that changes shows its reset button in a place kept for
+// it: its name, what it does and its control stay put.
+func TestPrefsResetHoldsStill(t *testing.T) {
+	ph := newPrefsHarness(t)
+	ph.w.section = settings.CatFonts
+	ph.frames()
+	desc := prefDesc("fontWeight")
+	before, ok := ph.pt.Find(desc)
+	if !ok {
+		t.Fatalf("no %q", desc)
+	}
+	value, _ := ph.pt.Find("400")
+	ph.w.set("fontWeight", json.RawMessage(`500`))
+	ph.frames()
+	if _, ok := ph.pt.Find(locales.PrefsReset()); !ok {
+		t.Fatal("no reset button for a changed preference")
+	}
+	if after, _ := ph.pt.Find(desc); after != before {
+		t.Errorf("what it does moved from %v to %v as it changed", before, after)
+	}
+	if after, _ := ph.pt.Find("500"); after.X+after.W != value.X+value.W || after.Y != value.Y {
+		t.Errorf("its value moved from %v to %v as it changed", value, after)
+	}
+	ph.w.reset("fontWeight", nil)
+	ph.frames()
+	if after, _ := ph.pt.Find(desc); after != before {
+		t.Errorf("what it does moved from %v to %v as it was reset", before, after)
+	}
+}
+
+// The search marks the words it looks for in what it finds, whatever
+// their case, and a search that finds nothing offers to clear it.
+func TestPrefsSearchMarks(t *testing.T) {
+	col, hit := ui.RGB(1, 1, 1), ui.RGB(2, 2, 2)
+	texts := func(spans []ui.Span) (out []string) {
+		for _, sp := range spans {
+			mark := ""
+			if sp.Background == hit {
+				mark = "*"
+			}
+			out = append(out, mark+sp.Text)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		text, query string
+		want        []string
+	}{
+		{"Font Size", "size", []string{"Font ", "*Size"}},
+		{"Font Size", "SIZE font", []string{"*Font", " ", "*Size"}},
+		{"Line Height", "zzz", []string{"Line Height"}},
+		{"aaa", "aa", []string{"*aa", "a"}},
+		{"字体大小", "大小", []string{"字体", "*大小"}},
+		// Its lower case is longer than it: shown plain.
+		{"İstanbul", "stan", []string{"İstanbul"}},
+	} {
+		if got := texts(foundSpans(tc.text, tc.query, col, hit)); !slices.Equal(got, tc.want) {
+			t.Errorf("%q for %q: %q, want %q", tc.text, tc.query, got, tc.want)
+		}
+	}
+	ph := newPrefsHarness(t)
+	ph.w.query = "font size"
+	ph.frames()
+	if _, ok := ph.pt.Find(prefTitle("fontSize")); !ok {
+		t.Error("a title marked does not read as itself")
+	}
+	ph.w.query = "nothing like it"
+	ph.frames()
+	if err := ph.pt.Click(locales.PrefsClearSearch()); err != nil {
+		t.Fatal(err)
+	}
+	ph.frames()
+	if focused := ph.pt.Focused(locales.PrefsSearch()); ph.w.query != "" || !focused {
+		t.Errorf("cleared to %q, the search focused %v", ph.w.query, focused)
+	}
+	if !ph.pt.HasText(prefTitle("theme")) {
+		t.Error("clearing the search does not show the section again")
+	}
+	// The shortcuts' search too.
+	k := &ph.w.keys
+	ph.w.section, k.query = prefsShortcuts, "nothing like it"
+	ph.frames()
+	if err := ph.pt.Click(locales.PrefsClearSearch()); err != nil {
+		t.Fatal(err)
+	}
+	ph.frames()
+	if focused := ph.pt.Focused(locales.KeysSearch()); k.query != "" || !focused {
+		t.Errorf("cleared the shortcuts' to %q, their search focused %v", k.query, focused)
+	}
+}
+
+// The row a link asks for glows and fades back over motionGlow, with
+// less motion too, as only its color changes, and then asks for no
+// frames.
+func TestPrefsJumpGlows(t *testing.T) {
+	for _, reduce := range []bool{false, true} {
+		ph := newPrefsHarness(t)
+		ph.pt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
+		ph.w.jump, ph.w.jumpAt = "fontSize", ph.pt.Now()
+		ph.w.section = settings.CatFonts
+		step(ph.pt)
+		if ph.w.jump == "" || !ph.pt.FramePending() {
+			t.Errorf("the row does not glow (less motion %v)", reduce)
+		}
+		ph.pt.Advance(motionGlow)
+		for range 30 {
+			step(ph.pt)
+		}
+		if ph.w.jump != "" || ph.pt.FramePending() {
+			t.Errorf("the row glows on (less motion %v)", reduce)
+		}
+	}
+}
+
+// Escape gives the keyboard back to the sidebar from a control of the
+// page, whatever the control, as Left does from the list of the
+// shortcuts: to the sections on the one chosen, or to the search while it
+// finds, what it looks for kept.
+func TestPrefsEscapeToSidebar(t *testing.T) {
+	ph := newPrefsHarness(t)
+	w := ph.w
+	for _, tc := range []struct{ section, query string }{
+		{settings.CatEditor, ""},        // a switch
+		{settings.CatAppearance, ""},    // the tiles of the themes
+		{settings.CatGit, "aiModel"},    // a text field
+		{settings.CatFonts, "tab size"}, // a number
+	} {
+		w.section, w.query = tc.section, tc.query
+		ph.frames()
+		w.firstH.Focus(ph.c)
+		ph.frames()
+		if !w.firstH.Focused(ph.c) {
+			t.Fatalf("%s %q: the first control did not take the keyboard", tc.section, tc.query)
+		}
+		ph.pt.Key(0, ui.KeyEscape)
+		ph.frames()
+		if tc.query == "" && !w.sectionsH.Focused(ph.c) {
+			t.Errorf("%s: Escape left the sections without the keyboard", tc.section)
+		}
+		if tc.query != "" && (!ph.pt.Focused(locales.PrefsSearch()) || w.query != tc.query) {
+			t.Errorf("%q: Escape left the search without the keyboard, %q in it", tc.query, w.query)
+		}
+		if w.section != tc.section {
+			t.Errorf("Escape chose %q", w.section)
+		}
+	}
+}
+
+// A folder's own preferences say once that those it does not set are the
+// person's, and mark only those it sets.
+func TestPrefsFolderMarksItsOwn(t *testing.T) {
+	ph := newPrefsHarness(t)
+	os.MkdirAll(filepath.Join(ph.root, settings.FolderDir), 0o755)
+	os.WriteFile(settings.FolderPath(ph.root), []byte(`{"wordWrap": true}`), 0o644)
+	ph.a.folderPrefs.f.Reload()
+	ph.w.set("autoSave", json.RawMessage(`false`))
+	ph.w.section, ph.w.folder = settings.CatEditor, ph.root
+	ph.frames()
+	if !ph.pt.HasText(locales.PrefsFolderNote(settings.FolderDir + "/" + settings.FolderFile)) {
+		t.Error("no note of whose the preferences are")
+	}
+	resets := 0
+	for _, s := range ph.pt.Texts() {
+		if s == locales.PrefsInherit() {
+			resets++
+		}
+	}
+	if resets != 1 {
+		t.Errorf("%d rows marked as the folder's, want 1", resets)
+	}
+	// The person's own change is not the folder's.
+	if ph.pt.HasText(locales.PrefsReset()) {
+		t.Error("a preference of the person's is marked in the folder's")
 	}
 }

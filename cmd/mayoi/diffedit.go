@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -26,6 +27,15 @@ type diffEdit struct {
 	compose    string // the text an input method marks, which sits in the buffer
 	composeAt  int    // where the marked text begins, in rune offsets
 	composeWas string // the text the mark took the place of, which an escape gives back
+
+	composeBefore ui.TextSnapshot
+}
+
+func (a *app) activeDiffEditor() *editor {
+	if t := a.activeTab(); t != nil && t.diff != nil && t.diff.editing != nil {
+		return t.diff.editing.ed
+	}
+	return nil
 }
 
 // writable reports whether the right-hand source is live and editable.
@@ -168,6 +178,12 @@ func (a *app) diffEditInput(v *diffView, ev ui.InputEvent) bool {
 		return true
 	}
 	e := v.editing
+	// Pointer events also reach panes that do not have the keyboard.
+	if ev.Kind == ui.InputText || ev.Kind == ui.InputCompose || ev.Kind == ui.InputCommand ||
+		ev.Kind == ui.InputKeyDown || len(e.ed.cmds) > 0 {
+		e.doc.typist = e.ed
+	}
+	a.runDiffEditCommands(v, e)
 	switch ev.Kind {
 	case ui.InputText:
 		if e.compose != "" {
@@ -188,10 +204,28 @@ func (a *app) diffEditInput(v *diffView, ev ui.InputEvent) bool {
 	case ui.InputPointerDown:
 		return a.diffEditPointerDown(v, e, ev)
 	case ui.InputPointerMove:
+		return a.diffEditPointerMove(v, e, ev)
+	case ui.InputPointerUp:
 		if !e.drag {
 			return false
 		}
-		if a.diffCaretAtPoint(v, e, ev.X, ev.Y, true) && v.editing == e && e.dragClicks >= 2 {
+		e.drag = false
+		e.ed.mdrag = nil
+		return true
+	}
+	return false
+}
+
+// diffEditPointerMove extends the selection or column being dragged.
+func (a *app) diffEditPointerMove(v *diffView, e *diffEdit, ev ui.InputEvent) bool {
+	if !e.drag {
+		return false
+	}
+	if a.diffCaretAtPoint(v, e, ev.X, ev.Y, true) && v.editing == e {
+		if md := e.ed.mdrag; md != nil && md.column {
+			line, col := a.diffPointerColumn(v, e, ev.X)
+			a.columnTo(e.ed, md.line, md.col, line, col)
+		} else if e.dragClicks >= 2 {
 			unit := e.selectionUnit(e.ed.sel[1], e.dragClicks)
 			if e.ed.sel[1] < e.dragAnchor[0] {
 				e.ed.sel = [2]int{e.dragAnchor[1], unit[0]}
@@ -199,21 +233,17 @@ func (a *app) diffEditInput(v *diffView, ev ui.InputEvent) bool {
 				e.ed.sel = [2]int{e.dragAnchor[0], unit[1]}
 			}
 		}
-		a.invalidate()
-		return true
-	case ui.InputPointerUp:
-		if !e.drag {
-			return false
-		}
-		e.drag = false
-		return true
 	}
-	return false
+	a.invalidate()
+	return true
 }
 
 // diffEditCommand takes an edit command of the menus on the writable side
 // of a diff.
 func (a *app) diffEditCommand(v *diffView, e *diffEdit, ev ui.InputEvent) bool {
+	if len(e.ed.cursors) > 0 && a.diffMultiCommand(e, ev.Text) {
+		return true
+	}
 	switch ev.Text {
 	case "copy":
 		if text := e.diffEditedText(); text != "" {
@@ -230,6 +260,8 @@ func (a *app) diffEditCommand(v *diffView, e *diffEdit, ev ui.InputEvent) bool {
 			e.diffReplace(text)
 		}
 	case "selectAll":
+		e.endCompose()
+		e.ed.collapse()
 		e.ed.sel = [2]int{0, e.doc.buf.Snapshot().Len()}
 	case "undo":
 		e.endCompose()
@@ -246,13 +278,46 @@ func (a *app) diffEditCommand(v *diffView, e *diffEdit, ev ui.InputEvent) bool {
 	return true
 }
 
+func (a *app) diffMultiCommand(e *diffEdit, name string) bool {
+	switch name {
+	case "copy":
+		e.endCompose()
+		a.copySpans(e.ed)
+	case "cut":
+		e.endCompose()
+		a.cutSpans(e.ed)
+	case "paste", "pasteAndMatchStyle":
+		e.endCompose()
+		if text := strings.ReplaceAll(a.services.ReadClipboard(), "\r\n", "\n"); text != "" {
+			a.pasteSpans(e.ed, text)
+		}
+	case "delete":
+		e.endCompose()
+		a.deleteSpans(e.ed, moveChar, 1)
+	default:
+		return false
+	}
+	a.invalidate()
+	return true
+}
+
 // diffEditKey takes the keys of the writable side of a diff: those that
 // move the caret and its selection, and the editor's, as typing is. The
 // pager's keys stay out of it.
 func (a *app) diffEditKey(v *diffView, e *diffEdit, ev ui.InputEvent) bool {
+	if e.compose == "" {
+		if a.multiOK(e.ed) && a.multiStroke(ev) {
+			return true
+		}
+		if len(e.ed.cursors) > 0 && a.multiKey(e.ed, ev) {
+			return true
+		}
+	}
 	m := ev.Mods
 	snap := e.doc.buf.Snapshot()
 	switch {
+	case ev.Key == ui.KeyA && m == ui.Cmd:
+		return a.diffEditCommand(v, e, ui.InputEvent{Kind: ui.InputCommand, Text: "selectAll"})
 	case ev.Key == ui.KeyEscape && m == 0 && e.compose != "":
 		// Escape cancels what the input method marks first; one more
 		// leaves the editing.
@@ -557,13 +622,30 @@ func (a *app) diffCaretAtPoint(v *diffView, e *diffEdit, x, y float32, extend bo
 // went down on the working tree side, and takes the moves until it comes
 // up, as selecting does.
 func (a *app) diffEditPointerDown(v *diffView, e *diffEdit, ev ui.InputEvent) bool {
-	if ev.Button != 0 {
+	column := ev.Button == 0 && ev.Mods == ui.Alt|ui.Shift || ev.Button == 2 && ev.Mods&^ui.Shift == 0
+	if ev.Button != 0 && !(column && a.multiOK(e.ed)) {
 		return false
 	}
+	e.endCompose()
+	all, p := e.ed.spans()
+	previous := e
 	if !a.diffCaretAtPoint(v, e, ev.X, ev.Y, ev.Mods&ui.Shift != 0 && ev.Clicks < 2) {
 		return false
 	}
 	e = v.editing
+	switch {
+	case ev.Mods == ui.Alt && a.multiOK(e.ed) && e == previous:
+		at := e.ed.sel[1]
+		e.ed.setSpans(all, p, false)
+		a.toggleCaret(e.ed, at)
+	case column && a.multiOK(e.ed):
+		line, col := a.diffPointerColumn(v, e, ev.X)
+		e.ed.collapse()
+		e.ed.mdrag = &multiDrag{column: true, line: line, col: col}
+		a.columnTo(e.ed, line, col, line, col)
+	default:
+		e.ed.collapse()
+	}
 	e.dragClicks = ev.Clicks
 	if ev.Clicks >= 2 {
 		e.dragAnchor = e.selectionUnit(e.ed.sel[1], ev.Clicks)
@@ -573,6 +655,20 @@ func (a *app) diffEditPointerDown(v *diffView, e *diffEdit, ev ui.InputEvent) bo
 	e.drag = true
 	a.invalidate()
 	return true
+}
+
+// diffPointerColumn retains virtual columns beyond a short line's end.
+func (a *app) diffPointerColumn(v *diffView, e *diffEdit, x float32) (line, col int) {
+	line, start, text := lineAround(e.doc.buf.Snapshot(), e.ed.sel[1])
+	l := a.diffGeometry(v, v.split, v.viewW)
+	x += v.scroll.X - l.textX
+	if v.split && e.side == 1 {
+		x -= l.right()
+	}
+	at := e.ed.sel[1] - start
+	cx, _ := diffCaretX(a.font, clipLine(text), at, l.cols[btoi(v.split && e.side == 1)], v.built.wrap)
+	col = columnOf(text, at) + int(max(x-cx, 0)/a.font.charW+0.5)
+	return line, col
 }
 
 func (e *diffEdit) selectionUnit(at, clicks int) [2]int {
@@ -758,15 +854,12 @@ func (a *app) runDiffEdits(v *diffView, focused bool) {
 		if v.editing == e && focused {
 			e.doc.typist = e.ed
 		}
-		e.doc.observe()
-		if len(e.ed.cmds) > 0 {
-			cmds := e.ed.cmds
-			e.ed.cmds = nil
-			for _, cmd := range cmds {
-				cmd(e.ed)
-			}
-			a.invalidate()
+		if len(e.ed.cursors) > 0 && !a.multiOK(e.ed) {
+			e.endCompose()
+			e.ed.collapse()
 		}
+		e.doc.observe()
+		a.runDiffEditCommands(v, e)
 	}
 	// The file being edited may have gone from the diff, or its document
 	// been closed.
@@ -781,9 +874,27 @@ func (a *app) runDiffEdits(v *diffView, focused bool) {
 	}
 }
 
+func (a *app) runDiffEditCommands(v *diffView, e *diffEdit) {
+	if len(e.ed.cmds) == 0 {
+		return
+	}
+	e.endCompose()
+	cmds := e.ed.cmds
+	e.ed.cmds = nil
+	for _, cmd := range cmds {
+		cmd(e.ed)
+	}
+	if v.editing == e {
+		a.revealDiffCaret(v, e)
+	}
+	a.invalidate()
+}
+
 // diffCaretToLine puts the caret of an edit at the start of a line of its
 // document.
 func (a *app) diffCaretToLine(e *diffEdit, line int) {
+	e.endCompose()
+	e.ed.collapse()
 	snap := e.doc.buf.Snapshot()
 	line = min(max(line, 0), snap.LineCount()-1)
 	s, _ := snap.LineRange(line)
@@ -797,7 +908,7 @@ func (e *diffEdit) caretLine() (line, from, to int) {
 	snap := e.doc.buf.Snapshot()
 	a, b := min(e.ed.sel[0], e.ed.sel[1]), max(e.ed.sel[0], e.ed.sel[1])
 	a, b = min(a, snap.Len()), min(b, snap.Len())
-	return snap.LineAt(b), snap.LineAt(a), snap.LineAt(b)
+	return snap.LineAt(min(e.ed.sel[1], snap.Len())), snap.LineAt(a), snap.LineAt(b)
 }
 
 // diffReplace puts text in the place of the runes of the document an edit
@@ -810,6 +921,11 @@ func (e *diffEdit) diffReplace(text string) {
 	e.doc.observe()
 	e.endCompose()
 	e.doc.observe()
+	if len(e.ed.cursors) > 0 {
+		all, p := e.ed.spans()
+		e.ed.typeSpans(all, p, 0, 0, text, stepTyping)
+		return
+	}
 	snap := e.doc.buf.Snapshot()
 	lo, hi := min(e.ed.sel[0], e.ed.sel[1]), max(e.ed.sel[0], e.ed.sel[1])
 	lo, hi = min(lo, snap.Len()), min(hi, snap.Len())
@@ -851,6 +967,8 @@ func (e *diffEdit) beginCompose(text string) {
 		at, marked = e.composeAt, utf8.RuneCountInString(e.compose)
 	} else {
 		e.doc.observe()
+		e.composeBefore = e.doc.hist.snap
+		e.ed.composing = len(e.ed.cursors) > 0
 		e.doc.hist.group = groupOpen
 		// Composing begins in the selection's place: the mark takes what
 		// is selected, as the text it commits with will.
@@ -877,11 +995,19 @@ func (e *diffEdit) commitCompose(text string) {
 		e.endCompose()
 		return
 	}
+	multi := e.ed.composing
+	if multi {
+		e.ed.composing = false
+		e.ed.sel = e.ed.heldSel
+	}
 	e.doc.buf.Replace(e.composeAt, e.composeAt+utf8.RuneCountInString(e.compose), text)
 	e.doc.observe()
-	end := e.composeAt + utf8.RuneCountInString(text)
-	e.ed.sel = [2]int{end, end}
+	if !multi {
+		end := e.composeAt + utf8.RuneCountInString(text)
+		e.ed.sel = [2]int{end, end}
+	}
 	e.compose, e.composeWas = "", ""
+	e.composeBefore = ui.TextSnapshot{}
 	e.doc.hist.group = groupNone
 }
 
@@ -891,16 +1017,48 @@ func (e *diffEdit) endCompose() {
 	if e.compose == "" {
 		return
 	}
+	multi := e.ed.composing
 	snap := e.doc.buf.Snapshot()
 	at := min(e.composeAt, snap.Len())
 	n := utf8.RuneCountInString(e.compose)
 	if at+n <= snap.Len() {
 		e.doc.buf.Replace(at, at+n, e.composeWas)
-		e.doc.observe()
+		if !multi {
+			e.doc.observe()
+		}
 	}
-	end := at + utf8.RuneCountInString(e.composeWas)
-	e.ed.sel = [2]int{at, end}
+	if multi {
+		e.ed.sel = e.ed.heldSel
+		e.ed.composing, e.ed.held = false, false
+		before := e.composeBefore
+		if e.doc.hist.snap == before {
+			text := e.doc.buf.String()
+			if text == before.String() {
+				e.doc.buf.Restore(before)
+				if before == e.doc.savedSnap {
+					e.doc.markSaved()
+				}
+				e.doc.hist.snap = e.doc.buf.Snapshot()
+			} else {
+				// An outside edit is one edit, not typing to repeat at every cursor.
+				edit, _, _ := reloadEdit(before.String(), text)
+				moved := movedByEdits([]textEdit{edit})
+				sel := e.ed.sel
+				e.doc.hist.grouped(histStep{before, sel, slices.Clone(e.ed.cursors)})
+				e.ed.appliedEdits([2]int{moved(sel[0]), moved(sel[1])}, []textEdit{edit})
+			}
+		} else {
+			if n := len(e.doc.hist.undo); n > 0 && e.doc.hist.undo[n-1].snap == before {
+				e.doc.hist.undo[n-1].sel = e.ed.heldSel
+			}
+			e.doc.hist.snap = e.doc.buf.Snapshot()
+		}
+	} else {
+		end := at + utf8.RuneCountInString(e.composeWas)
+		e.ed.sel = [2]int{at, end}
+	}
 	e.compose, e.composeWas = "", ""
+	e.composeBefore = ui.TextSnapshot{}
 	e.doc.hist.group = groupNone
 }
 
@@ -922,13 +1080,7 @@ func (a *app) paintDiffEdit(pt *ui.Painter, v *diffView, e *diffEdit, l diffGeom
 	if file < 0 {
 		return
 	}
-	snap := e.doc.buf.Snapshot()
-	lo, hi := min(e.ed.sel[0], e.ed.sel[1]), max(e.ed.sel[0], e.ed.sel[1])
-	lo, hi = min(lo, snap.Len()), min(hi, snap.Len())
-	lineLo, lineHi := snap.LineAt(lo), snap.LineAt(hi)
-	caret := min(e.ed.sel[1], snap.Len())
-	caretLine := snap.LineAt(caret)
-	lineH := fnt.lineH
+	snap, all := e.doc.buf.Snapshot(), e.diffSpans()
 	cols := l.cols[btoi(v.split && e.side == 1)]
 	selCol := p.selected
 	if !focused {
@@ -936,17 +1088,12 @@ func (a *app) paintDiffEdit(pt *ui.Painter, v *diffView, e *diffEdit, l diffGeom
 	}
 	for i := first; i <= last; i++ {
 		row := &v.rows[i]
-		if row.file != file || row.kind != rowLine || row.sideLine(e.side) < 0 {
+		line := row.sideLine(e.side)
+		if row.file != file || row.kind != rowLine || line < 0 || line >= snap.LineCount() {
 			continue
 		}
-		if row.sideLine(e.side) < lineLo || row.sideLine(e.side) > lineHi {
-			continue
-		}
-		// Where the row's text starts, and where it shows: the working
-		// tree side of a split diff, which scrolls in its own when the
-		// sides do not scroll together.
 		x := r.X + l.textX
-		y := r.Y + editorPadY + float32(v.tops[i])*lineH
+		y := r.Y + editorPadY + float32(v.tops[i])*fnt.lineH
 		if v.split {
 			if e.side == 1 {
 				x += l.right()
@@ -954,30 +1101,44 @@ func (a *app) paintDiffEdit(pt *ui.Painter, v *diffView, e *diffEdit, l diffGeom
 			ys, _ := a.sideRowY(v, e.side, i)
 			y = r.Y + ys
 		}
-		if row.sideLine(e.side) < snap.LineCount() {
-			s0, s1 := snap.LineRange(row.sideLine(e.side))
-			text := clipLine(snap.Slice(s0, s1))
-			from, to := 0, utf8.RuneCountInString(text)
-			if row.sideLine(e.side) == lineLo {
-				from = lo - s0
-			}
-			if row.sideLine(e.side) == lineHi {
-				to = hi - s0
-			}
+		s0, s1 := snap.LineRange(line)
+		text := clipLine(snap.Slice(s0, s1))
+		k := sort.Search(len(all), func(k int) bool { return all[k].end() >= s0 })
+		for ; k < len(all) && all[k].start() <= s1; k++ {
+			span := all[k]
+			from, to := max(span.start(), s0)-s0, min(span.end(), s1)-s0
 			for _, rc := range diffSelRects(fnt, text, from, to, x, y, cols, v.built.wrap) {
 				pt.Fill(rc, selCol, 0)
 			}
-		}
-		if row.sideLine(e.side) == caretLine && focused {
-			text := ""
-			if caretLine < len(e.f.side(e.side == 1).lines) {
-				text = clipLine(e.f.side(e.side == 1).lines[caretLine])
+			if focused && span.caret >= s0 && span.caret <= s1 {
+				cx, row := diffCaretX(fnt, text, span.caret-s0, cols, v.built.wrap)
+				pt.Fill(ui.Rect{
+					X: x + cx - 0.5,
+					Y: y + float32(row)*fnt.lineH,
+					W: 1.5,
+					H: fnt.lineH,
+				}, p.cursor, 0)
 			}
-			cs, _ := snap.LineRange(caretLine)
-			cx, k := diffCaretX(fnt, text, caret-cs, cols, v.built.wrap)
-			pt.Fill(ui.Rect{X: x + cx - 0.5, Y: y + float32(k)*lineH, W: 1.5, H: lineH}, p.cursor, 0)
 		}
 	}
+}
+
+// diffSpans maps the other selections around the input method's pending mark.
+func (e *diffEdit) diffSpans() []cursor {
+	if !e.ed.composing {
+		all, _ := e.ed.spans()
+		return all
+	}
+	all := slices.Clone(e.ed.cursors)
+	end := e.composeAt + utf8.RuneCountInString(e.composeWas)
+	n := utf8.RuneCountInString(e.compose)
+	for i := range all {
+		all[i].anchor = movedBy(all[i].anchor, e.composeAt, end, n)
+		all[i].caret = movedBy(all[i].caret, e.composeAt, end, n)
+	}
+	all = append(all, cursor{e.ed.sel[0], e.ed.sel[1], -1})
+	all, _ = mergeSpans(all, len(all)-1)
+	return all
 }
 
 // diffSelRects returns the rects of the runes from up to to of a line of a

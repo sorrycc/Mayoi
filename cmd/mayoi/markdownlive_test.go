@@ -1121,6 +1121,60 @@ func TestLiveHeadingGaps(t *testing.T) {
 	}
 }
 
+// An item of a list keeps its size as an item is started inside it, with
+// Enter and Tab, and in a note opened with one left empty, wherever the
+// caret is: its - is no heading's underline.
+func TestLiveNestedDashHoldsStill(t *testing.T) {
+	hs := newHarness(t, true)
+	a := hs.a
+	a.settings.MarkdownMode = "live"
+	var d *editor
+	open := func(name, src string) {
+		path := hs.path(name)
+		os.WriteFile(path, []byte(src), 0o644)
+		a.openFile(path, true)
+		d = a.activeEditor()
+	}
+	var height float32
+	check := func(step string) {
+		t.Helper()
+		hs.until("Live Preview parsed", func() bool {
+			l := d.document.live
+			return a.livePreview(d) && l != nil && l.doc != nil && !l.quick && !l.running && !l.pending
+		})
+		hs.settle()
+		r := []rune(d.buf.String())
+		d.document.live.doc.visit(0, len(r), func(sp *liveSpan) {
+			if sp.look.size > 1 || sp.look.color == liveFaint {
+				t.Errorf("%s: %q styled %+v", step, string(r[sp.start:sp.end]), sp.look)
+			}
+		})
+		g := a.geometry(d, d.buf.LineCount())
+		h := g.top(1) - g.top(0)
+		if height == 0 {
+			height = h
+		} else if h-height > 0.5 || height-h > 0.5 {
+			t.Errorf("%s: the item's line is %v high, from %v", step, h, height)
+		}
+	}
+
+	open("typed.md", "- dev rel")
+	hs.place(d, 9, 9)
+	check("opened")
+	hs.key(0, ui.KeyEnter)
+	check("Enter")
+	hs.key(0, ui.KeyTab)
+	check("Tab")
+	hs.place(d, 0, 0)
+	check("the caret on the item")
+
+	open("kept.md", "- dev rel\n  -\n\nafter\n")
+	check("opened with an empty item")
+	at := len("- dev rel\n  -\n\naf")
+	hs.place(d, at, at)
+	check("the caret away")
+}
+
 // Up from a heading below the first goes to the line above its room, not
 // back to the heading, and Down comes back; Shift selects the same way.
 func TestLiveHeadingUpDown(t *testing.T) {

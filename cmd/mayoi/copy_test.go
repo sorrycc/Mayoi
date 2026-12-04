@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // catalog reads the messages of one language, by key.
@@ -119,7 +120,15 @@ func TestCopyRules(t *testing.T) {
 	count := regexp.MustCompile(`\{\w+\} (files|lines|commits|changes|matches|items|results|seconds|minutes|hours|days|tabs|folders|projects|terminals|plugins|errors|warnings|problems)\b`)
 	// Words that plead, pad, or ask again what was asked.
 	padding := regexp.MustCompile(`\b(Please|please|[Ss]uccessfully|Click here|click here|Are you sure)\b|\(s\)`)
+	// A sentence that says something took too long offers the next step,
+	// as "Try again."; a fragment, which starts in lowercase, is part of a
+	// message that does. ghBusy shows in a view that asks again on its own.
+	slow := regexp.MustCompile(`(?i)\b(in time|timed out|took too long|too long to answer)\b`)
+	next := regexp.MustCompile(`\b(Try again|try again|Report)\b`)
 	for k, s := range en {
+		if slow.MatchString(s) && !unicode.IsLower([]rune(s)[0]) && !next.MatchString(s) && k != "ghBusy" {
+			t.Errorf("en: %s says it took too long and not what to do next: %q", k, s)
+		}
 		if strings.Contains(s, "...") {
 			t.Errorf("en: %s writes ... where … is one character: %q", k, s)
 		}

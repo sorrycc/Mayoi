@@ -16,7 +16,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yuin/goldmark/ast"
 	east "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/text"
 	"mayoi/internal/highlight"
 	"mayoi/locales"
 )
@@ -1167,6 +1169,82 @@ func TestMarkdownInlineStyles(t *testing.T) {
 				t.Fatalf("block code: %+v", block)
 			}
 		}
+	}
+}
+
+// A - alone under an item's text starts an empty item inside it, as Enter
+// and Tab leave it, rather than underlining the text as a heading; longer
+// underlines, and a - under text outside a list, still make one.
+func TestMarkdownListDash(t *testing.T) {
+	for _, tc := range []struct {
+		src string
+		// want is the headings' levels, and nested whether an empty item
+		// stands inside another.
+		want   []int
+		nested bool
+	}{
+		{"- dev rel\n  -\n", nil, true},
+		{"- dev rel\n  -", nil, true},
+		{"- dev rel\n    - \n", nil, true},
+		{"- dev rel\n\t- \n", nil, true},
+		{"1. dev rel\n   -\n", nil, true},
+		{"- [ ] dev rel\n  -\n", nil, true},
+		{"* dev rel\n  -\n", nil, true},
+		{"- a\n  b\n  -\n", nil, true},
+		{"- a\n  -\n    - deeper\n", nil, false},
+		{"- dev rel\n  - x\n", nil, false},
+		{"- dev rel\n  --\n", []int{2}, false},
+		{"- dev rel\n  ---\n", []int{2}, false},
+		{"- dev rel\n  =\n", []int{1}, false},
+		{"Title\n-\n", []int{2}, false},
+		{"Title\n---\n", []int{2}, false},
+		{"> q\n> -\n", []int{2}, false},
+		{"# T\n- a\n", []int{1}, false},
+	} {
+		for _, math := range []bool{false, true} {
+			tree := markdownParser(math).Parse(text.NewReader([]byte(tc.src)))
+			var levels []int
+			nested := false
+			ast.Walk(tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+				switch x := n.(type) {
+				case *ast.Heading:
+					if entering {
+						levels = append(levels, x.Level)
+					}
+				case *ast.ListItem:
+					_, inItem := x.Parent().Parent().(*ast.ListItem)
+					nested = nested || entering && inItem && x.ChildCount() == 0
+				}
+				return ast.WalkContinue, nil
+			})
+			if !slices.Equal(levels, tc.want) || nested != tc.nested {
+				t.Errorf("%q, math %v: headings %v, empty item inside %v", tc.src, math, levels, nested)
+			}
+		}
+	}
+
+	// Reading View reads the item's text as text.
+	for _, b := range parseMarkdown([]byte("- dev rel\n  -\n"), "/n.md", "", nil) {
+		if b.kind == markdownHeading {
+			t.Errorf("Reading View made a heading of the item")
+		}
+	}
+
+	// A - inside a formula stays the formula's.
+	src := "- $$\n  x\n  -\n  $$\n"
+	tree := markdownParser(true).Parse(text.NewReader([]byte(src)))
+	formulas, lists := 0, 0
+	ast.Walk(tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if m, ok := n.(*mathNode); ok && entering && m.display {
+			formulas++
+		}
+		if _, ok := n.(*ast.List); ok && entering {
+			lists++
+		}
+		return ast.WalkContinue, nil
+	})
+	if formulas != 1 || lists != 1 {
+		t.Errorf("%q: %d formulas, %d lists", src, formulas, lists)
 	}
 }
 

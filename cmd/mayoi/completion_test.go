@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func completionHarness(t *testing.T, text, response string) (*harness, *editor) {
@@ -144,24 +145,34 @@ func TestCompletionReportsInvalidEdits(t *testing.T) {
 	}
 }
 
+// checkCompletionRequest waits for the last completion request the server
+// read to be the one kind, at the character: a typed change asks for it a
+// moment after the key, as the pause between completions says.
 func checkCompletionRequest(t *testing.T, hs *harness, kind, character int) {
 	t.Helper()
 	d := hs.a.activeEditor()
-	raw, err := hs.a.lspRunningFor(d.document).live().Call(context.Background(), "test/snapshot", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var snapshot struct {
 		Completion struct {
 			Context  lsp.CompletionContext
 			Position lsp.Position
 		}
 	}
-	if err := json.Unmarshal(raw, &snapshot); err != nil {
-		t.Fatal(err)
-	}
-	if snapshot.Completion.Context.TriggerKind != kind || snapshot.Completion.Position.Character != character {
-		t.Fatalf("completion request %+v", snapshot.Completion)
+	deadline := time.Now().Add(settleTimeout)
+	for {
+		raw, err := hs.a.lspRunningFor(d.document).live().Call(context.Background(), "test/snapshot", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		if snapshot.Completion.Context.TriggerKind == kind && snapshot.Completion.Position.Character == character {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("completion request %+v, want kind %d at %d", snapshot.Completion, kind, character)
+		}
+		hs.settle()
 	}
 }
 

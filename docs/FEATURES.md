@@ -82,7 +82,8 @@ Closing a changed file saves it without asking. Untitled files wait for ⌘S. Tu
 Type, delete, paste and undo at several places at once, as in VS Code.
 
 - **Selection → Add Cursor Above** and **Add Cursor Below** (⌥⌘↑, ⌥⌘↓; Ctrl+Alt+Up and Down on Windows)
-  add a caret on the next line at the same column; going back the other way takes the last one away.
+  add a caret on the next line at the same column, or copy a selection on one line, its columns kept across short
+  lines; going back the other way takes the last one away.
 - ⌥-click (Alt-click) adds a caret, or takes one away; ⌥-drag selects from it. ⌘-click still goes to a definition.
   Linux desktops that move windows with Alt-drag take the click first: use the middle button, or the commands, which
   have no keys on Linux, as its desktops switch workspaces with Ctrl+Alt and the arrows; bind your own.
@@ -297,7 +298,11 @@ one file's history follows renames. The chip's ×, or Enter on its row, shows th
 Click a commit to see it in the preview tab, the keyboard staying in the list, so clicking through commits leaves one
 tab; Enter, a double click or **Open Changes** in its menu keeps it in a tab of its own, focused. The tab shows its
 message, author, date, hash, branches and tags at the top, then each file it changed from its first parent, as the
-**Changes** tab shows them. The button in the diff's toolbar or **Git → Show Files of Commits** shows a panel at the
+**Changes** tab shows them. Choosing several commits that are each the first parent of the one above, with Shift-click,
+Shift+arrow or Cmd-click, shows every change they made in the preview tab instead, from the parent of the oldest to the
+newest, under a card that counts the commits in that span, chosen or not; a range opened from a history's paths shows
+those files alone. A choice whose commits do not chain that way previews the clicked commit alone.
+The button in the diff's toolbar or **Git → Show Files of Commits** shows a panel at the
 tab's right, hidden at first, that lists those files in a tree of their folders or by path as **View as Tree** has the
 changes: a click, or the arrows, scrolls the diff to a file, and the file at the top of the diff is chosen as it
 scrolls. Drag its edge to widen it; the same button or menu item hides it again, in every commit's tab. The arrow at the start of a commit's row lists the files it changed under it,
@@ -625,9 +630,9 @@ it at a side of the window. There it sits past the sidebar,
 so with the sidebar on the same side the panel is the outer one, and dragging its inner edge sizes it. The title bar's
 terminal button is on the panel's side too: left of the sidebar's button when both are on the left, at the right of the
 bar otherwise. You can run several terminals, move one between the panel and a column by dragging it or from its menu,
-and maximize the panel. **View → New Terminals in Editor Area**, `terminalLocation` in `settings.json`, has New Terminal
-and the Explorer's **Open in Terminal** open a tab of the editor area rather than the panel; Toggle Terminal and the
-panel's **+** still use the panel. Terminal colors follow the theme. With `terminalBackend` set to `"hc"`, shells run in
+and maximize the panel. New Terminal and the Explorer's **Open in Terminal** open a tab of the editor area; turning off
+**View → New Terminals in Editor Area**, or setting `terminalLocation` to `""` in `settings.json`, has them open in the
+panel instead. Toggle Terminal and the panel's **+** always use the panel. Terminal colors follow the theme. With `terminalBackend` set to `"hc"`, shells run in
 herdr-core and keep running after Mayoi quits, and the next start attaches to them again. A dot on such a terminal's
 tab and chip says so, and pulses while its shell starts or its machine is away. **View → Attach to Terminal in
 herdr-core…** lists the terminals of herdr-core of the window's machine, those of the Herdr app and of an agent too, and
@@ -669,7 +674,7 @@ folder's, and the search field narrows them by title, first prompt, folder, agen
 which stays on its session as the sessions are read again; Tab goes to the list and Esc back to the field. Sessions
 that come with a later reading fade in.
 
-Enter, or a double click, resumes a session: a terminal opens in its folder, where `terminalLocation` says, and runs the
+Enter, or a double click, resumes a session: a terminal opens in its folder, in a tab of the editor area, and runs the
 agent's own command, as `claude --resume <id>` with `CLAUDE_CONFIG_DIR` for a folder other than `~/.claude`, `qodercli
 -r`, `codex resume` or `grok --resume`. A row's menu copies that command or the session's id; with the pointer over a row, buttons in place of its time
 resume it and copy the command, as they do on the chosen row while the list has the keyboard, where ⌘C copies the

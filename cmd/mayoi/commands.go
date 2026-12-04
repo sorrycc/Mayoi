@@ -107,7 +107,17 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"sel.columnDown", t.CmdSelColumnDown(), "Shift+Alt+CmdOrCtrl+Down", a.multiCmd(func(d *editor) { a.columnSelect(d, 1, 0) })},
 		{"sel.columnLeft", t.CmdSelColumnLeft(), "Shift+Alt+CmdOrCtrl+Left", a.multiCmd(func(d *editor) { a.columnSelect(d, 0, -1) })},
 		{"sel.columnRight", t.CmdSelColumnRight(), "Shift+Alt+CmdOrCtrl+Right", a.multiCmd(func(d *editor) { a.columnSelect(d, 0, 1) })},
-		{"sel.removeCursors", t.CmdSelRemoveCursors(), "", a.editActive(func(d *editor) { d.selectTyped(d.sel[0], d.sel[1]) })},
+		{"sel.removeCursors", t.CmdSelRemoveCursors(), "", func() {
+			cmd := func(d *editor) {
+				d.collapse()
+				d.selectTyped(d.sel[0], d.sel[1])
+			}
+			if d := a.activeDiffEditor(); d != nil {
+				a.queueEdit(d, cmd)
+			} else {
+				a.editAll(cmd)()
+			}
+		}},
 		{"sel.indentTabs", t.CmdSelIndentTabs(), "", a.editActive(func(d *editor) { d.indent.tabs = true })},
 		{"sel.indent2", t.CmdSelIndentSpaces(2), "", a.editActive(func(d *editor) { d.indent = indentStyle{size: 2} })},
 		{"sel.indent4", t.CmdSelIndentSpaces(4), "", a.editActive(func(d *editor) { d.indent = indentStyle{size: 4} })},

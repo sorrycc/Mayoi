@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a commit whose message breaks the rules of sh scripts/commit-msg.sh.
+# Installed by sh scripts/lint.sh --install-hook.
+exec sh "$(git rev-parse --show-toplevel)/scripts/commit-msg.sh" "$1"

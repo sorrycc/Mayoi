@@ -527,7 +527,7 @@ func (a *app) formatterFor(d *document) (*plugin.Plugin, string) {
 // then on the main thread, formatted or not.
 func (a *app) format(d *editor, limit time.Duration, quiet bool, then func()) {
 	p, id := a.formatterFor(d.document)
-	if p == nil && a.lspFormat(d, limit, then) {
+	if p == nil && a.lspFormat(d, limit, quiet, then) {
 		return
 	}
 	if p == nil {
@@ -573,16 +573,16 @@ func (a *app) format(d *editor, limit time.Duration, quiet bool, then func()) {
 // applyFormat makes what a formatter returned: the whole new text, or
 // edits, as one step of undo.
 func (a *app) applyFormat(d *editor, snap ui.TextSnapshot, res json.RawMessage) {
-	var text string
+	var text *string
 	if json.Unmarshal(res, &text) == nil {
-		if text == "" || text == snap.String() {
+		if text == nil || *text == snap.String() {
 			return
 		}
 		// The least of the text that changed, so the caret and the marks
 		// keep their places around it.
 		old := snap.String()
-		s, e1, e2 := commonEnds(old, text)
-		edit := textEdit{len([]rune(old[:s])), len([]rune(old[:e1])), text[s:e2]}
+		s, e1, e2 := commonEnds(old, *text)
+		edit := textEdit{len([]rune(old[:s])), len([]rune(old[:e1])), (*text)[s:e2]}
 		sel := d.sel
 		moved := func(x int) int { return movedBy(x, edit.start, edit.end, len([]rune(edit.text))) }
 		d.edit([2]int{moved(sel[0]), moved(sel[1])}, edit)
@@ -649,7 +649,11 @@ func (a *app) formatsOnSave(d *document) bool {
 	if plugins == nil || d.path == "" {
 		return false
 	}
-	return a.prefs().FormatOnSave[languageOf(d)] || a.prefs().FormatOnSave["*"]
+	onSave := a.prefs().FormatOnSave
+	if enabled, set := onSave[languageOf(d)]; set {
+		return enabled
+	}
+	return onSave["*"]
 }
 
 // pluginLanguageOf is the language a plugin declares for a file, by its

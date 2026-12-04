@@ -1,0 +1,11 @@
+#!/bin/sh
+# Refuses the commit if sh scripts/lint.sh fails on this worktree, and says
+# when app code or messages change with no word in CHANGELOG.md. Installed
+# by sh scripts/lint.sh --install-hook.
+top="$(git rev-parse --show-toplevel)"
+staged="$(git diff --cached --name-only)"
+app="$(printf '%s\n' "$staged" | grep -E '^(cmd|internal)/.*\.go$|^locales/[^/]*\.json$' | grep -v '_test\.go$' || true)"
+if [ -n "$app" ] && ! printf '%s\n' "$staged" | grep -qx CHANGELOG.md; then
+    echo "pre-commit: app code changed and CHANGELOG.md did not: if users see the change, add a bullet under ## Unreleased" >&2
+fi
+exec sh "$top/scripts/lint.sh"

@@ -343,13 +343,18 @@ func (a *app) replacement() string { return replaceTemplate(a.find.with, a.find.
 
 // replaceTemplate is the template a match is replaced by, for
 // regexp.Expand and ReplaceAllString: with as typed, or with its $1 and
-// the like when it replaces matches of a regular expression.
+// the like when it replaces matches of a regular expression, and its
+// \n, \t, \r and \\ as a newline, tab, return and backslash.
 func replaceTemplate(with string, regex bool) string {
 	if regex {
-		return with
+		return regexEscapes.Replace(with)
 	}
 	return strings.ReplaceAll(with, "$", "$$")
 }
+
+// regexEscapes turns the escapes of a regular expression's replacement
+// into what they stand for, leaving any other backslash as typed.
+var regexEscapes = strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\t`, "\t", `\r`, "\r")
 
 // matchRect is a match in view, in the content of the editor: its line,
 // and where it starts and ends along it.

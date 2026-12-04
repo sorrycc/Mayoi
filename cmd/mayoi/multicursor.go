@@ -49,10 +49,12 @@ type columnSel struct {
 	made                     spansMark
 }
 
-// addRun is the carets Add Cursor Above or Below added in a row, going
-// dir, which the other way takes back, while the selections are those
-// they made.
+// addRun is the selections Add Cursor Above or Below added in a row,
+// going dir, which the other way takes back while the selections are
+// those they made. anchorCol keeps the anchor's column across short lines.
 type addRun struct {
+	anchorCol int
+
 	dir  int
 	n    int
 	made spansMark
@@ -86,6 +88,39 @@ type multiDrag struct {
 // vim mode, Live Preview or a preview, which have one caret of their own.
 func (a *app) multiOK(d *editor) bool {
 	return d != nil && !a.prefs().Vim && !a.livePreview(d) && d.preview == nil
+}
+
+// multiHiddenRuns includes the unchanged lines a diff folds away.
+func (a *app) multiHiddenRuns(d *editor, snap ui.TextSnapshot) []hiddenRun {
+	t := a.activeTab()
+	if a.activeDiffEditor() != d {
+		return a.hiddenRuns(d, snap)
+	}
+	v, e := t.diff, t.diff.editing
+	version := e.f.docVersion
+	if e.f.buffers != nil {
+		version = e.f.buffers.snapshots[e.side].Version()
+	}
+	// Versions advance before the background result and its rows are applied.
+	if version != snap.Version() || e.f.running || e.f.gitStale || v.built.gen != v.gen {
+		return nil
+	}
+	var runs []hiddenRun
+	next := 0
+	for _, r := range v.rows {
+		if r.kind != rowLine || v.files[r.file] != e.f || r.sideLine(e.side) < next {
+			continue
+		}
+		line := r.sideLine(e.side)
+		if line > next {
+			runs = append(runs, hiddenRun{next, line - 1})
+		}
+		next = line + 1
+	}
+	if next < snap.LineCount() {
+		runs = append(runs, hiddenRun{next, snap.LineCount() - 1})
+	}
+	return runs
 }
 
 // spans returns the selections sorted by their starts, the primary
@@ -432,7 +467,7 @@ const (
 func (a *app) moveSpans(d *editor, how moveKind, dir int, extend bool) {
 	snap := d.buf.Snapshot()
 	n := snap.Len()
-	runs := a.hiddenRuns(d, snap)
+	runs := a.multiHiddenRuns(d, snap)
 	all, p := d.spans()
 	for i, s := range all {
 		if !extend && !s.empty() && how == moveChar {
@@ -472,6 +507,9 @@ func (a *app) moveSpans(d *editor, how moveKind, dir int, extend bool) {
 				if dir < 0 {
 					next = r.from - 1
 				}
+			}
+			if a.activeDiffEditor() == d && (next < 0 || next >= snap.LineCount()) {
+				next = line
 			}
 			switch {
 			case next < 0:
@@ -1007,6 +1045,9 @@ func (a *app) multiKey(d *editor, ev ui.InputEvent) bool {
 		return false // typed, at all of them
 	}
 	// What else the editor takes acts at one selection.
+	if d.composing && a.activeDiffEditor() == d {
+		a.activeTab().diff.editing.endCompose()
+	}
 	d.collapse()
 	return false
 }
@@ -1029,6 +1070,9 @@ func (a *app) multiCmd(fn func(d *editor)) func() {
 			return
 		}
 		d := a.textEditor()
+		if diff := a.activeDiffEditor(); diff != nil {
+			d = diff
+		}
 		if !a.multiOK(d) {
 			return
 		}
@@ -1036,40 +1080,60 @@ func (a *app) multiCmd(fn func(d *editor)) func() {
 	}
 }
 
-// addCursor adds a caret on the line above the top selection, or below
-// the bottom one, at the primary's column, and makes it the primary;
-// after some were added going one way, going the other takes the last
-// back.
-func (a *app) addCursor(d *editor, dir int) {
-	snap := d.buf.Snapshot()
+// removeAddedCursor takes back the last selection added in the opposite
+// direction while the selections still match that run.
+func (d *editor) removeAddedCursor(dir int) bool {
+	r := d.added
+	if r == nil || r.made != d.mark() || r.dir != -dir || r.n == 0 || len(d.cursors) == 0 {
+		return false
+	}
 	all, p := d.spans()
-	if r := d.added; r != nil && r.made == d.mark() && r.dir == -dir && r.n > 0 && len(all) > 1 {
-		// The last added is the primary, at the edge it went to.
-		all = slices.Delete(all, p, p+1)
-		np := 0
-		if dir < 0 {
-			np = len(all) - 1
-		}
-		d.selectSpans(all, np, false)
-		d.column = nil
-		d.added = &addRun{dir: r.dir, n: r.n - 1, made: d.mark()}
-		if r.n == 1 {
-			d.added = nil
-		}
+	all = slices.Delete(all, p, p+1)
+	np := 0
+	if dir < 0 {
+		np = len(all) - 1
+	}
+	d.selectSpans(all, np, false)
+	d.column = nil
+	r.n--
+	r.made = d.mark()
+	if r.n == 0 {
+		d.added = nil
+	}
+	return true
+}
+
+// addCursor copies the primary's single-line selection, or adds a caret,
+// above the top selection or below the bottom one, making it primary;
+// going the other way takes back the last added selection.
+func (a *app) addCursor(d *editor, dir int) {
+	if d.removeAddedCursor(dir) {
 		return
 	}
+
+	snap := d.buf.Snapshot()
+	all, p := d.spans()
 	edge := all[0]
 	if dir > 0 {
 		edge = all[len(all)-1]
 	}
 	ps := all[p]
-	_, ls, text := lineAround(snap, ps.caret)
+	pl, ls, text := lineAround(snap, ps.caret)
 	goal := ps.goal
 	if goal < 0 {
 		goal = columnOf(text, ps.caret-ls)
 	}
+
+	anchorCol, n := goal, 0
+	if !ps.empty() && snap.LineAt(ps.anchor) == pl {
+		anchorCol = columnOf(text, ps.anchor-ls)
+	}
+	if r := d.added; r != nil && r.made == d.mark() && r.dir == dir {
+		anchorCol, n = r.anchorCol, r.n
+	}
+
 	line := snap.LineAt(edge.caret) + dir
-	if r, ok := runAt(a.hiddenRuns(d, snap), line); ok {
+	if r, ok := runAt(a.multiHiddenRuns(d, snap), line); ok {
 		line = r.to + 1
 		if dir < 0 {
 			line = r.from - 1
@@ -1079,16 +1143,14 @@ func (a *app) addCursor(d *editor, dir int) {
 		return
 	}
 	s, e := snap.LineRange(line)
-	k, _ := runeAtColumn(snap.Slice(s, e), goal)
+	text = snap.Slice(s, e)
+	ia, _ := runeAtColumn(text, anchorCol)
+	ic, _ := runeAtColumn(text, goal)
 	all[p].goal = goal
-	all = append(all, cursor{s + k, s + k, goal})
-	n := 0
-	if r := d.added; r != nil && r.made == d.mark() && r.dir == dir {
-		n = r.n
-	}
+	all = append(all, cursor{s + ia, s + ic, goal})
 	d.selectSpans(all, len(all)-1, false)
 	d.column = nil
-	d.added = &addRun{dir: dir, n: n + 1, made: d.mark()}
+	d.added = &addRun{dir: dir, n: n + 1, anchorCol: anchorCol, made: d.mark()}
 }
 
 // columnSelect grows the column selection, or starts one at the primary,
@@ -1102,11 +1164,14 @@ func (a *app) columnSelect(d *editor, dl, dc int) {
 		cs = &columnSel{line: al, col: columnOf(at, d.sel[0]-as), toLine: cl, toCol: columnOf(ct, d.sel[1]-cs0)}
 	}
 	line := cs.toLine + dl
-	if r, ok := runAt(a.hiddenRuns(d, snap), line); ok && dl != 0 {
+	if r, ok := runAt(a.multiHiddenRuns(d, snap), line); ok && dl != 0 {
 		line = r.to + 1
 		if dl < 0 {
 			line = r.from - 1
 		}
+	}
+	if a.activeDiffEditor() == d && (line < 0 || line >= snap.LineCount()) {
+		line = cs.toLine
 	}
 	line = min(max(line, 0), snap.LineCount()-1)
 	a.columnTo(d, cs.line, cs.col, line, max(0, cs.toCol+dc))
@@ -1118,7 +1183,7 @@ func (a *app) columnSelect(d *editor, dl, dc int) {
 // width, as are those folded.
 func (a *app) columnTo(d *editor, l0, c0, l1, c1 int) {
 	snap := d.buf.Snapshot()
-	runs := a.hiddenRuns(d, snap)
+	runs := a.multiHiddenRuns(d, snap)
 	lo, hi := min(l0, l1), max(l0, l1)
 	out := make([]cursor, 0, min(hi-lo+1, maxSpans))
 	p := -1

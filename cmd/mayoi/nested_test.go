@@ -10,6 +10,23 @@ import (
 	"mayoi/locales"
 )
 
+// settleIgnored waits for the tree to know that Git ignores paths.
+func settleIgnored(t *testing.T, hs *harness, paths ...string) {
+	t.Helper()
+	deadline := time.Now().Add(settleTimeout)
+	for time.Now().Before(deadline) {
+		known := len(paths) > 0
+		for _, path := range paths {
+			known = known && hs.a.isIgnored(path)
+		}
+		if known && !hs.a.ignoredRead.Running() && !hs.a.ignoredRead.Stale() {
+			return
+		}
+		hs.settle()
+	}
+	t.Fatalf("ignored files not read: %v, want %q", hs.a.ignored, paths)
+}
+
 // settleNested waits for the folder's work trees, which it is not one of,
 // to be found and read.
 func settleNested(t *testing.T, hs *harness, count int) {
@@ -45,8 +62,11 @@ func TestNestedRepositories(t *testing.T) {
 		gitIn(t, root, "config", "user.name", "t")
 		gitIn(t, root, "config", "user.email", "t@t")
 		os.WriteFile(filepath.Join(root, "f.txt"), []byte("one\n"), 0o644)
+		os.WriteFile(filepath.Join(root, ".gitignore"), []byte("build/\n"), 0o644)
 		gitIn(t, root, "add", ".")
 		gitIn(t, root, "commit", "-q", "-m", "first")
+		os.MkdirAll(filepath.Join(root, "build"), 0o755)
+		os.WriteFile(filepath.Join(root, "build", "out.bin"), []byte("bin"), 0o644)
 		roots = append(roots, root)
 	}
 	a.repositories.scan.Invalidate()
@@ -55,6 +75,13 @@ func TestNestedRepositories(t *testing.T) {
 	if a.git.repo != nil {
 		t.Fatalf("the folder is a work tree: %v", a.git.repo.Root)
 	}
+	// Each project's ignored files are faint in the Explorer, as a
+	// folder that is one work tree's are.
+	var builds []string
+	for _, root := range roots {
+		builds = append(builds, filepath.Join(root, "build"))
+	}
+	settleIgnored(t, hs, builds...)
 	file := filepath.Join(roots[1], "f.txt")
 	os.WriteFile(file, []byte("two\n"), 0o644)
 	a.gitChanged()

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -162,6 +163,40 @@ func TestIndexLeavesOutWhatGitIgnores(t *testing.T) {
 	want := []string{".gitignore", "main.go", "new.go", "src/a.go"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Index = %v, want %v", got, want)
+	}
+}
+
+// A folder of work trees, each ignoring its own files, as #17's folder
+// of projects: their ignored files are dimmed too.
+func TestIgnoredInFolderOfRepositories(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []struct{ dir, ignore, file string }{
+		{"a", "build/\n", "build/app.bin"},
+		{"group/b", "out/\n", "out/report.pdf"},
+	} {
+		dir := filepath.Join(root, repo.dir)
+		os.MkdirAll(dir, 0o755)
+		if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+			t.Fatalf("git init %s: %v\n%s", repo.dir, err, out)
+		}
+		os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(repo.ignore), 0o644)
+		mkfiles(t, dir, repo.file)
+	}
+	ignored := Ignored(filepath.Join(root, "a"), filepath.Join(root, "group", "b"))
+	want := map[string]bool{
+		filepath.Join(root, "a", "build"):        true,
+		filepath.Join(root, "group", "b", "out"): true,
+	}
+	if !maps.Equal(ignored, want) {
+		t.Errorf("Ignored = %v, want %v", ignored, want)
 	}
 }
 

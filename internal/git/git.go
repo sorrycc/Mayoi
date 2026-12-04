@@ -1190,6 +1190,18 @@ func (r *Repo) Sync() error {
 	return err
 }
 
+// PushRemote is the remote that branches and tags are pushed to: origin
+// when there is one, otherwise the first, and "" when there is none.
+func PushRemote(remotes []string) string {
+	remote := ""
+	for _, rm := range remotes {
+		if remote == "" || rm == "origin" {
+			remote = rm
+		}
+	}
+	return remote
+}
+
 // Push pushes the branch to its upstream, or to a remote of the same name
 // that becomes its upstream when it has none.
 func (r *Repo) Push(branch string, hasUpstream bool) error {
@@ -1201,16 +1213,18 @@ func (r *Repo) Push(branch string, hasUpstream bool) error {
 	if err != nil {
 		return err
 	}
-	if len(remotes) == 0 {
+	remote := PushRemote(remotes)
+	if remote == "" {
 		return errors.New("the repository has no remote to push to")
 	}
-	remote := remotes[0]
-	for _, rm := range remotes {
-		if rm == "origin" {
-			remote = rm
-		}
-	}
 	_, err = r.run(nil, "push", "-u", remote, branch)
+	return err
+}
+
+// PushTag pushes the tag to remote, which its refspec names so that a
+// branch of the same name cannot be pushed instead.
+func (r *Repo) PushTag(remote, name string) error {
+	_, err := r.run(nil, "push", remote, "refs/tags/"+name)
 	return err
 }
 

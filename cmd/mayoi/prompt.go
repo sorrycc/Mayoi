@@ -19,6 +19,21 @@ type prompt struct {
 	selected    bool
 	// optional lets the value be empty.
 	optional bool
+	// valueLabel and descriptionLabel name the two fields of a prompt
+	// that asks for more than a name, as a tag's name and description,
+	// which it shows above them; descriptionLabel is "" for one field.
+	valueLabel, descriptionLabel string
+	description                  string
+	// check labels a box under the fields, as whether to push what is
+	// made, none for ""; options name the ways its action can go, the one
+	// chosen as option, shown beside the box by name when there is one
+	// and as a menu named optionLabel when there are several. checked is
+	// whether the box is ticked, which done reads.
+	check       string
+	checked     bool
+	options     []string
+	option      string
+	optionLabel string
 	// cancel runs as the prompt closes without a value, when set.
 	cancel func()
 }
@@ -57,21 +72,56 @@ func (a *app) promptView(c *ui.Context) {
 					ui.Text(c, pr.title).FontSize(13).FontWeight(600).TextColor(p.text).SingleLine().Shrink(0)
 					ui.Text(c, pr.hint).FontSize(12).TextColor(p.faint).SingleLine().Shrink(1)
 				})
-				in := a.textKeys(ui.TextInput(c.Key("prompt-"+pr.title), &pr.value)).AutoFocus().FontSize(13).Label(pr.title)
-				if !pr.selected {
-					// Select the name without its extension, as Finder does.
-					pr.selected = true
-					in.SetTextSelection(0, stemLen(pr.value))
+				// A field with a label gets it above, as a tag's name and
+				// description; one without keeps the title above it.
+				field := func(label string, input func()) {
+					if label == "" {
+						input()
+						return
+					}
+					ui.Column(c).Gap(4).Children(func() {
+						ui.Text(c, label).FontSize(12).TextColor(p.muted)
+						input()
+					})
 				}
-				if pr.err != "" {
-					in.Error(pr.err)
-					ui.Text(c, pr.err).FontSize(12).TextColor(p.dangerFg)
+				field(pr.valueLabel, func() {
+					in := a.textKeys(ui.TextInput(c.Key("prompt-"+pr.title), &pr.value)).AutoFocus().FontSize(13).
+						Label(cmp.Or(pr.valueLabel, pr.title))
+					if !pr.selected {
+						// Select the name without its extension, as Finder does.
+						pr.selected = true
+						in.SetTextSelection(0, stemLen(pr.value))
+					}
+					if pr.err != "" {
+						in.Error(pr.err)
+						ui.Text(c, pr.err).FontSize(12).TextColor(p.dangerFg)
+					}
+					if in.Changed() {
+						pr.err = ""
+					}
+					if in.Submitted() {
+						submit()
+					}
+				})
+				if pr.descriptionLabel != "" {
+					field(pr.descriptionLabel, func() {
+						desc := a.textKeys(ui.TextInput(c.Key("prompt-description"), &pr.description)).FontSize(13).Label(pr.descriptionLabel)
+						if desc.Submitted() {
+							submit()
+						}
+					})
 				}
-				if in.Changed() {
-					pr.err = ""
-				}
-				if in.Submitted() {
-					submit()
+				if pr.check != "" {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Checkbox(c.Key("prompt-check"), &pr.checked, pr.check)
+						switch len(pr.options) {
+						case 0:
+						case 1:
+							ui.Text(c, pr.option).FontSize(12.5).TextColor(p.text).SingleLine()
+						default:
+							ui.Select(c.Key("prompt-option"), &pr.option, pr.options).Label(pr.optionLabel)
+						}
+					})
 				}
 				ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 					if ui.Button(c, locales.ButtonCancel()).Clicked() {

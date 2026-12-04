@@ -1621,7 +1621,7 @@
   "prefTitleTerminalBackend": "ターミナルのバックエンド",
   "prefDescTerminalBackend": "シェルを実行するもの。Mayoi か、ウィンドウを閉じても残る herdr-core です。",
   "prefTitleTerminalBackendHcPath": "hc のパス",
-  "prefDescTerminalBackendHcPath": "herdr-core で使う hc。プログラムのパス、それが入ったフォルダー、または PATH 上の名前です。ここで見つからなければ PATH と ~/.local/bin を探します。",
+  "prefDescTerminalBackendHcPath": "herdr-core で使う hc。プログラムのパス、それが入ったフォルダー、または PATH 上の名前です。ここで見つからなければ PATH、標準のインストール先の順に探します。",
   "prefTitleTerminalBackendHcEnv": "hc の環境変数",
   "prefDescTerminalBackendHcEnv": "hc のコマンドに渡す環境変数。KEY=value の形式で、等号のない項目や NUL を含む項目は無視されます。",
   "prefTitleTerminalBackendHcShowInHerdr": "Herdr に表示",

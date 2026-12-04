@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -108,11 +109,8 @@ var hcLocalBin = func() string {
 	return filepath.Join(home, ".local", "bin")
 }
 
-// hcPath is the hc Mayoi runs: terminalBackendHcPath when the terminal
-// backend is "hc", else "hc" on the path, else the one herdr's
-// installer put in hcLocalBin, which the path of a Mayoi opened from the
-// Finder may lack. That is herdr-core when another hc was on the path as
-// it installed. "" when there is none.
+// hcPath looks for hc at its configured path, on PATH, then in the default
+// Windows install folder and ~/.local/bin. It returns "" when hc is missing.
 func hcPath() string {
 	if c := hcConfigNow.Load(); c != nil {
 		if path := hcPathAt(c.path); path != "" {
@@ -122,8 +120,20 @@ func hcPath() string {
 	if _, err := lookPath("hc"); err == nil {
 		return "hc"
 	}
-	dir := hcLocalBin()
+	if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && filepath.IsAbs(local) {
+		if path := hcInDir(filepath.Join(local, "Programs", "herdr-core")); path != "" {
+			return path
+		}
+	}
+	return hcInDir(hcLocalBin())
+}
+
+// hcInDir looks for hc under either of its installed names.
+func hcInDir(dir string) string {
 	for _, name := range []string{"hc", "herdr-core"} {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
 		p := filepath.Join(dir, name)
 		if hcExecutable(p) {
 			return p
@@ -162,12 +172,10 @@ func hcPathAt(path string) string {
 		return path
 	}
 	if fi, err := os.Stat(path); err == nil && fi.IsDir() {
-		for _, name := range []string{"hc", "herdr-core"} {
-			p := filepath.Join(path, name)
-			if hcExecutable(p) {
-				return p
-			}
-		}
+		return hcInDir(path)
+	}
+	if runtime.GOOS == "windows" && filepath.Ext(path) == "" && hcExecutable(path+".exe") {
+		return path + ".exe"
 	}
 	return ""
 }
@@ -175,7 +183,13 @@ func hcPathAt(path string) string {
 // hcExecutable reports whether path is an executable file.
 func hcExecutable(path string) bool {
 	fi, err := os.Stat(path)
-	return err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0
+	if err != nil || fi.IsDir() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Ext(path), ".exe")
+	}
+	return fi.Mode()&0o111 != 0
 }
 
 // hcExpandPath makes a path that starts with ~ start with the home folder.

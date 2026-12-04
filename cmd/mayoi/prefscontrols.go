@@ -636,7 +636,7 @@ func (w *prefsWindow) fontPreview(c *ui.Context) {
 		Transition(ui.ElementTransition{Size: true, Duration: motionShow}).Children(func() {
 		ui.Row(c.Key("bar")).Height(30).Padding(0, 12).Gap(7).AlignItems(ui.Center).Background(p.chrome).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-			ui.Icon(c, iconFileCode).FontSize(12).TextColor(p.accent).Shrink(0)
+			ui.Icon(c, iconFileCode).FontSize(12).TextColor(p.muted).Shrink(0)
 			ui.Text(c, "greet.go").FontSize(11.5).TextColor(p.muted).SingleLine()
 			ui.Spacer(c)
 			ui.Text(c.Key("about"), fmt.Sprintf("%s · %s · %d · %s", strings.TrimSpace(name), prefNumber("fontSize", float64(size)),

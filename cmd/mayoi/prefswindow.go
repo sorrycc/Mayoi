@@ -345,6 +345,18 @@ func (w *prefsWindow) focusContent(c *ui.Context) {
 	}
 }
 
+// toSidebar gives the keyboard back to the sidebar from a control of the
+// page, as Escape there asks: to the search while it finds, else to the
+// sections, on the one chosen, as Left does from the list of the
+// shortcuts. Left itself moves a slider or a segmented control.
+func (w *prefsWindow) toSidebar(c *ui.Context) {
+	if w.query != "" {
+		w.searchH.Focus(c)
+	} else {
+		w.sectionsH.Focus(c)
+	}
+}
+
 // first binds e to the handle of the first control of the page, while
 // the page builds it.
 func (w *prefsWindow) first(e ui.Element) ui.Element {
@@ -379,16 +391,23 @@ func (w *prefsWindow) sidebar(c *ui.Context) {
 		// The sections sit on the sidebar itself, not on a box of their
 		// own, as the app's sidebar lists sit on its chrome. The one chosen
 		// sits on a mark that slides to the next chosen, and takes the
-		// accent while the sections have the keyboard.
+		// accent while the sections have the keyboard: the icons are quiet
+		// else, that of the one chosen in the text's color.
 		scope := w.scope()
 		base := c.Theme()
-		quiet := *base
-		quiet.AccentText = p.accent
+		quiet, chosen := *base, *base
+		quiet.Accent, quiet.AccentText = p.muted, p.accent
+		chosen.Accent, chosen.AccentText = p.text, p.accent
 		c.SetTheme(&quiet)
 		focused := w.sectionsH.Focused(c)
 		mark := w.sectionMark(c, section, focused)
 		list := ui.Sidebar(c.Key("prefs-sections-list"), &section, func() {
 			for _, cat := range append(slices.Clone(settings.Categories), prefsShortcuts) {
+				if cat == section && mark != nil {
+					c.SetTheme(&chosen)
+				} else {
+					c.SetTheme(&quiet)
+				}
 				item := ui.SidebarItem(c.Key("prefs-section-"+cat), cat, prefsIcons[cat], prefSection(cat)).Bind(w.sectionHandle(cat))
 				if cat == section && mark != nil {
 					item.Background(ui.Color{}).TextColor(p.text)
@@ -554,7 +573,7 @@ func (w *prefsWindow) prefsPane(c *ui.Context) {
 	}
 	ui.Scroll(c.Key("prefs-rows-" + page)).Grow(1).MinHeight(0).Children(func() {
 		fadePage(ui.Column(c.Key("prefs-page-"+page)).Padding(20, 28, 32, 28).Gap(8).AlignSelf(ui.Center).
-			WidthPercent(100).MaxWidth(prefsPageWidth)).Children(func() {
+			WidthPercent(100).MaxWidth(prefsPageWidth)).OnShortcut(0, ui.KeyEscape, func() { w.toSidebar(c) }).Children(func() {
 			if len(fields) == 0 {
 				w.noneFound(c, locales.PrefsNoneFound(), func() {
 					w.query = ""
@@ -610,8 +629,8 @@ func (w *prefsWindow) head(c *ui.Context, key string, icon *ui.SVG, title string
 	ui.Row(c.Key(key)).Height(56).Padding(0, 20, 0, 24).Gap(10).AlignItems(ui.Center).Shrink(0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
 		ui.Box(c.Key("icon")).Size(26, 26).Radius(7).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
-			Background(p.accent.Alpha(0.14)).Children(func() {
-			ui.Icon(c, icon).FontSize(14).TextColor(p.accent)
+			Background(p.text.Alpha(0.06)).Children(func() {
+			ui.Icon(c, icon).FontSize(14).TextColor(p.muted)
 		})
 		ui.Text(c.Key("title"), title).FontSize(16).FontWeight(600).TextColor(p.text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		fn()
@@ -761,13 +780,7 @@ func (w *prefsWindow) row(c *ui.Context, f settings.Field, scope *prefFolder) {
 					ui.Text(c.Key("app-icon-status"), locales.FailAppIcon(m.appIconErr.Error())).FontSize(12).LineHeight(1.4).
 						TextColor(p.dangerFg).Transition(revealFade)
 				}
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, f.Key).Font(w.monoFont()).FontSize(10.5).TextColor(p.faint).SingleLine().Shrink(1)
-					if scope != nil && !changed {
-						ui.Text(c, "·").FontSize(11).TextColor(p.faint)
-						ui.Text(c, locales.PrefsInherited()).FontSize(11).TextColor(p.faint).SingleLine().Shrink(1)
-					}
-				})
+				ui.Text(c, f.Key).Font(w.monoFont()).FontSize(10.5).TextColor(p.faint).SingleLine().Shrink(1)
 			})
 			if !wide {
 				ui.Row(c.Key("control")).Shrink(0).Children(func() { w.control(c, f, raw, scope) })

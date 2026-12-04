@@ -9,6 +9,10 @@ needs a `## <version>` section here, or its build fails.
 - A search in **Settings** that finds nothing offers **Clear Search**, back to the section you were on.
 - A setting's reset button sits beside its modified dot, so its text and control no longer shift.
 - A setting opened from a link now glows briefly with Reduce Motion on too.
+- **Settings** keeps its accent color for changed settings and the focused section; sidebar icons are quieter.
+- A folder's settings say once that settings without a dot use yours, rather than on every row.
+- `Escape` in a setting's control returns to the **Settings** sidebar, or to the search while it shows results.
+- The empty Plugins list now points to the install card below it, not above.
 
 ## 0.23.10
 

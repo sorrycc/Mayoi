@@ -76,7 +76,7 @@ The order: it works, then it is easy, then it looks good. Polish never covers a 
 - Each surface shows each of its states: empty, loading, error, offline or reconnecting, and with no permission.
 - The state gallery renders surfaces in their states across every theme, light and dark, and every language, into
   one page: `GALLERY=<dir> go test -run TestGallery ./cmd/mayoi`, then open `<dir>/index.html`. Add a state to
-  `galleryStates` when you add a surface.
+  `galleryStates` when you add a surface; `galleryPrefs` shows the settings window's.
 
 ## Speed
 
@@ -117,4 +117,8 @@ And, for review:
 
 - The page is flat: shadows only for what floats (`floating`), no box in a box.
 - An inner radius is the outer one less the padding between them.
-- The accent is for the one thing that matters on a screen.
+- The accent is for the one thing that matters on a screen. In the settings, that is what changed (the dot by a
+  preference) and the section that has the keyboard: the icons of the sections and of the head stay quiet, and a
+  folder's own say once, in their note, that those without a dot are the person's (`TestPrefsFolderMarksItsOwn`).
+- In the settings, Escape in a control of the page goes back to the sidebar, to the search while it finds, as Left
+  does from the list of the shortcuts (`TestPrefsEscapeToSidebar`).

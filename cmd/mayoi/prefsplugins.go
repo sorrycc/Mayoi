@@ -163,6 +163,7 @@ func (w *prefsWindow) pluginsPane(c *ui.Context) {
 		} else {
 			fadePage(page)
 		}
+		page.OnShortcut(0, ui.KeyEscape, func() { w.toSidebar(c) })
 		page.Children(func() {
 			if plugins == nil {
 				w.emptyState(c, "plugins-none", iconPlug, locales.PluginsNotStarted())

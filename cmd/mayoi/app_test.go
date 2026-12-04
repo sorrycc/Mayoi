@@ -223,6 +223,7 @@ type harness struct {
 	h    *fakeHost
 	tt   *ui.Tester
 	root string
+	dark bool
 	// held counts the background work a test holds on purpose, which
 	// settle does not wait for.
 	held int64
@@ -240,7 +241,7 @@ func newHarness(t testing.TB, dark bool) *harness {
 	a := newApp(h, s, w)
 	tt := ui.NewTester(a.view, 1200, 760)
 	tt.SetDark(dark)
-	hs := &harness{t: t, a: a, h: h, tt: tt, root: root}
+	hs := &harness{t: t, a: a, h: h, tt: tt, root: root, dark: dark}
 	t.Cleanup(hs.close)
 	hs.settle()
 	return hs

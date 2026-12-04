@@ -13,6 +13,7 @@ needs a `## <version>` section here, or its build fails.
 - A folder's settings say once that settings without a dot use yours, rather than on every row.
 - `Escape` in a setting's control returns to the **Settings** sidebar, or to the search while it shows results.
 - The empty Plugins list now points to the install card below it, not above.
+- New Terminal and **Open in Terminal** now open in the editor area by default; choose Panel in **Settings → Terminal**.
 
 ## 0.23.10
 

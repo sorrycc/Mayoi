@@ -1966,8 +1966,8 @@ func (a *app) togglePanel() {
 	a.settings.Changed()
 }
 
-// toggleTerminalLocation has new terminals open in the editor area, or in
-// the panel again.
+// toggleTerminalLocation has new terminals open in the panel, or in the
+// editor area again.
 func (a *app) toggleTerminalLocation() {
 	if a.settings.TerminalLocation == "" {
 		a.settings.TerminalLocation = "editor"

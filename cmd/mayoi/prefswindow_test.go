@@ -435,6 +435,31 @@ func TestPrefsResetUndo(t *testing.T) {
 	ph.frames()
 }
 
+// New Terminals shows Editor area as the default, and Panel, once
+// chosen, as a change Reset takes back to Editor area.
+func TestPrefsTerminalLocation(t *testing.T) {
+	ph := newPrefsHarness(t)
+	w := ph.w
+	w.section = settings.CatTerminal
+	ph.frames()
+	if ph.m.s.TerminalLocation != "editor" || !ph.m.s.IsDefaultKey("terminalLocation") {
+		t.Fatalf("terminalLocation %q by default", ph.m.s.TerminalLocation)
+	}
+	if !ph.pt.HasText("Panel") || !ph.pt.HasText("Editor area") {
+		t.Fatalf("no options: %q", ph.pt.Texts())
+	}
+	w.set("terminalLocation", json.RawMessage(`""`))
+	ph.frames()
+	if ph.m.s.TerminalLocation != "" || ph.m.s.IsDefaultKey("terminalLocation") {
+		t.Fatalf("chose %q", ph.m.s.TerminalLocation)
+	}
+	w.reset("terminalLocation", nil)
+	if ph.m.s.TerminalLocation != "editor" {
+		t.Errorf("reset to %q", ph.m.s.TerminalLocation)
+	}
+	ph.frames()
+}
+
 // Taking a command's keys away, or back to its own, shows a toast whose
 // Undo gives it the keys it had.
 func TestPrefsKeysUndo(t *testing.T) {

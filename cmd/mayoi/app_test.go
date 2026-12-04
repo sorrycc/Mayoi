@@ -1042,6 +1042,7 @@ func TestPanelWithTerminal(t *testing.T) {
 	}
 	hs := newHarness(t, true)
 	a, tt := hs.a, hs.tt
+	a.settings.TerminalLocation = ""
 	a.openFile(hs.path("main.go"), true)
 	a.run("view.terminal")
 	hs.settle()
@@ -1457,9 +1458,9 @@ func TestReopenClosedTerminal(t *testing.T) {
 	a.closeTerminals()
 }
 
-// With terminalLocation "editor", New Terminal opens a tab of the editor
-// area, while Toggle Terminal still shows the panel. Set back, New
-// Terminal opens in the panel again.
+// By default New Terminal and Open in Terminal open a tab of the editor
+// area, while Toggle Terminal still shows the panel. Set to the panel, New
+// Terminal opens there, and the tabs open before stay where they are.
 func TestTerminalLocation(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts a shell")
@@ -1467,9 +1468,8 @@ func TestTerminalLocation(t *testing.T) {
 	hs := newHarness(t, true)
 	a := hs.a
 	a.openFile(hs.path("main.go"), true)
-	a.run("view.terminalLocation")
-	if a.settings.TerminalLocation != "editor" {
-		t.Fatalf("terminalLocation %q after the toggle", a.settings.TerminalLocation)
+	if a.settings.TerminalLocation != "editor" || !a.commandOn("view.terminalLocation") {
+		t.Fatalf("terminalLocation %q by default", a.settings.TerminalLocation)
 	}
 	a.run("view.newTerminal")
 	hs.settle()
@@ -1491,11 +1491,20 @@ func TestTerminalLocation(t *testing.T) {
 		t.Fatal("Toggle Terminal didn't show the panel")
 	}
 	a.run("view.terminalLocation")
+	if a.settings.TerminalLocation != "" || a.commandOn("view.terminalLocation") {
+		t.Fatalf("terminalLocation %q after the toggle", a.settings.TerminalLocation)
+	}
 	panel := a.panelTerm
 	a.run("view.newTerminal")
 	hs.settle()
-	if a.settings.TerminalLocation != "" || a.panelTerm == panel || len(a.column().tabs) != 3 {
-		t.Errorf("New Terminal with terminalLocation %q: %d tabs", a.settings.TerminalLocation, len(a.column().tabs))
+	if a.panelTerm == panel || len(a.column().tabs) != 3 || a.column().tabs[2].term == nil {
+		t.Errorf("New Terminal in the panel: %d tabs", len(a.column().tabs))
+	}
+	a.run("view.terminalLocation")
+	a.run("view.newTerminal")
+	hs.settle()
+	if len(a.column().tabs) != 4 {
+		t.Errorf("New Terminal toggled back: %d tabs", len(a.column().tabs))
 	}
 	a.closeTerminals()
 }

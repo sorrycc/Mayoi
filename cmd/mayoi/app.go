@@ -847,7 +847,7 @@ func (a *app) diskChanged(changed, removed []string) {
 		switch {
 		case slices.Contains(changed, v.path):
 			v.diskGone = false
-			a.loadImage(v)
+			a.loadMedia(v)
 		case slices.Contains(removed, v.path):
 			// A remote tree reports only what it found gone.
 			if _, err := os.Stat(v.path); err != nil || remote.Is(v.path) {

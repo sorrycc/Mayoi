@@ -6,6 +6,7 @@ needs a `## <version>` section here, or its build fails.
 ## Unreleased
 
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
+- Creating a tag in **Source Control** asks for a description and a remote to push it to.
 
 ## 0.23.11
 

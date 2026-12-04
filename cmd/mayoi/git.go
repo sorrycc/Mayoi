@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -1027,35 +1026,74 @@ func (a *gitContext) abortOpOf(op git.Op) {
 // askRefAt asks for the name of a branch, or a tag, to make at a commit
 // of the history, without checking it out.
 func (a *gitContext) askRefAt(cm git.Commit, tag bool) {
+	if tag {
+		a.askTagAt(cm)
+		return
+	}
 	g := a.git
 	if g.repo == nil {
 		return
 	}
-	title, names := locales.CreateBranchEllipsis(), g.branches
-	if tag {
-		title, names = locales.CreateTagEllipsis(), g.tags
-	}
-	isTag := strconv.FormatBool(tag)
 	hash := cm.Hash
-	a.app.prompt = &prompt{title: title, hint: locales.RefAt(cm.Short(), ellipsize(cm.Subject, 32)), done: func(name string) string {
+	a.app.prompt = &prompt{title: locales.CreateBranchEllipsis(), hint: locales.RefAt(cm.Short(), ellipsize(cm.Subject, 32)), done: func(name string) string {
 		name = strings.TrimSpace(name)
 		if name == "" || strings.ContainsAny(name, " ~^:?*[\\") {
-			return locales.RefNameNoSpaces(isTag)
+			return locales.RefNameNoSpaces("false")
 		}
-		if slices.Contains(names, name) {
-			return locales.RefExists(isTag)
+		if slices.Contains(g.branches, name) {
+			return locales.RefExists("false")
 		}
-		a.gitDo(locales.BusyCreatingRef(isTag, name), func(r *git.Repo) error {
-			if tag {
-				return r.CreateTag(name, hash, "")
-			}
+		a.gitDo(locales.BusyCreatingRef("false", name), func(r *git.Repo) error {
 			return r.CreateBranch(name, hash)
 		}, func() {
 			g.refsGen++
-			a.app.tell(note{message: locales.CreatedRef(isTag, name, git.ShortHash(hash))})
+			a.app.tell(note{message: locales.CreatedRef("false", name, git.ShortHash(hash))})
 		})
 		return ""
 	}}
+}
+
+// askTagAt asks for the name of a tag to make at a commit of the history,
+// its description, and whether to push it to which remote, without
+// checking it out.
+func (a *gitContext) askTagAt(cm git.Commit) {
+	g := a.git
+	if g.repo == nil {
+		return
+	}
+	hash := cm.Hash
+	pr := &prompt{title: locales.CreateTagEllipsis(), hint: locales.RefAt(cm.Short(), ellipsize(cm.Subject, 32)),
+		valueLabel: locales.TagName(), descriptionLabel: locales.TagDescription()}
+	if len(g.remotes) > 0 {
+		pr.check, pr.options, pr.option = locales.TagPushTo(), slices.Clone(g.remotes), git.PushRemote(g.remotes)
+		pr.optionLabel = locales.TagRemote()
+	}
+	pr.done = func(value string) string {
+		value = strings.TrimSpace(value)
+		if value == "" || strings.ContainsAny(value, " ~^:?*[\\") {
+			return locales.RefNameNoSpaces("true")
+		}
+		if slices.Contains(g.tags, value) {
+			return locales.RefExists("true")
+		}
+		desc, push := strings.TrimSpace(pr.description), pr.check != "" && pr.checked
+		a.gitDo(locales.BusyCreatingRef("true", value), func(r *git.Repo) error {
+			return r.CreateTag(value, hash, desc)
+		}, func() {
+			g.refsGen++
+			if !push {
+				a.app.tell(note{message: locales.CreatedRef("true", value, git.ShortHash(hash))})
+				return
+			}
+			a.gitDo(locales.BusyPushing(), func(r *git.Repo) error {
+				return r.PushTag(pr.option, value)
+			}, func() {
+				a.app.tell(note{message: locales.TagPushed(value, pr.option)})
+			})
+		})
+		return ""
+	}
+	a.app.prompt = pr
 }
 
 // askNewBranch asks for the name of a branch to make and check out.

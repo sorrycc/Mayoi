@@ -203,6 +203,8 @@ func (a *app) discoverRepositories() {
 				return
 			}
 			old := state.contexts
+			// Taken before the contexts dropped below lose their repo.
+			oldRoots := repoRoots(old)
 			next := []*gitContext{a.rootRepository()}
 			for _, repo := range repos[1:] {
 				var ctx *gitContext
@@ -227,7 +229,7 @@ func (a *app) discoverRepositories() {
 					ctx.git.repo = nil
 				}
 			}
-			if !slices.Equal(repoRoots(old), repoRoots(next)) {
+			if !slices.Equal(oldRoots, repoRoots(next)) {
 				a.ignoredRead.Invalidate()
 			}
 			state.contexts = next

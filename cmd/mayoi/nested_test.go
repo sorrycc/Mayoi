@@ -141,3 +141,42 @@ func TestNoNestedRepositories(t *testing.T) {
 		t.Fatalf("source control: %q", hs.tt.Texts())
 	}
 }
+
+// Discovery alone, with no file change, has the ignored files read again
+// when the work trees it finds change, and not when they do not (#17).
+func TestNestedIgnoredFollowsDiscovery(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	hs := newHarness(t, true)
+	a := hs.a
+	project := func(name string) string {
+		root := hs.path(name)
+		os.MkdirAll(filepath.Join(root, "build"), 0o755)
+		gitIn(t, root, "init", "-q")
+		os.WriteFile(filepath.Join(root, ".gitignore"), []byte("build/\n"), 0o644)
+		os.WriteFile(filepath.Join(root, "build", "out.bin"), []byte("bin"), 0o644)
+		return filepath.Join(root, "build")
+	}
+	aBuild, bBuild := project("project-a"), project("project-b")
+	a.repositories.scan.Invalidate()
+	a.showSourceControl()
+	settleNested(t, hs, 2)
+	settleIgnored(t, hs, aBuild, bBuild)
+	a.repositories.scan.Invalidate()
+	settleNested(t, hs, 2)
+	if a.ignoredRead.Stale() || a.ignoredRead.Running() {
+		t.Fatal("the same work trees found again read the ignored files again")
+	}
+	// project-b stops being a work tree: the watcher, which leaves .git
+	// out, does not tell, and only discovery finds it gone.
+	os.RemoveAll(filepath.Join(filepath.Dir(bBuild), ".git"))
+	a.repositories.scan.Invalidate()
+	settleNested(t, hs, 1)
+	deadline := time.Now().Add(settleTimeout)
+	for a.isIgnored(bBuild) && time.Now().Before(deadline) {
+		hs.settle()
+	}
+	if a.isIgnored(bBuild) || !a.isIgnored(aBuild) {
+		t.Fatalf("project-b, no work tree now, still dimmed: %v", a.ignored)
+	}
+}

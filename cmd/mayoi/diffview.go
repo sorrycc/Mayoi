@@ -111,10 +111,10 @@ func oneFileFits(v *diffView) bool {
 }
 
 // commitDetail reports whether v shows a single commit's changes, rather
-// than the work tree's, a comparison's or a pull request's.
+// than the work tree's, a comparison's, a range's or a pull request's.
 func (v *diffView) commitDetail() bool {
 	cm := v.commit
-	return cm != nil && cm.pr == nil && cm.from == ""
+	return cm != nil && cm.pr == nil && cm.from == "" && cm.rng == nil
 }
 
 // openedDiff returns v with the last fold choice when it shows one file at a time.
@@ -362,6 +362,8 @@ type diffView struct {
 	wrap     *bool
 	wrapGen  int
 
+	splitRatio float32 // left side's share of the width, zero for half
+
 	files []*diffFile
 	// all is every file a commit changed, as it was read. paths are the
 	// history's the commit was opened from, folder set when they are one
@@ -499,6 +501,9 @@ type commitDiff struct {
 	files           []git.CommitFile
 	loading, loaded bool
 	err             string
+	// rng is the range of commits the diff shows, nil for a commit's own
+	// changes or a comparison.
+	rng *commitRange
 	// lines is how many lines tall its card is, as laid out last, and
 	// unfolded whether the card shows all of the message.
 	lines    int
@@ -506,6 +511,16 @@ type commitDiff struct {
 	// pr is the pull request whose changes these are, from where its
 	// head left its base to its head; nil for a commit's.
 	pr *prDiff
+}
+
+// commitRange is a range of commits whose changes a diff shows: how many
+// commits it has, the oldest and the newest chosen, and base, where their
+// changes start, the parent of the oldest, or the empty tree for a commit
+// that has none.
+type commitRange struct {
+	count       int
+	first, last string
+	base        string
 }
 
 // diffEnter is a file a step of the change navigation went into, and
@@ -580,11 +595,16 @@ func newLocalCompareView(layout diffLayout, left, right string) *diffView {
 //
 // A key "from..to" makes the tab of a comparison instead: the changes from
 // commit from to commit to, read as those of a commit whose parent is from;
-// and "pr:n:from..to" that of pull request n, whose changes they are.
+// and "pr:n:from..to" that of pull request n, whose changes they are. A
+// key rangeKey makes is the tab of the changes a range of commits made.
 func newCommitView(layout diffLayout, key string, info git.Commit) *diffView {
 	v := newDiffView(layout)
 	if n, from, to, ok := parsePRKey(key); ok {
 		v.commit = &commitDiff{hash: to, from: from, info: git.Commit{Hash: to, Parents: []string{from}}, pr: newPRDiff(n)}
+		return v
+	}
+	if rng, ok := parseRangeKey(key); ok {
+		v.commit = &commitDiff{hash: rng.last, rng: &rng, info: git.Commit{Hash: rng.last, Parents: []string{rng.base}}}
 		return v
 	}
 	if from, to, ok := strings.Cut(key, ".."); ok {
@@ -595,12 +615,46 @@ func newCommitView(layout diffLayout, key string, info git.Commit) *diffView {
 	return v
 }
 
-// key is what names a commit's diff: its hash, or "from..to" for a
-// comparison, as newCommitView takes it.
+// rangeKey is what names the changes of a range of commits: how many it
+// covers, its first commit, where its changes start and its last.
+func rangeKey(r commitRange) string {
+	return "range:" + strconv.Itoa(r.count) + ":" + r.first + ":" + r.base + ".." + r.last
+}
+
+// parseRangeKey returns what a range's key names, ok false for another
+// kind of key.
+func parseRangeKey(key string) (commitRange, bool) {
+	rest, ok := strings.CutPrefix(key, "range:")
+	if !ok {
+		return commitRange{}, false
+	}
+	n, hashes, ok := strings.Cut(rest, ":")
+	if !ok {
+		return commitRange{}, false
+	}
+	count, err := strconv.Atoi(n)
+	if err != nil || count < 2 {
+		return commitRange{}, false
+	}
+	first, hashes, ok := strings.Cut(hashes, ":")
+	if !ok {
+		return commitRange{}, false
+	}
+	base, last, ok := strings.Cut(hashes, "..")
+	if !ok || first == "" || base == "" || last == "" {
+		return commitRange{}, false
+	}
+	return commitRange{count: count, first: first, base: base, last: last}, true
+}
+
+// key is what names a commit's diff: its hash, "from..to" for a
+// comparison, or a range's, as newCommitView takes them.
 func (cm *commitDiff) key() string {
 	switch {
 	case cm.pr != nil:
 		return prKey(cm.pr.number, cm.from, cm.hash)
+	case cm.rng != nil:
+		return rangeKey(*cm.rng)
 	case cm.from == "":
 		return cm.hash
 	}
@@ -625,6 +679,8 @@ func (v *diffView) name() string {
 		switch {
 		case c.pr != nil:
 			of = "#" + strconv.Itoa(c.pr.number)
+		case c.rng != nil:
+			of = git.ShortHash(c.rng.first) + " → " + of
 		case c.from != "":
 			of = git.ShortHash(c.from) + " → " + of
 		}
@@ -633,6 +689,9 @@ func (v *diffView) name() string {
 	if c := v.commit; c != nil {
 		if c.pr != nil {
 			return c.pr.name()
+		}
+		if c.rng != nil {
+			return git.ShortHash(c.rng.first) + " → " + git.ShortHash(c.hash)
 		}
 		if c.from != "" {
 			return git.ShortHash(c.from) + " → " + git.ShortHash(c.hash)
@@ -2536,6 +2595,7 @@ func (a *app) undoDiff(v *diffView, redo bool) {
 		// what the undo and redo of the diff's keyboard take, not what
 		// an earlier arrow wrote. Its editor is the diff's own, which no
 		// column shows, so the undo goes through it directly.
+		a.runDiffEditCommands(v, e)
 		e.endCompose()
 		if redo {
 			e.ed.redo()

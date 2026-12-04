@@ -7,8 +7,8 @@ scripts/dev.sh                                              # run Mayoi Dev with
 scripts/test.sh                                             # the tests, cmd/mayoi's over every core, as CI runs them
 scripts/test.sh -full                                       # and the tests that start a shell
 RUN=TestMerge scripts/test.sh                               # only cmd/mayoi's tests whose names match
-sh scripts/lint.sh                                          # the lint CI runs: gofmt, go vet, staticcheck
-sh scripts/lint.sh --install-hook                           # run it before each push, in every worktree
+sh scripts/lint.sh                                          # gofmt, go vet, staticcheck, CHANGELOG.md, source tests
+sh scripts/lint.sh --install-hook                           # run it on each commit and push, and check messages
 go test ./...                                               # headless UI tests, one after another
 go test -short ./...                                        # skip the tests that start a shell
 go test -short -run XXX -bench Frame ./cmd/mayoi            # benchmark an editor frame
@@ -20,6 +20,14 @@ go run ./tools/icongen                                      # redraw resources/i
 gradients in `build/screenshots/framed`, and puts the README's, 1600 pixels wide, in `docs/screenshots`. It needs
 macOS, Python with Pillow and `pngquant`. To take one feature's shots, run
 `FSHOTS=<dir> go test -run TestFeatColumns ./cmd/mayoi`.
+
+## Pull requests
+
+Describe a pull request with the headings of [the template](.github/pull_request_template.md). The PR description
+check asks for words under ELI5, What Changed, Why, Testing and AI Disclosure, and leaves the other sections to you.
+It fails without blocking the merge, says in its summary what to add, and runs again when you edit the description.
+Drafts are not checked until they are ready for review. To run its tests:
+`node --test .github/pr-description/check.test.mjs`.
 
 ## Releasing
 

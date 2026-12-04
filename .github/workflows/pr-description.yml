@@ -1,0 +1,44 @@
+# Checks that a pull request's description fills in the sections of the
+# pull request template it must (see .github/pr-description/check.mjs), as
+# the pull request is opened, edited, pushed to or marked ready for review.
+# A failing check guides the author; it does not block merging. Drafts pass
+# without a check until they are ready.
+#
+# The description is untrusted text: it reaches the script only through an
+# environment variable, and the script is checked out from the base branch,
+# not the pull request. The token can only read, and nothing of the pull
+# request is built or run.
+name: PR description
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-description-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: PR description
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Note that drafts are not checked
+        if: github.event.pull_request.draft
+        run: echo 'Not checked until the pull request is ready for review.' >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !github.event.pull_request.draft }}
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          sparse-checkout: .github/pr-description
+          persist-credentials: false
+      - name: Check the description
+        if: ${{ !github.event.pull_request.draft }}
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+          TEMPLATE_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.event.pull_request.base.ref }}/.github/pull_request_template.md
+        run: node .github/pr-description/check.mjs

@@ -438,14 +438,39 @@ func TestDiffPrefs(t *testing.T) {
 	}
 }
 
-// A new terminal opens in the panel unless the file says "editor".
+// A new terminal opens in the editor area unless the file says "", the
+// panel, which it keeps through a save and settings sync.
 func TestTerminalLocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
+	if got := Load(path).TerminalLocation; got != "editor" {
+		t.Errorf("first launch %q", got)
+	}
+	os.WriteFile(path, []byte(`{"fontSize": 12}`), 0o644)
+	if got := Load(path).TerminalLocation; got != "editor" {
+		t.Errorf("a file without the key %q", got)
+	}
 	for in, want := range map[string]string{"": "", "editor": "editor", "panel": "", "editorArea": ""} {
 		os.WriteFile(path, []byte(`{"terminalLocation": "`+in+`"}`), 0o644)
 		if got := Load(path).TerminalLocation; got != want {
 			t.Errorf("%q loaded as %q, want %q", in, got, want)
 		}
+	}
+	// The panel is written as "", not left out to load as the editor area.
+	s := Load(path)
+	s.Set("terminalLocation", json.RawMessage(`""`))
+	prefs, _ := s.Encode()
+	os.WriteFile(path, prefs, 0o644)
+	s = Load(path)
+	if s.TerminalLocation != "" || s.IsDefaultKey("terminalLocation") {
+		t.Fatalf("the panel did not stay: %s", prefs)
+	}
+	q, err := Default().Prefs.WithSynced(s.Prefs.Synced())
+	if err != nil || q.TerminalLocation != "" {
+		t.Errorf("synced %q, %v", q.TerminalLocation, err)
+	}
+	s.Reset("terminalLocation")
+	if s.TerminalLocation != "editor" || !s.IsDefaultKey("terminalLocation") {
+		t.Errorf("reset to %q", s.TerminalLocation)
 	}
 }
 

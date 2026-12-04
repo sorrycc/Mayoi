@@ -188,6 +188,7 @@ func TestTerminalShellStarts(t *testing.T) {
 	a := hs.a
 	a.settings.TerminalShell = fixture
 	a.settings.TerminalShellArgs = []string{"-NoLogo", "a b", `$HOME;"x"`}
+	a.settings.TerminalLocation = ""
 	want := `argv:[-NoLogo][a b][$HOME;"x"]:end`
 	a.run("view.newTerminal")
 	hs.settle()

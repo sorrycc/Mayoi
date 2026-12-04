@@ -280,9 +280,10 @@ type Prefs struct {
 	// below the editors, "left" or "right" at the window's side, past
 	// the sidebar.
 	PanelPosition string `json:"panelPosition,omitempty"`
-	// TerminalLocation is where a new terminal opens: "" in the panel, or
-	// "editor" in a tab of the editor area.
-	TerminalLocation string `json:"terminalLocation,omitempty"`
+	// TerminalLocation is where a new terminal opens: "editor" in a tab
+	// of the editor area, or "" in the panel. The file keeps "", as the
+	// default is "editor".
+	TerminalLocation string `json:"terminalLocation"`
 	// TerminalBackend is what runs a terminal's shell: "" Mayoi itself,
 	// or "hc" a terminal of herdr-core, which outlives the window.
 	TerminalBackend string `json:"terminalBackend,omitempty"`
@@ -642,7 +643,7 @@ func Default() *Settings {
 			FontSize: 13, FontFamily: "monospace", FontWeight: 400, LineHeight: 1.55, TabSize: 4,
 			AutoSave: true, Blame: true, EditorHover: true, SearchFollowSymlinks: true, TerminalCopyOnSelect: true, TerminalBackendHcShowInHerdr: true, PreviewMermaid: true, PreviewMath: true,
 			DiffAlignedRows: true, DiffContext: 3, DiffSyncScroll: true, MergeAutoApply: true, DiffHistoryOnly: true,
-			UsageStats: true, ConfirmBeforeQuit: true,
+			UsageStats: true, ConfirmBeforeQuit: true, TerminalLocation: "editor",
 		},
 	}
 }

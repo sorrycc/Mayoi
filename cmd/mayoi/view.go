@@ -80,6 +80,18 @@ func (a *app) view(c *ui.Context) {
 		a.frame++
 		a.dragging, a.dragNow = a.dragNow, false
 	}
+	// Cancel a diff's pending mark before another view advances its shared history.
+	for _, col := range a.cols {
+		for _, t := range col.tabs {
+			v := t.diff
+			if v == nil || v.editing == nil || !v.editing.ed.composing {
+				continue
+			}
+			if t != col.tab() || !v.pane.FocusWithin(c) {
+				v.editing.endCompose()
+			}
+		}
+	}
 	a.copyDrop = c.Modifiers()&ui.Alt != 0
 	a.shortcuts(c)
 	c.SetZoom(float32(math.Pow(1.2, float64(a.settings.ZoomLevel))))
@@ -998,6 +1010,8 @@ func (a *app) breadcrumbs(c *ui.Context, col *column, t *colTab) {
 		parts = []crumb{{locales.PullRequest(), ""}, {t.name(), ""}}
 	} else if t.diff != nil && t.diff.commit != nil && t.diff.commit.from != "" {
 		parts = []crumb{{locales.Comparison(), ""}, {t.name(), ""}}
+	} else if t.diff != nil && t.diff.commit != nil && t.diff.commit.rng != nil {
+		parts = []crumb{{locales.Range(), ""}, {t.name(), ""}}
 	} else if t.diff != nil && t.diff.commit != nil {
 		parts = []crumb{{locales.DiffCommitName(git.ShortHash(t.diff.commit.hash)), ""}, {t.name(), ""}}
 	} else {
@@ -1952,8 +1966,8 @@ func (a *app) togglePanel() {
 	a.settings.Changed()
 }
 
-// toggleTerminalLocation has new terminals open in the editor area, or in
-// the panel again.
+// toggleTerminalLocation has new terminals open in the panel, or in the
+// editor area again.
 func (a *app) toggleTerminalLocation() {
 	if a.settings.TerminalLocation == "" {
 		a.settings.TerminalLocation = "editor"

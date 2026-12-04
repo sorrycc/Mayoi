@@ -302,6 +302,23 @@ func TestBranchesAndBlame(t *testing.T) {
 	}
 }
 
+func TestPushRemote(t *testing.T) {
+	for _, c := range []struct {
+		remotes []string
+		want    string
+	}{
+		{nil, ""},
+		{[]string{"upstream"}, "upstream"},
+		{[]string{"a", "origin"}, "origin"},
+		{[]string{"origin", "b"}, "origin"},
+		{[]string{"a", "b"}, "a"},
+	} {
+		if got := PushRemote(c.remotes); got != c.want {
+			t.Errorf("PushRemote(%v) = %q, want %q", c.remotes, got, c.want)
+		}
+	}
+}
+
 func TestPushPullFetch(t *testing.T) {
 	r, git := repo(t)
 	remote := t.TempDir()
@@ -315,6 +332,16 @@ func TestPushPullFetch(t *testing.T) {
 	st, _ := r.Status()
 	if st.Upstream != "origin/main" || st.Ahead != 0 {
 		t.Fatalf("upstream %q ahead %d", st.Upstream, st.Ahead)
+	}
+	// A tag reaches the remote only once it is pushed.
+	if err := r.CreateTag("v1", "HEAD", "The first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.PushTag("origin", "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", remote, "tag", "-l").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "v1" {
+		t.Fatalf("tags on the remote: %q %v", out, err)
 	}
 	write(t, r.Root, "a.txt", "changed\n")
 	r.Stage(filepath.Join(r.Root, "a.txt"))
@@ -1030,5 +1057,16 @@ func TestSubmodulesSkipIndexWithoutGitmodules(t *testing.T) {
 	modules, err := r.Submodules()
 	if err != nil || len(modules) != 0 {
 		t.Fatalf("discovery without .gitmodules: %v %v", modules, err)
+	}
+}
+
+// The empty tree is the hash of the repository's own format: a SHA-256
+// one, whose hashes are longer, has another.
+func TestEmptyTreeFollowsTheHashFormat(t *testing.T) {
+	if got, want := EmptyTree(strings.Repeat("a", 40)), "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; got != want {
+		t.Errorf("the empty tree of sha1 is %s, want %s", got, want)
+	}
+	if got, want := EmptyTree(strings.Repeat("a", 64)), "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"; got != want {
+		t.Errorf("the empty tree of sha256 is %s, want %s", got, want)
 	}
 }

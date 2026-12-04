@@ -1816,6 +1816,16 @@ func (msgs Messages) ChangesFromTo(from string, to string) string {
 	return Catalog.Format(msgs.locale, "changesFromTo", map[string]any{"from": from, "to": to})
 }
 
+// ChangesInCommits says "{count, plural, one {Changes in # commit} other {Changes in # commits}}"
+// in the language the app shows.
+func ChangesInCommits(count int) string { return In(i18n.Locale()).ChangesInCommits(count) }
+
+// ChangesInCommits says "{count, plural, one {Changes in # commit} other {Changes in # commits}}"
+// in the language of msgs.
+func (msgs Messages) ChangesInCommits(count int) string {
+	return Catalog.Format(msgs.locale, "changesInCommits", map[string]any{"count": count})
+}
+
 // CheckOutButton says "Check Out"
 // in the language the app shows.
 func CheckOutButton() string { return In(i18n.Locale()).CheckOutButton() }
@@ -4636,6 +4646,16 @@ func (msgs Messages) Comparison() string {
 	return Catalog.Format(msgs.locale, "comparison", nil)
 }
 
+// Range says "Range"
+// in the language the app shows.
+func Range() string { return In(i18n.Locale()).Range() }
+
+// Range says "Range"
+// in the language of msgs.
+func (msgs Messages) Range() string {
+	return Catalog.Format(msgs.locale, "range", nil)
+}
+
 // ConvertToSpaces says "Convert Indentation to Spaces"
 // in the language the app shows.
 func ConvertToSpaces() string { return In(i18n.Locale()).ConvertToSpaces() }
@@ -5944,6 +5964,16 @@ func DiffRemoveFile() string { return In(i18n.Locale()).DiffRemoveFile() }
 // in the language of msgs.
 func (msgs Messages) DiffRemoveFile() string {
 	return Catalog.Format(msgs.locale, "diffRemoveFile", nil)
+}
+
+// DiffResizeSides says "Resize Diff Sides"
+// in the language the app shows.
+func DiffResizeSides() string { return In(i18n.Locale()).DiffResizeSides() }
+
+// DiffResizeSides says "Resize Diff Sides"
+// in the language of msgs.
+func (msgs Messages) DiffResizeSides() string {
+	return Catalog.Format(msgs.locale, "diffResizeSides", nil)
 }
 
 // DiffRestoreDetail says "The file is restored from the version in the index."
@@ -13804,6 +13834,56 @@ func (msgs Messages) TabUnpin() string {
 	return Catalog.Format(msgs.locale, "tabUnpin", nil)
 }
 
+// TagDescription says "Description"
+// in the language the app shows.
+func TagDescription() string { return In(i18n.Locale()).TagDescription() }
+
+// TagDescription says "Description"
+// in the language of msgs.
+func (msgs Messages) TagDescription() string {
+	return Catalog.Format(msgs.locale, "tagDescription", nil)
+}
+
+// TagName says "Name"
+// in the language the app shows.
+func TagName() string { return In(i18n.Locale()).TagName() }
+
+// TagName says "Name"
+// in the language of msgs.
+func (msgs Messages) TagName() string {
+	return Catalog.Format(msgs.locale, "tagName", nil)
+}
+
+// TagPushed says "Pushed tag {name} to {remote}"
+// in the language the app shows.
+func TagPushed(name string, remote string) string { return In(i18n.Locale()).TagPushed(name, remote) }
+
+// TagPushed says "Pushed tag {name} to {remote}"
+// in the language of msgs.
+func (msgs Messages) TagPushed(name string, remote string) string {
+	return Catalog.Format(msgs.locale, "tagPushed", map[string]any{"name": name, "remote": remote})
+}
+
+// TagPushTo says "Push tag to"
+// in the language the app shows.
+func TagPushTo() string { return In(i18n.Locale()).TagPushTo() }
+
+// TagPushTo says "Push tag to"
+// in the language of msgs.
+func (msgs Messages) TagPushTo() string {
+	return Catalog.Format(msgs.locale, "tagPushTo", nil)
+}
+
+// TagRemote says "Remote"
+// in the language the app shows.
+func TagRemote() string { return In(i18n.Locale()).TagRemote() }
+
+// TagRemote says "Remote"
+// in the language of msgs.
+func (msgs Messages) TagRemote() string {
+	return Catalog.Format(msgs.locale, "tagRemote", nil)
+}
+
 // TermKill says "Kill Terminal"
 // in the language the app shows.
 func TermKill() string { return In(i18n.Locale()).TermKill() }
@@ -15010,6 +15090,16 @@ func (msgs Messages) PrefsNoneFound() string {
 	return Catalog.Format(msgs.locale, "prefsNoneFound", nil)
 }
 
+// PrefsClearSearch says "Clear Search"
+// in the language the app shows.
+func PrefsClearSearch() string { return In(i18n.Locale()).PrefsClearSearch() }
+
+// PrefsClearSearch says "Clear Search"
+// in the language of msgs.
+func (msgs Messages) PrefsClearSearch() string {
+	return Catalog.Format(msgs.locale, "prefsClearSearch", nil)
+}
+
 // PrefsUser says "User"
 // in the language the app shows.
 func PrefsUser() string { return In(i18n.Locale()).PrefsUser() }
@@ -15040,11 +15130,11 @@ func (msgs Messages) PrefsScope() string {
 	return Catalog.Format(msgs.locale, "prefsScope", nil)
 }
 
-// PrefsFolderNote says "These apply to this folder only, and are saved in its {file}."
+// PrefsFolderNote says "These apply to this folder only, and are saved in its {file}. A setting without a dot uses yours."
 // in the language the app shows.
 func PrefsFolderNote(file string) string { return In(i18n.Locale()).PrefsFolderNote(file) }
 
-// PrefsFolderNote says "These apply to this folder only, and are saved in its {file}."
+// PrefsFolderNote says "These apply to this folder only, and are saved in its {file}. A setting without a dot uses yours."
 // in the language of msgs.
 func (msgs Messages) PrefsFolderNote(file string) string {
 	return Catalog.Format(msgs.locale, "prefsFolderNote", map[string]any{"file": file})
@@ -15058,16 +15148,6 @@ func PrefsOpenFile() string { return In(i18n.Locale()).PrefsOpenFile() }
 // in the language of msgs.
 func (msgs Messages) PrefsOpenFile() string {
 	return Catalog.Format(msgs.locale, "prefsOpenFile", nil)
-}
-
-// PrefsInherited says "Not set for this folder: your setting applies"
-// in the language the app shows.
-func PrefsInherited() string { return In(i18n.Locale()).PrefsInherited() }
-
-// PrefsInherited says "Not set for this folder: your setting applies"
-// in the language of msgs.
-func (msgs Messages) PrefsInherited() string {
-	return Catalog.Format(msgs.locale, "prefsInherited", nil)
 }
 
 // PrefsReset says "Reset to Default"
@@ -18100,11 +18180,11 @@ func (msgs Messages) PluginsMayoiSettings() string {
 	return Catalog.Format(msgs.locale, "pluginsMayoiSettings", nil)
 }
 
-// PluginsNone says "No plugins yet. Install one above, or write one with mayoi plugin new."
+// PluginsNone says "No plugins yet. Install one below, or write one with mayoi plugin new."
 // in the language the app shows.
 func PluginsNone() string { return In(i18n.Locale()).PluginsNone() }
 
-// PluginsNone says "No plugins yet. Install one above, or write one with mayoi plugin new."
+// PluginsNone says "No plugins yet. Install one below, or write one with mayoi plugin new."
 // in the language of msgs.
 func (msgs Messages) PluginsNone() string {
 	return Catalog.Format(msgs.locale, "pluginsNone", nil)

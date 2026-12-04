@@ -261,7 +261,7 @@ func (a *app) findWords(d *editor, snap ui.TextSnapshot, first, last int) {
 			}
 		}
 	}
-	if len(dc.words) == 1 {
+	if len(dc.words) == 1 && dc.words[0].line == snap.LineAt(a0) {
 		dc.words = dc.words[:0] // only itself
 	}
 }

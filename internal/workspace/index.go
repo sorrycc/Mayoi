@@ -370,19 +370,27 @@ func isBoundary(s string, i int) bool {
 }
 
 // Ignored returns the absolute paths of the files and directories under
-// root that Git ignores, a directory standing for everything in it; nil
-// outside a work tree. It runs in the caller's goroutine; call it from
-// another.
-func Ignored(root string) map[string]bool {
-	out, err := vfs.Output(root, "git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory")
-	if err != nil {
-		return nil
-	}
+// any of roots, a work tree each, that Git ignores, a directory standing
+// for everything in it; nil when none of them is a work tree. A folder
+// that holds work trees but is no work tree itself is passed each of
+// them. It runs in the caller's goroutine; call it from another.
+func Ignored(roots ...string) map[string]bool {
 	ignored := map[string]bool{}
-	for name := range bytes.SplitSeq(out, []byte{0}) {
-		if len(name) > 0 {
-			ignored[remote.Join(root, strings.TrimSuffix(string(name), "/"))] = true
+	workTree := false
+	for _, root := range roots {
+		out, err := vfs.Output(root, "git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory")
+		if err != nil {
+			continue
 		}
+		workTree = true
+		for name := range bytes.SplitSeq(out, []byte{0}) {
+			if len(name) > 0 {
+				ignored[remote.Join(root, strings.TrimSuffix(string(name), "/"))] = true
+			}
+		}
+	}
+	if !workTree {
+		return nil
 	}
 	return ignored
 }

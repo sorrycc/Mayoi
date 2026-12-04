@@ -2027,6 +2027,124 @@ func TestHistoryBranchesAndTags(t *testing.T) {
 	}
 }
 
+// A tag made at a commit carries the description asked for, and reaches
+// the remote when the dialog is told to push it.
+func TestCreateTagWithDescriptionAndPush(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	hs := newHarness(t, true)
+	run := hs.gitRepo()
+	remote := t.TempDir()
+	gitIn(t, remote, "init", "-q", "--bare", "-b", "main")
+	run("remote", "add", "origin", remote)
+	run("push", "-qu", "origin", "main")
+	a := hs.a
+	a.run("view.scm")
+	hs.settleGit()
+
+	a.askRefAt(a.git.history[0], true)
+	pr := a.prompt
+	if pr == nil || pr.descriptionLabel != locales.TagDescription() || pr.check != locales.TagPushTo() ||
+		pr.option != "origin" || !slices.Equal(pr.options, []string{"origin"}) {
+		t.Fatalf("tag dialog %+v", pr)
+	}
+	hs.settle()
+	if !hs.tt.HasText(locales.TagDescription()) || !hs.tt.HasText(locales.TagPushTo()) || !hs.tt.HasText("origin") {
+		t.Fatalf("the dialog asks for no description or push: %q", hs.tt.Texts())
+	}
+	pr.value, pr.description, pr.checked = "v1", "First release", true
+	if msg := pr.done(pr.value); msg != "" {
+		t.Fatalf("the tag was refused: %s", msg)
+	}
+	a.prompt = nil
+	hs.settleGit()
+
+	if got := strings.TrimSpace(run("cat-file", "-t", "v1")); got != "tag" {
+		t.Errorf("v1 is a %s, want an annotated tag", got)
+	}
+	if got := run("for-each-ref", "--format=%(contents)", "refs/tags/v1"); !strings.Contains(got, "First release") {
+		t.Errorf("v1's message %q", got)
+	}
+	if got, want := strings.TrimSpace(gitIn(t, remote, "rev-parse", "refs/tags/v1")), strings.TrimSpace(run("rev-parse", "v1")); got != want {
+		t.Errorf("remote v1 is %q, local %q", got, want)
+	}
+	if !hs.tt.HasText(locales.TagPushed("v1", "origin")) {
+		t.Errorf("no word of the push: %q", hs.tt.Texts())
+	}
+}
+
+// The tag dialog offers every remote, and pushes the tag to the one
+// chosen rather than to the first.
+func TestCreateTagChooseRemote(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	hs := newHarness(t, true)
+	run := hs.gitRepo()
+	origin, fork := t.TempDir(), t.TempDir()
+	gitIn(t, origin, "init", "-q", "--bare", "-b", "main")
+	gitIn(t, fork, "init", "-q", "--bare", "-b", "main")
+	run("remote", "add", "origin", origin)
+	run("remote", "add", "fork", fork)
+	run("push", "-qu", "origin", "main")
+	a := hs.a
+	a.run("view.scm")
+	hs.settleGit()
+
+	a.askRefAt(a.git.history[0], true)
+	pr := a.prompt
+	if pr == nil || !slices.Equal(pr.options, []string{"fork", "origin"}) || pr.option != "origin" {
+		t.Fatalf("tag dialog %+v", pr)
+	}
+	pr.value, pr.checked, pr.option = "v2", true, "fork"
+	if msg := pr.done(pr.value); msg != "" {
+		t.Fatalf("the tag was refused: %s", msg)
+	}
+	a.prompt = nil
+	hs.settleGit()
+
+	if got, want := strings.TrimSpace(gitIn(t, fork, "rev-parse", "refs/tags/v2")), strings.TrimSpace(run("rev-parse", "v2")); got != want {
+		t.Errorf("fork's v2 is %q, local %q", got, want)
+	}
+	if out := strings.TrimSpace(gitIn(t, origin, "tag", "-l")); out != "" {
+		t.Errorf("origin has %q", out)
+	}
+}
+
+// A prompt shows only the fields it asks for: a branch's stays one, so
+// Tab goes from its name to its buttons, while a tag's goes on to its
+// description.
+func TestPromptTabsThroughItsFields(t *testing.T) {
+	hs := newHarness(t, true)
+	hs.gitRepo()
+	a, tt := hs.a, hs.tt
+	a.run("view.scm")
+	hs.settleGit()
+	cm := a.git.history[0]
+
+	a.askRefAt(cm, false)
+	hs.settle()
+	if !tt.Focused(locales.CreateBranchEllipsis()) {
+		t.Fatalf("a branch prompt focuses %q, not its name", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	hs.settle()
+	if !tt.Focused(locales.ButtonCancel()) {
+		t.Fatalf("Tab from a one-field prompt focuses %q, not Cancel", tt.Texts())
+	}
+	a.prompt = nil
+
+	a.askRefAt(cm, true)
+	hs.settle()
+	if !tt.Focused(locales.TagName()) {
+		t.Fatalf("a tag prompt focuses %q, not its name", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	hs.settle()
+	if !tt.Focused(locales.TagDescription()) {
+		t.Fatalf("Tab from a tag's name focuses %q, not its description", tt.Texts())
+	}
+}
+
 // The view's ⋯ menu takes an item chosen with the pointer off the sidebar,
 // where it leaves the menu: Refresh, shown only while the pointer is on
 // it, going does not lose the choice. The toggle of every branch shows

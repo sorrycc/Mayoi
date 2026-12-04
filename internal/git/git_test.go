@@ -302,6 +302,23 @@ func TestBranchesAndBlame(t *testing.T) {
 	}
 }
 
+func TestPushRemote(t *testing.T) {
+	for _, c := range []struct {
+		remotes []string
+		want    string
+	}{
+		{nil, ""},
+		{[]string{"upstream"}, "upstream"},
+		{[]string{"a", "origin"}, "origin"},
+		{[]string{"origin", "b"}, "origin"},
+		{[]string{"a", "b"}, "a"},
+	} {
+		if got := PushRemote(c.remotes); got != c.want {
+			t.Errorf("PushRemote(%v) = %q, want %q", c.remotes, got, c.want)
+		}
+	}
+}
+
 func TestPushPullFetch(t *testing.T) {
 	r, git := repo(t)
 	remote := t.TempDir()
@@ -315,6 +332,16 @@ func TestPushPullFetch(t *testing.T) {
 	st, _ := r.Status()
 	if st.Upstream != "origin/main" || st.Ahead != 0 {
 		t.Fatalf("upstream %q ahead %d", st.Upstream, st.Ahead)
+	}
+	// A tag reaches the remote only once it is pushed.
+	if err := r.CreateTag("v1", "HEAD", "The first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.PushTag("origin", "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", remote, "tag", "-l").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "v1" {
+		t.Fatalf("tags on the remote: %q %v", out, err)
 	}
 	write(t, r.Root, "a.txt", "changed\n")
 	r.Stage(filepath.Join(r.Root, "a.txt"))

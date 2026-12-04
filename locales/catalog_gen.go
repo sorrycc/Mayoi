@@ -5966,6 +5966,16 @@ func (msgs Messages) DiffRemoveFile() string {
 	return Catalog.Format(msgs.locale, "diffRemoveFile", nil)
 }
 
+// DiffResizeSides says "Resize Diff Sides"
+// in the language the app shows.
+func DiffResizeSides() string { return In(i18n.Locale()).DiffResizeSides() }
+
+// DiffResizeSides says "Resize Diff Sides"
+// in the language of msgs.
+func (msgs Messages) DiffResizeSides() string {
+	return Catalog.Format(msgs.locale, "diffResizeSides", nil)
+}
+
 // DiffRestoreDetail says "The file is restored from the version in the index."
 // in the language the app shows.
 func DiffRestoreDetail() string { return In(i18n.Locale()).DiffRestoreDetail() }
@@ -13822,6 +13832,56 @@ func TabUnpin() string { return In(i18n.Locale()).TabUnpin() }
 // in the language of msgs.
 func (msgs Messages) TabUnpin() string {
 	return Catalog.Format(msgs.locale, "tabUnpin", nil)
+}
+
+// TagDescription says "Description"
+// in the language the app shows.
+func TagDescription() string { return In(i18n.Locale()).TagDescription() }
+
+// TagDescription says "Description"
+// in the language of msgs.
+func (msgs Messages) TagDescription() string {
+	return Catalog.Format(msgs.locale, "tagDescription", nil)
+}
+
+// TagName says "Name"
+// in the language the app shows.
+func TagName() string { return In(i18n.Locale()).TagName() }
+
+// TagName says "Name"
+// in the language of msgs.
+func (msgs Messages) TagName() string {
+	return Catalog.Format(msgs.locale, "tagName", nil)
+}
+
+// TagPushed says "Pushed tag {name} to {remote}"
+// in the language the app shows.
+func TagPushed(name string, remote string) string { return In(i18n.Locale()).TagPushed(name, remote) }
+
+// TagPushed says "Pushed tag {name} to {remote}"
+// in the language of msgs.
+func (msgs Messages) TagPushed(name string, remote string) string {
+	return Catalog.Format(msgs.locale, "tagPushed", map[string]any{"name": name, "remote": remote})
+}
+
+// TagPushTo says "Push tag to"
+// in the language the app shows.
+func TagPushTo() string { return In(i18n.Locale()).TagPushTo() }
+
+// TagPushTo says "Push tag to"
+// in the language of msgs.
+func (msgs Messages) TagPushTo() string {
+	return Catalog.Format(msgs.locale, "tagPushTo", nil)
+}
+
+// TagRemote says "Remote"
+// in the language the app shows.
+func TagRemote() string { return In(i18n.Locale()).TagRemote() }
+
+// TagRemote says "Remote"
+// in the language of msgs.
+func (msgs Messages) TagRemote() string {
+	return Catalog.Format(msgs.locale, "tagRemote", nil)
 }
 
 // TermKill says "Kill Terminal"

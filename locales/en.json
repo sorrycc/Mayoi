@@ -818,6 +818,7 @@
   "diffPrevChange": "Previous Change ([)",
   "diffPrevFile": "Previous File (,)",
   "diffRemoveFile": "Remove File…",
+  "diffResizeSides": "Resize Diff Sides",
   "diffRestoreDetail": "The file is restored from the version in the index.",
   "diffRestoreFile": "Restore File",
   "diffRestoreTitle": "Restore {name}?",

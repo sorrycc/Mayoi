@@ -3,6 +3,10 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
+
 ## 0.23.11
 
 - **Settings** search highlights the words it matched in each setting's name and description.

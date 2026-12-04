@@ -203,6 +203,8 @@ func (a *app) discoverRepositories() {
 				return
 			}
 			old := state.contexts
+			// Taken before the contexts dropped below lose their repo.
+			oldRoots := repoRoots(old)
 			next := []*gitContext{a.rootRepository()}
 			for _, repo := range repos[1:] {
 				var ctx *gitContext
@@ -227,12 +229,27 @@ func (a *app) discoverRepositories() {
 					ctx.git.repo = nil
 				}
 			}
+			if !slices.Equal(oldRoots, repoRoots(next)) {
+				a.ignoredRead.Invalidate()
+			}
 			state.contexts = next
 			if state.selected != "" && !seen[state.selected] {
 				state.selected = ""
 			}
 		})
 	})
+}
+
+// repoRoots are the work trees of contexts, the ignored files of which
+// are read again when they change.
+func repoRoots(contexts []*gitContext) []string {
+	roots := make([]string, len(contexts))
+	for i, ctx := range contexts {
+		if ctx.git.repo != nil {
+			roots[i] = ctx.git.repo.Root
+		}
+	}
+	return roots
 }
 
 func (a *app) changeCount() int {

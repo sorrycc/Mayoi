@@ -85,7 +85,8 @@ func (a *app) promptView(c *ui.Context) {
 					})
 				}
 				field(pr.valueLabel, func() {
-					in := a.textKeys(ui.TextInput(c.Key("prompt-"+pr.title), &pr.value)).AutoFocus().FontSize(13).Label(pr.title)
+					in := a.textKeys(ui.TextInput(c.Key("prompt-"+pr.title), &pr.value)).AutoFocus().FontSize(13).
+						Label(cmp.Or(pr.valueLabel, pr.title))
 					if !pr.selected {
 						// Select the name without its extension, as Finder does.
 						pr.selected = true
@@ -102,12 +103,14 @@ func (a *app) promptView(c *ui.Context) {
 						submit()
 					}
 				})
-				field(pr.descriptionLabel, func() {
-					desc := a.textKeys(ui.TextInput(c.Key("prompt-description"), &pr.description)).FontSize(13).Label(pr.descriptionLabel)
-					if desc.Submitted() {
-						submit()
-					}
-				})
+				if pr.descriptionLabel != "" {
+					field(pr.descriptionLabel, func() {
+						desc := a.textKeys(ui.TextInput(c.Key("prompt-description"), &pr.description)).FontSize(13).Label(pr.descriptionLabel)
+						if desc.Submitted() {
+							submit()
+						}
+					})
+				}
 				if pr.check != "" {
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Checkbox(c.Key("prompt-check"), &pr.checked, pr.check)

@@ -2110,6 +2110,41 @@ func TestCreateTagChooseRemote(t *testing.T) {
 	}
 }
 
+// A prompt shows only the fields it asks for: a branch's stays one, so
+// Tab goes from its name to its buttons, while a tag's goes on to its
+// description.
+func TestPromptTabsThroughItsFields(t *testing.T) {
+	hs := newHarness(t, true)
+	hs.gitRepo()
+	a, tt := hs.a, hs.tt
+	a.run("view.scm")
+	hs.settleGit()
+	cm := a.git.history[0]
+
+	a.askRefAt(cm, false)
+	hs.settle()
+	if !tt.Focused(locales.CreateBranchEllipsis()) {
+		t.Fatalf("a branch prompt focuses %q, not its name", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	hs.settle()
+	if !tt.Focused(locales.ButtonCancel()) {
+		t.Fatalf("Tab from a one-field prompt focuses %q, not Cancel", tt.Texts())
+	}
+	a.prompt = nil
+
+	a.askRefAt(cm, true)
+	hs.settle()
+	if !tt.Focused(locales.TagName()) {
+		t.Fatalf("a tag prompt focuses %q, not its name", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	hs.settle()
+	if !tt.Focused(locales.TagDescription()) {
+		t.Fatalf("Tab from a tag's name focuses %q, not its description", tt.Texts())
+	}
+}
+
 // The view's ⋯ menu takes an item chosen with the pointer off the sidebar,
 // where it leaves the menu: Refresh, shown only while the pointer is on
 // it, going does not lose the choice. The toggle of every branch shows

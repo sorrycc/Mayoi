@@ -43,6 +43,37 @@ func TestDiffSplitDividerDrags(t *testing.T) {
 	hs.shot("diff-resized")
 }
 
+func TestDiffSplitDividerFollowsSlowDrags(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		step float32
+	}{
+		{"right", 1},
+		{"fractional", 0.5},
+		{"left", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hs, v, _ := bufferEditHarness(t, "a\nleft\n", "a\nright\n")
+			handle, ok := hs.tt.Find(locales.DiffResizeSides())
+			if !ok {
+				t.Fatal("no diff resize handle")
+			}
+			x, y := handle.X+handle.W/2, handle.Y+handle.H/2
+			start := hs.a.diffGeometry(v, true, v.viewW).half
+			hs.tt.Press(x, y)
+			for i := 1; i <= 60; i++ {
+				hs.tt.Move(x+float32(i)*tc.step, y)
+				hs.settle()
+			}
+			hs.tt.Release(x+60*tc.step, y)
+			hs.settle()
+			if got := hs.a.diffGeometry(v, true, v.viewW).half - start; math.Abs(float64(got-60*tc.step)) > 1 {
+				t.Fatalf("step %v: pointer moved %v, divider moved %v", tc.step, 60*tc.step, got)
+			}
+		})
+	}
+}
+
 func TestDiffSplitDividerKeepsPosition(t *testing.T) {
 	hs, v, _, _ := diffSelTab(t, layoutSplit)
 	a, tt := hs.a, hs.tt

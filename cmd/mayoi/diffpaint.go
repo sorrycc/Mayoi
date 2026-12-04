@@ -71,7 +71,7 @@ func (a *app) diffGeometry(v *diffView, split bool, viewW float32) diffGeometry 
 		if ratio == 0 {
 			ratio = 0.5
 		}
-		l.half = float32(int(clamp(width*ratio, least, width-least)))
+		l.half = float32(math.Round(float64(clamp(width*ratio, least, width-least))))
 		l.cols = [2]int{room(l.half), room(viewW - l.right())}
 	} else {
 		l.textX = diffRailW + 2*numW + 22
@@ -771,7 +771,12 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 			a.splitter(c.Key("diff-splitter"), edgeLeft, func(d float32) {
 				width := max(l.viewW-l.mid, 1)
 				least := min(l.textX+14+8*a.font.charW, width/2)
-				v.splitRatio = clamp(l.half+d, least, width-least) / width
+				ratio := v.splitRatio
+				if ratio == 0 {
+					ratio = 0.5
+				}
+				// Preserve subpixel movement instead of feeding back the rounded painted width.
+				v.splitRatio = clamp(width*ratio+d, least, width-least) / width
 			}).Left(l.half - 2).
 				Label(locales.DiffResizeSides()).HandleInput(func(ui.InputEvent) bool {
 				// Leave the gesture to the splitter, bypassing the pane's text selection.

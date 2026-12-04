@@ -30,7 +30,6 @@ func useFakeHC(t *testing.T, reply func(args []string) ([]byte, error)) *fakeHC 
 	f := &fakeHC{reply: reply}
 	oldRun, oldLook, oldBin := hcRun, lookPath, hcLocalBin
 	bin := t.TempDir()
-	t.Setenv("LOCALAPPDATA", bin)
 	hcLocalBin = func() string { return bin }
 	t.Cleanup(func() { hcRun, lookPath, hcLocalBin = oldRun, oldLook, oldBin })
 	hcRun = func(args ...string) ([]byte, error) {
@@ -283,6 +282,7 @@ func TestHCStart(t *testing.T) {
 	if _, err := hcStart(hs.root, hs.root, ""); err == nil || err.Error() != "no core" {
 		t.Errorf("hcStart with no core: %v", err)
 	}
+	t.Setenv("LOCALAPPDATA", hcLocalBin())
 	lookPath = func(string) (string, error) { return "", errors.New("not found") }
 	if a.hcBackend() {
 		t.Error("hc backend without hc")

@@ -145,6 +145,7 @@ func TestShotHCConfirm(t *testing.T) {
 	hcOffered = false
 	t.Cleanup(func() { hcOffered = old })
 	useFakeHC(t, nil)
+	t.Setenv("LOCALAPPDATA", hcLocalBin())
 	lookPath = func(string) (string, error) { return "", os.ErrNotExist }
 	a.offerHC()
 	hs.settle()

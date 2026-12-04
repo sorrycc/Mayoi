@@ -496,6 +496,52 @@ func TestShortDocumentDoesNotScroll(t *testing.T) {
 	}
 }
 
+func TestEditorLineNumberCursor(t *testing.T) {
+	hs, d := editHarness(t, "line.txt", strings.Repeat("x", 400)+"\n")
+	view := d.lastView
+	font := hs.a.font
+	y := view.Y + editorPadY + font.lineH/2
+	numberX := view.X + d.gutterW - 14 - foldColW - font.charW/2
+	textX := view.X + d.textX + font.charW/2
+	checkCursor := func(where string, x float32, want ui.Cursor) {
+		t.Helper()
+		hs.tt.Move(x, y)
+		hs.settle()
+		if got := hs.tt.Cursor(); got != want {
+			t.Errorf("%s: cursor = %v, want %v", where, got, want)
+		}
+	}
+	checkCursor("over text", textX, ui.CursorText)
+	checkCursor("over the line number", numberX, ui.CursorDefault)
+	checkCursor("back over text", textX, ui.CursorText)
+
+	hs.tt.Press(textX+4*font.charW, y)
+	checkCursor("dragging a text selection into the gutter", numberX, ui.CursorText)
+	if d.sel[0] == d.sel[1] {
+		t.Error("dragging into the gutter did not select text")
+	}
+	hs.tt.Release(numberX, y)
+	hs.settle()
+	if got := hs.tt.Cursor(); got != ui.CursorDefault {
+		t.Errorf("after release in the gutter: cursor = %v, want an arrow", got)
+	}
+	hs.tt.Press(numberX, y)
+	hs.settle()
+	if got := hs.tt.Cursor(); got != ui.CursorDefault {
+		t.Errorf("while pressing the line number: cursor = %v, want an arrow", got)
+	}
+	hs.tt.Release(numberX, y)
+	checkCursor("back over text after the drag", textX, ui.CursorText)
+
+	hs.tt.Scroll(textX, y, 2*d.gutterW, 0)
+	hs.settle()
+	if d.hscroll.X < d.gutterW {
+		t.Fatalf("editor scrolled only %v", d.hscroll.X)
+	}
+	checkCursor("over the line number after scrolling sideways", numberX, ui.CursorDefault)
+	checkCursor("back over text after scrolling sideways", textX, ui.CursorText)
+}
+
 func TestActiveGuide(t *testing.T) {
 	hs, d := editHarness(t, "a.go", "func f() {\n\tif x {\n\t\ty()\n\t}\n\tz()\n}\n")
 	check := func(caret, level, from, to int) {

@@ -553,6 +553,7 @@
   "diffPrevChange": "前の変更 ([)",
   "diffPrevFile": "前のファイル (,)",
   "diffRemoveFile": "ファイルを削除…",
+  "diffResizeSides": "差分の左右の幅を調整",
   "diffRestoreDetail": "ファイルをインデックスのバージョンから復元します。",
   "diffRestoreFile": "ファイルを復元",
   "diffRestoreTitle": "{name} を復元しますか？",

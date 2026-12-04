@@ -64,8 +64,14 @@ func (a *app) diffGeometry(v *diffView, split bool, viewW float32) diffGeometry 
 	room := func(w float32) int { return max(int((w-l.textX-14)/a.font.charW), 8) }
 	if split {
 		l.mid = diffMidW
-		l.half = float32(int((viewW - l.mid) / 2))
 		l.textX = diffRailW + numW + 22
+		width := max(viewW-l.mid, 0)
+		least := min(l.textX+14+8*a.font.charW, width/2)
+		ratio := v.splitRatio
+		if ratio == 0 {
+			ratio = 0.5
+		}
+		l.half = float32(math.Round(float64(clamp(width*ratio, least, width-least))))
 		l.cols = [2]int{room(l.half), room(viewW - l.right())}
 	} else {
 		l.textX = diffRailW + 2*numW + 22
@@ -162,7 +168,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 	textW := float32(widest)*charW + textPadR
 	contentW := max(view.W, l.textX+textW)
 	if v.split {
-		contentW = view.W + max(0, textW-(view.W-l.right()-l.textX))
+		contentW = view.W + max(0, textW-(min(l.half, view.W-l.right())-l.textX))
 	}
 	if wrap {
 		contentW, v.scroll.X = view.W, 0
@@ -760,6 +766,23 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 				}
 			}
 		})
+		if v.split {
+			// The handle stays on the seam as the diff scrolls in either direction.
+			a.splitter(c.Key("diff-splitter"), edgeLeft, func(d float32) {
+				width := max(l.viewW-l.mid, 1)
+				least := min(l.textX+14+8*a.font.charW, width/2)
+				ratio := v.splitRatio
+				if ratio == 0 {
+					ratio = 0.5
+				}
+				// Preserve subpixel movement instead of feeding back the rounded painted width.
+				v.splitRatio = clamp(width*ratio+d, least, width-least) / width
+			}).Left(l.half - 2).
+				Label(locales.DiffResizeSides()).HandleInput(func(ui.InputEvent) bool {
+				// Leave the gesture to the splitter, bypassing the pane's text selection.
+				return false
+			})
+		}
 	})
 }
 

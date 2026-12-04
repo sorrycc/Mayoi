@@ -5966,6 +5966,16 @@ func (msgs Messages) DiffRemoveFile() string {
 	return Catalog.Format(msgs.locale, "diffRemoveFile", nil)
 }
 
+// DiffResizeSides says "Resize Diff Sides"
+// in the language the app shows.
+func DiffResizeSides() string { return In(i18n.Locale()).DiffResizeSides() }
+
+// DiffResizeSides says "Resize Diff Sides"
+// in the language of msgs.
+func (msgs Messages) DiffResizeSides() string {
+	return Catalog.Format(msgs.locale, "diffResizeSides", nil)
+}
+
 // DiffRestoreDetail says "The file is restored from the version in the index."
 // in the language the app shows.
 func DiffRestoreDetail() string { return In(i18n.Locale()).DiffRestoreDetail() }

@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Issue and pull request tabs show their shapes while GitHub is read, and a signed-out gh offers **Sign In…**.
 - Settings menus, toasts and switches cast the editor's shadows, and the Claude theme outlines the shortcut dialog.
 - **Settings → General → Open at Launch** can start Mayoi on the welcome page instead of reopening every window.
 - **Go → Back** returns from a followed note link to where you were, in source, Live Preview or Reading view.

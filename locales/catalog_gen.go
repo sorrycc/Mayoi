@@ -17960,6 +17960,16 @@ func (msgs Messages) PluginViewGone() string {
 	return Catalog.Format(msgs.locale, "pluginViewGone", nil)
 }
 
+// PluginViewOff says "{name} is off."
+// in the language the app shows.
+func PluginViewOff(name string) string { return In(i18n.Locale()).PluginViewOff(name) }
+
+// PluginViewOff says "{name} is off."
+// in the language of msgs.
+func (msgs Messages) PluginViewOff(name string) string {
+	return Catalog.Format(msgs.locale, "pluginViewOff", map[string]any{"name": name})
+}
+
 // PluginViewLoading says "Loading…"
 // in the language the app shows.
 func PluginViewLoading() string { return In(i18n.Locale()).PluginViewLoading() }

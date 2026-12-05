@@ -130,7 +130,8 @@ func TestPluginViewOfPluginTurnedOff(t *testing.T) {
 	h.Changed()
 	hs.a.window.SidebarView = "plugin:shows.list"
 	hs.settle()
-	if !hs.tt.HasText(locales.PluginViewGone()) || !hs.tt.HasText(locales.RunningDetails()) {
+	// It names the plugin, as viewPlugin calls it, and says it is off.
+	if !hs.tt.HasText(locales.PluginViewOff("shows")) || !hs.tt.HasText(locales.RunningDetails()) {
 		t.Fatalf("no state of the plugin turned off: %q", hs.tt.Texts())
 	}
 	if err := hs.tt.Click(locales.RunningTurnOn()); err != nil {

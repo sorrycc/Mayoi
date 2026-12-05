@@ -11,6 +11,7 @@ needs a `## <version>` section here, or its build fails.
 - While the branch, worktree and pull request pickers, checks or a branch's commits load, row shapes hold their place.
 - While **Remote SSH** lists a host's folders, folder shapes hold their place, and quick reads show no spinner.
 - A plugin's sidebar view shows row shapes while its plugin starts, and if it fails, says why with a way to retry.
+- The sidebar view of a plugin you turned off names the plugin and says it is off, beside **Turn On**.
 - Reopening a closed terminal (⇧⌘T) starts a new shell in the folder it was last in, keeping the name you gave it.
 - On Windows, opening the SSH host picker no longer flashes terminal windows.
 - Saving from an editable diff now applies format-on-save, save code actions and whitespace trimming.

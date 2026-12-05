@@ -2004,6 +2004,7 @@
   "pluginScripts": "Script",
   "pluginPickNoMatches": "No matching items",
   "pluginViewGone": "This plugin's view is gone.",
+  "pluginViewOff": "{name} is off.",
   "pluginViewLoading": "Loading…",
   "pluginViewUnknown": "Mayoi can't draw a node of type {type}.",
   "pluginWebviewFailed": "The webview could not open: {err}",

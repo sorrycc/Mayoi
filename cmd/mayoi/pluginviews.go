@@ -446,7 +446,10 @@ func (a *app) viewGone(c *ui.Context, id string) {
 	}
 	st := pl.Stats()
 	msg := locales.PluginViewGone()
-	if !st.Disabled && st.Err != "" {
+	switch {
+	case st.Disabled:
+		msg = locales.PluginViewOff(pl.Title())
+	case st.Err != "":
 		msg = firstLine(st.Err)
 	}
 	a.viewTrouble(c, "plugin-view-gone", msg, func() {

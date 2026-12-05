@@ -1776,6 +1776,7 @@
   "pluginScripts": "脚本",
   "pluginPickNoMatches": "没有匹配的项",
   "pluginViewGone": "此插件的视图已不存在。",
+  "pluginViewOff": "{name} 已关闭。",
   "pluginViewLoading": "正在加载…",
   "pluginViewUnknown": "Mayoi 无法绘制类型为 {type} 的节点。",
   "pluginWebviewFailed": "无法打开网页视图：{err}",

@@ -1776,6 +1776,7 @@
   "pluginScripts": "スクリプト",
   "pluginPickNoMatches": "一致する項目はありません",
   "pluginViewGone": "このプラグインのビューはなくなりました。",
+  "pluginViewOff": "{name} はオフです。",
   "pluginViewLoading": "読み込み中…",
   "pluginViewUnknown": "Mayoi は種類 {type} のノードを描けません。",
   "pluginWebviewFailed": "Web ビューを開けませんでした: {err}",

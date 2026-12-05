@@ -103,6 +103,7 @@ func (a *app) blameTip(c *ui.Context, area, marker ui.Element, text string) {
 	ui.TooltipBase(c, area, func(tip ui.Element) {
 		tip.MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).Radius(t.Space(1.25)).
 			Background(fill).TextColor(fg).FontSize(t.FontSize - 1)
+		// The toolkit's own tip's shadow, so this tip looks as every other.
 		tip.Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
 		tip.Children(func() { ui.Text(c, text) })
 		tip.AttachTo(marker, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, t.Space(1.5), 0)

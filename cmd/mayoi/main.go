@@ -622,9 +622,12 @@ func argPaths(args []string, wd string) []string {
 }
 
 // launch opens the windows the app starts with: one for each folder it
-// was given, or else those of the last session. The files it was given
-// open in them.
+// was given, or else those of the last session, or the welcome page as
+// restoreWindows asks. The files it was given open in them.
 func (m *mayoi) launch(paths []string) {
+	if m.startsOnWelcome(paths) {
+		m.s.LeaveWindows()
+	}
 	folders, files := splitPaths(paths)
 	switch {
 	case m.s.ProjectTabs:
@@ -671,6 +674,13 @@ func (m *mayoi) launch(paths []string) {
 	for _, p := range files {
 		m.openFile(p)
 	}
+}
+
+// startsOnWelcome reports whether a launch given paths, and the links
+// waiting, leaves the windows of the last session for the welcome page:
+// as restoreWindows asks, when it has nothing to open.
+func (m *mayoi) startsOnWelcome(paths []string) bool {
+	return m.s.RestoreWindows == "none" && len(paths) == 0 && len(m.pendingTargets) == 0
 }
 
 // secondInstance opens the folders and files another Mayoi was started

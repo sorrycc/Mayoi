@@ -16796,6 +16796,26 @@ func (msgs Messages) PrefDescLocale() string {
 	return Catalog.Format(msgs.locale, "prefDescLocale", nil)
 }
 
+// PrefTitleRestoreWindows says "Open at Launch"
+// in the language the app shows.
+func PrefTitleRestoreWindows() string { return In(i18n.Locale()).PrefTitleRestoreWindows() }
+
+// PrefTitleRestoreWindows says "Open at Launch"
+// in the language of msgs.
+func (msgs Messages) PrefTitleRestoreWindows() string {
+	return Catalog.Format(msgs.locale, "prefTitleRestoreWindows", nil)
+}
+
+// PrefDescRestoreWindows says "What Mayoi opens when it starts without a folder or file. Untitled tabs with text always reopen."
+// in the language the app shows.
+func PrefDescRestoreWindows() string { return In(i18n.Locale()).PrefDescRestoreWindows() }
+
+// PrefDescRestoreWindows says "What Mayoi opens when it starts without a folder or file. Untitled tabs with text always reopen."
+// in the language of msgs.
+func (msgs Messages) PrefDescRestoreWindows() string {
+	return Catalog.Format(msgs.locale, "prefDescRestoreWindows", nil)
+}
+
 // PrefTitleCrashReports says "Crash Reports"
 // in the language the app shows.
 func PrefTitleCrashReports() string { return In(i18n.Locale()).PrefTitleCrashReports() }
@@ -16984,6 +17004,16 @@ func PrefDefaultLocale() string { return In(i18n.Locale()).PrefDefaultLocale() }
 // in the language of msgs.
 func (msgs Messages) PrefDefaultLocale() string {
 	return Catalog.Format(msgs.locale, "prefDefaultLocale", nil)
+}
+
+// PrefDefaultRestoreWindows says "Windows as left"
+// in the language the app shows.
+func PrefDefaultRestoreWindows() string { return In(i18n.Locale()).PrefDefaultRestoreWindows() }
+
+// PrefDefaultRestoreWindows says "Windows as left"
+// in the language of msgs.
+func (msgs Messages) PrefDefaultRestoreWindows() string {
+	return Catalog.Format(msgs.locale, "prefDefaultRestoreWindows", nil)
 }
 
 // PrefDefaultCrashReports says "Ask"
@@ -17284,6 +17314,16 @@ func PrefOptCrashReportsNever() string { return In(i18n.Locale()).PrefOptCrashRe
 // in the language of msgs.
 func (msgs Messages) PrefOptCrashReportsNever() string {
 	return Catalog.Format(msgs.locale, "prefOptCrashReportsNever", nil)
+}
+
+// PrefOptRestoreWindowsNone says "Welcome page"
+// in the language the app shows.
+func PrefOptRestoreWindowsNone() string { return In(i18n.Locale()).PrefOptRestoreWindowsNone() }
+
+// PrefOptRestoreWindowsNone says "Welcome page"
+// in the language of msgs.
+func (msgs Messages) PrefOptRestoreWindowsNone() string {
+	return Catalog.Format(msgs.locale, "prefOptRestoreWindowsNone", nil)
 }
 
 // PrefHintFontFamily says "monospace"

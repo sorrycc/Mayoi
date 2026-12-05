@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,12 +68,15 @@ type scmPanelLog struct {
 	loaded, loading bool
 	err             string
 	request         *int
+	// readingAt is when its rows first showed that it reads.
+	readingAt time.Time
 }
 type scmPanelRow struct {
 	kind, label, detail string
 	branch              *git.Branch
 	remote              *git.Remote
 	log                 string
+	shape               int // which of the shapes of a log it is
 }
 
 func (a *gitContext) invalidateScmPanels() {
@@ -241,11 +245,23 @@ func (a *gitContext) scmPanelRows(rows []scmRow) []scmRow {
 		}
 		rows = append(rows, panelRow(kind, key+":status", label, p.err, depth))
 	}
-	addLog := func(key, from, to string, depth int) {
+	// addLog adds the commits of a log; expect is how many it has, when the
+	// branch says, else 0.
+	addLog := func(key, from, to string, depth, expect int) {
 		l := a.panelLog(key, from, to)
 		switch {
 		case l.loading && !l.loaded:
-			rows = append(rows, panelRow("status", key+":loading", locales.PanelLoadingCommits(), "", depth))
+			// Shapes of commit rows while it reads: as many as it has, up
+			// to a few, so that fewer rows move as the commits come.
+			n := scmPanelShapes
+			if expect > 0 {
+				n = min(expect, n)
+			}
+			for k := range n {
+				r := panelRow("shape", key+":loading:"+strconv.Itoa(k), locales.PanelLoadingCommits(), "", depth)
+				r.panel.log, r.panel.shape = key, k
+				rows = append(rows, r)
+			}
 		case l.err != "":
 			r := panelRow("retryLog", key+":error", locales.PanelReadCommitsFailed(), l.err, depth)
 			r.panel.log = key
@@ -296,11 +312,11 @@ func (a *gitContext) scmPanelRows(rows []scmRow) []scmRow {
 					q.panel.log = k
 					rows = append(rows, q)
 					if !p.closed[k] {
-						addLog(k, from, to, depth+2)
+						addLog(k, from, to, depth+2, n)
 					}
 				}
 			}
-			addLog(key+":history", "", panelRef(*b), depth+1)
+			addLog(key+":history", "", panelRef(*b), depth+1, 0)
 		}
 	}
 	// Branches default closed; opening a branch is the first read of its log.
@@ -495,8 +511,12 @@ func (a *gitContext) scmPanelTabsView(c *ui.Context, r scmRow, action *func()) {
 }
 
 func (a *gitContext) scmPanelRowView(c *ui.Context, r scmRow, action *func()) {
-	if r.panel.kind == "tabs" {
+	switch r.panel.kind {
+	case "tabs":
 		a.scmPanelTabsView(c, r, action)
+		return
+	case "shape":
+		a.scmPanelShape(c, r)
 		return
 	}
 	p := a.app.pal
@@ -676,6 +696,33 @@ func (a *gitContext) scmPanelRowView(c *ui.Context, r scmRow, action *func()) {
 	if clicked && *action == nil && !buttonHovered {
 		*action = func() { a.activateScmPanelRow(r) }
 	}
+}
+
+// scmPanelShapes is how many shapes of commit rows a log shows at most
+// while it reads its commits.
+const scmPanelShapes = 3
+
+// scmPanelShape is the shape of a commit row while its log reads: its
+// author's picture and its subject, at the commit's indent, blank for
+// readingShows and then pulsing.
+func (a *gitContext) scmPanelShape(c *ui.Context, r scmRow) {
+	l := a.scm.panels.logs[r.panel.log]
+	shown := l != nil && readingShown(c, &l.readingAt, l.loading)
+	bar := a.app.pal.text.Alpha(0.07)
+	reduce := c.Preferences().ReduceMotion
+	k := r.panel.shape
+	row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(scmRowHeight).Padding(0, 4, 0, scmPanelContentIndent(r.depth))
+	row.Children(func() {
+		avatar := ui.Box(c).Size(15, 15).Shrink(0)
+		subject := ui.Box(c).WidthPercent(shapeWidths[k%len(shapeWidths)]).Height(7).Shrink(1).MinWidth(0)
+		ui.Spacer(c)
+		when := ui.Box(c).Size(22, 6).Shrink(0)
+		if shown {
+			pulseShape(avatar, bar, 7.5, k, reduce)
+			pulseShape(subject, bar, 3.5, k, reduce)
+			pulseShape(when, bar, 3, k, reduce)
+		}
+	})
 }
 
 func (a *gitContext) scmPanelMenu(m *ui.Menu, r scmRow, action *func()) {

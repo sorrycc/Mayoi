@@ -827,3 +827,55 @@ func TestScmPushInactiveBranch(t *testing.T) {
 		t.Fatalf("tracking counts after push: %+v", b)
 	}
 }
+
+// While a branch's commits are read, its rows are shapes of commit rows: a
+// few for its history, as many as it has for its outgoing commits, which
+// pulse once shown and stop as the commits come.
+func TestScmPanelCommitShapes(t *testing.T) {
+	hs := newHarness(t, true)
+	run := hs.gitRepo()
+	run("remote", "add", "origin", hs.root)
+	run("fetch", "-q", "origin")
+	run("branch", "--set-upstream-to=origin/main", "main")
+	run("commit", "-q", "--allow-empty", "-m", "second")
+	run("commit", "-q", "--allow-empty", "-m", "third")
+	a := hs.a
+	a.settings.ScmRepositoryOpen = true
+	a.run("view.scm")
+	hs.settleGit()
+	settleScmPanels(t, hs)
+	main := findPanelRow(t, hs, "panel:branch:refs/heads/main")
+	a.activateScmPanelRow(main)
+	shapes := map[string]int{}
+	for _, r := range a.scmRows() {
+		if r.panel != nil && r.panel.kind == "shape" {
+			shapes[r.panel.log]++
+			if r.panel.label != locales.PanelLoadingCommits() {
+				t.Errorf("a shape is labeled %q", r.panel.label)
+			}
+		}
+	}
+	if n := shapes[main.key+":history"]; n != scmPanelShapes {
+		t.Errorf("%d shapes of the history, want %d", n, scmPanelShapes)
+	}
+	if n := shapes[main.key+":"+strings.ToLower(locales.PanelOutgoing())]; n != 2 {
+		t.Errorf("%d shapes of the 2 outgoing commits, want 2: %v", n, shapes)
+	}
+	step(hs.tt)
+	hs.tt.Advance(readingShows)
+	step(hs.tt)
+	if !hs.tt.FramePending() {
+		t.Error("the shapes do not pulse once shown")
+	}
+	settleScmPanels(t, hs)
+	for _, r := range a.scmRows() {
+		if r.panel != nil && r.panel.kind == "shape" {
+			t.Fatalf("a shape stays once the commits came: %s", r.key)
+		}
+	}
+	// The commits that came fade in.
+	hs.tt.Advance(motionEnter)
+	if !quiet(hs) {
+		t.Error("frames are drawn once the commits came")
+	}
+}

@@ -1486,10 +1486,11 @@ func (a *app) refreshDiffFile(v *diffView, f *diffFile) bool {
 		}
 		unified, pairs := lineRows(oldLines, newLines, hunks)
 		widest := 0
+		maxColsPerByte := max(2, tabWidth())
 		for _, ls := range [][]string{oldLines, newLines} {
 			for _, l := range ls {
-				if len(l) > widest {
-					widest = max(widest, columns(clipLine(l)))
+				if len(l)*maxColsPerByte > widest {
+					widest = max(widest, displayColumns(clipLine(l)))
 				}
 			}
 		}

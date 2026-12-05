@@ -6,6 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"mayoi/locales"
 )
 
 // showTree spells the rows of a tree of files, a folder's name ending in
@@ -167,4 +171,72 @@ func (a *app) columnTabDiff() *diffView {
 		return t.diff
 	}
 	return nil
+}
+
+// While a commit's files are read, the rows under it are shapes of file
+// rows, which say what they wait for, pulse once readingShows passed, are
+// still under Reduce Motion, and give their places to the files as they
+// come, after which no frame is drawn for them.
+func TestCommitFilesWaitInShapes(t *testing.T) {
+	hs := newHarness(t, true)
+	git := hs.gitRepo()
+	a := hs.a
+	os.WriteFile(hs.path("notes.txt"), []byte("notes\n"), 0o644)
+	git("add", ".")
+	git("commit", "-q", "-m", "second")
+	a.run("view.scm")
+	hs.settleGit()
+	ctx := a.repository()
+	cm := a.git.history[0]
+	ctx.toggleCommitOpen(cm)
+	for range 100 {
+		hs.settle()
+		if r := ctx.scm.commitFiles[cm.Hash]; r != nil && !r.loading {
+			break
+		}
+	}
+	read := *ctx.scm.commitFiles[cm.Hash]
+	ctx.scm.commitFiles[cm.Hash] = &commitFilesRead{loading: true}
+	ctx.scm.commitsGen++
+	shapes := 0
+	for _, r := range a.scmRows() {
+		if _, ok := commitFileShape(r); ok && r.under != nil {
+			shapes++
+			if r.note != locales.Loading() {
+				t.Errorf("a shape is labeled %q", r.note)
+			}
+		}
+	}
+	if shapes != commitFileShapes {
+		t.Fatalf("%d shapes of file rows, want %d", shapes, commitFileShapes)
+	}
+	step(hs.tt)
+	if !hs.tt.HasText(locales.Loading()) {
+		t.Fatalf("the shapes do not say the files are read: %q", hs.tt.Texts())
+	}
+	hs.tt.Advance(readingShows)
+	step(hs.tt)
+	if !hs.tt.FramePending() {
+		t.Error("the shapes do not pulse once shown")
+	}
+	hs.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if !quiet(hs) {
+		t.Error("the shapes move under Reduce Motion")
+	}
+	hs.tt.SetPreferences(ui.Preferences{})
+	step(hs.tt)
+	ctx.scm.commitFiles[cm.Hash] = &read
+	ctx.scm.commitsGen++
+	hs.settle()
+	for _, r := range a.scmRows() {
+		if _, ok := commitFileShape(r); ok {
+			t.Fatalf("a shape stays once the files came: %s", r.key)
+		}
+	}
+	if !hs.tt.HasText("notes.txt") {
+		t.Fatalf("the files do not show: %q", hs.tt.Texts())
+	}
+	if !quiet(hs) {
+		t.Error("frames are drawn once the files came")
+	}
 }

@@ -9,6 +9,7 @@ needs a `## <version>` section here, or its build fails.
 - **Settings → General → Open at Launch** can start Mayoi on the welcome page instead of reopening every window.
 - **Go → Back** returns from a followed note link to where you were, in source, Live Preview or Reading view.
 - While the branch, worktree and pull request pickers, checks or a branch's commits load, row shapes hold their place.
+- A commit's files, the Repository panel's branches and remotes, and breadcrumb folders load in row shapes, not a word.
 - While **Remote SSH** lists a host's folders, folder shapes hold their place, and quick reads show no spinner.
 - A plugin's sidebar view shows row shapes while its plugin starts, and if it fails, says why with a way to retry.
 - The sidebar view of a plugin you turned off names the plugin and says it is off, beside **Turn On**.

@@ -23,6 +23,8 @@ type branchPicker struct {
 	sel      int
 	moved    bool
 	loading  bool
+	// readingAt is when the box first showed that it reads.
+	readingAt time.Time
 	// branches are those read when the box opened, names their names, and
 	// results those the query matches.
 	branches []git.Branch
@@ -254,7 +256,7 @@ func (a *gitContext) branchPickerView(c *ui.Context) {
 						}
 					})
 				case b.loading:
-					ui.Text(c, locales.BranchReading()).FontSize(13).TextColor(p.muted).Padding(12, 16)
+					a.branchShapes(c, readingShown(c, &b.readingAt, true))
 				default:
 					ui.Text(c, locales.BranchNoMatches()).FontSize(13).TextColor(p.muted).Padding(12, 16)
 				}
@@ -269,6 +271,24 @@ func (a *gitContext) branchPickerView(c *ui.Context) {
 				a.closeBranchPicker()
 			}
 		})
+	})
+}
+
+// branchShapes stand for the rows of the box while it reads the branches,
+// each where the real one comes: the row that creates a branch, the line
+// under it, the heading of the local branches, and a few branches.
+func (a *gitContext) branchShapes(c *ui.Context, shown bool) {
+	p := a.app.pal
+	ui.Column(c.Key("branch-shapes")).Padding(6).Label(locales.BranchReading()).Children(func() {
+		a.app.shapeRow(c, 0, shapeDetailAtEnd, shown)
+		line := ui.Box(c).Height(1).Margin(4, 6)
+		if shown {
+			line.Background(p.border)
+		}
+		a.app.shapeLine(c, 11.5, 18, 6, 1, shown).Padding(6, 10, 2, 10)
+		for k := range 4 {
+			a.app.shapeRow(c, k+2, shapeDetailUnder, shown)
+		}
 	})
 }
 
@@ -382,5 +402,94 @@ func (a *gitContext) branchRow(c *ui.Context, ch branchChoice, i int) {
 			info = slices.DeleteFunc(info, func(s string) bool { return s == "" })
 			ui.Text(c, strings.Join(info, " • ")).FontSize(12).TextColor(p.faint).SingleLine()
 		})
+	})
+}
+
+// readingShown reports whether a read, which reading says runs, has run
+// for readingShows: at is when the first frame saw it, and is cleared once
+// it ends. Until then the frame that shows it is asked for, so a read that
+// ends sooner, as most do, shows nothing that flickers.
+func readingShown(c *ui.Context, at *time.Time, reading bool) bool {
+	if !reading {
+		*at = time.Time{}
+		return false
+	}
+	now := c.Now()
+	if at.IsZero() {
+		*at = now
+	}
+	if wait := readingShows - now.Sub(*at); wait > 0 {
+		c.After(wait)
+		return false
+	}
+	return true
+}
+
+// shapeWidths are how much of its line each shape of a row takes, the
+// k-th row's at k, so that the shapes read as rows of text.
+var shapeWidths = []float32{62, 48, 74, 40, 56, 68}
+
+// shapeLine is a line of text of size in a row of shapes: as tall as one
+// line of that text, with a bar of width, in percent, and height across
+// its middle. The bar shows only once shown, and pulses as the k-th.
+func (a *app) shapeLine(c *ui.Context, size, width, height float32, k int, shown bool) ui.Element {
+	return ui.Row(c).AlignItems(ui.Center).Children(func() {
+		// What sets the line's height: a space of the text's size.
+		ui.Text(c, " ").FontSize(size).Width(0).Role(ui.RoleNone)
+		bar := ui.Box(c).WidthPercent(width).Height(height)
+		if shown {
+			pulseShape(bar, a.pal.text.Alpha(0.07), height/2, k, c.Preferences().ReduceMotion)
+		}
+	})
+}
+
+// shapeLayout is how the shape of a row of a picker lays out what it stands
+// for: its name with its detail after it, with its detail at its end, or
+// with its detail under it.
+type shapeLayout int
+
+const (
+	shapeDetailAfter shapeLayout = iota
+	shapeDetailAtEnd
+	shapeDetailUnder
+)
+
+// shapeRow is the shape of the k-th row of a picker while it reads its
+// rows: its icon, its name and its detail, laid out as how says, at the
+// padding of the row that comes in its place. Blank until shown.
+func (a *app) shapeRow(c *ui.Context, k int, how shapeLayout, shown bool) ui.Element {
+	reduce := c.Preferences().ReduceMotion
+	w := shapeWidths[k%len(shapeWidths)]
+	row := ui.Row(c.Key(k)).Padding(5, 10).Gap(10).AlignItems(ui.Center)
+	row.Children(func() {
+		icon := ui.Box(c).Size(14, 14).Shrink(0)
+		if shown {
+			pulseShape(icon, a.pal.text.Alpha(0.07), 7, k, reduce)
+		}
+		switch how {
+		case shapeDetailUnder:
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				a.shapeLine(c, 13, w, 8, k, shown)
+				a.shapeLine(c, 12, w*0.7, 6, k, shown)
+			})
+		case shapeDetailAtEnd:
+			a.shapeLine(c, 13, w, 8, k, shown).Grow(1).MinWidth(0)
+			a.shapeLine(c, 12, 70, 6, k, shown).Width(90).Shrink(0)
+		default:
+			a.shapeLine(c, 13, 100, 8, k, shown).Width(w * 4).Shrink(1).MinWidth(0)
+			a.shapeLine(c, 12, 100, 6, k, shown).Width(90 - w/2).Shrink(1).MinWidth(0)
+		}
+	})
+	return row
+}
+
+// pickerShapes are the shapes of n rows of a picker, laid out as how and
+// at least minHeight tall as its rows are, in place of its list while it
+// reads them; label says what it reads, for those who do not see them.
+func (a *app) pickerShapes(c *ui.Context, key, label string, n int, how shapeLayout, minHeight float32, shown bool) ui.Element {
+	return ui.Column(c.Key(key)).Label(label).Children(func() {
+		for k := range n {
+			a.shapeRow(c, k, how, shown).MinHeight(minHeight)
+		}
 	})
 }

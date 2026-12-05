@@ -3,6 +3,9 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
@@ -338,6 +341,8 @@ type commitFilesRead struct {
 	files   []git.CommitFile
 	loading bool
 	err     string
+	// readingAt is when its shapes first showed that it reads.
+	readingAt time.Time
 }
 
 // toggleCommitOpen shows the files a commit of the history changed under
@@ -373,7 +378,7 @@ func (a *gitContext) readCommitFiles(cm git.Commit) {
 		defer recoverCrash()
 		files, err := r.CommitFiles(cm)
 		a.app.post(func() {
-			read.loading, read.files = false, files
+			read.loading, read.files, read.readingAt = false, files, time.Time{}
 			if err != nil {
 				read.err = errorLine(err)
 			}
@@ -384,8 +389,8 @@ func (a *gitContext) readCommitFiles(cm git.Commit) {
 
 // commitFileRows adds the rows of the files a commit of the history
 // changed, at at in it, under its row: a tree of their folders or a list
-// by path, as the changes show; or while they are read, or could not be,
-// a row that says so.
+// by path, as the changes show; while they are read, shapes of file rows;
+// or when they could not be, or there are none, a row that says so.
 func (a *gitContext) commitFileRows(rows []scmRow, cm *git.Commit, at int) []scmRow {
 	s := a.scm
 	prefix := "c:" + cm.Hash + ":"
@@ -395,7 +400,13 @@ func (a *gitContext) commitFileRows(rows []scmRow, cm *git.Commit, at int) []scm
 	}
 	switch {
 	case read == nil || read.loading:
-		return note(locales.Loading())
+		// Shapes of file rows while they are read, keyed by their place;
+		// their note is what a screen reader says of them.
+		for k := range commitFileShapes {
+			rows = append(rows, scmRow{group: groupCommits, under: cm, at: at, note: locales.Loading(),
+				key: prefix + "loading:" + strconv.Itoa(k)})
+		}
+		return rows
 	case read.err != "":
 		return note(read.err)
 	case len(read.files) == 0:
@@ -474,7 +485,8 @@ func (a *gitContext) scmCommitFile(c *ui.Context, i int, r scmRow, action *func(
 		gr = &graph[r.at]
 	}
 	lanes := min(graphLanes(graph), graphMaxLanes)
-	tree := a.app.settings.ScmTree && r.note == ""
+	k, shape := commitFileShape(r)
+	tree := a.app.settings.ScmTree && (r.note == "" || shape)
 	row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(22).Padding(0, 4, 0, 6)
 	a.scmFade(c, row, r.key)
 	clicked := row.Clicked()
@@ -513,6 +525,8 @@ func (a *gitContext) scmCommitFile(c *ui.Context, i int, r scmRow, action *func(
 		}
 		inner.Children(func() {
 			switch {
+			case shape:
+				a.commitFileShapeView(c, cm, k, tree)
 			case r.note != "":
 				ui.Text(c, r.note).FontSize(12).TextColor(p.faint).SingleLine().Shrink(1)
 			case r.dir != "":
@@ -540,6 +554,49 @@ func (a *gitContext) scmCommitFile(c *ui.Context, i int, r scmRow, action *func(
 			a.showCommitFile(*cm, r.e.Path, false)
 		}
 	}
+}
+
+// commitFileShapes is how many shapes of file rows a commit shows while
+// its files are read.
+const commitFileShapes = 3
+
+// commitFileShape reports whether a row under a commit is a shape of a
+// file row, and which.
+func commitFileShape(r scmRow) (int, bool) {
+	if r.note == "" {
+		return 0, false
+	}
+	_, k, ok := strings.Cut(r.key, ":loading:")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(k)
+	return n, err == nil
+}
+
+// commitFileShapeView is the k-th shape of a file row of a commit while
+// its files are read: its icon, its name, in a list by path its folder,
+// and the letter of its change, laid out as commitFileLabel lays them.
+// Blank for readingShows, so that a quick read shows nothing; then they
+// pulse until the files come.
+func (a *gitContext) commitFileShapeView(c *ui.Context, cm *git.Commit, k int, tree bool) {
+	read := a.scm.commitFiles[cm.Hash]
+	shown := read != nil && readingShown(c, &read.readingAt, read.loading)
+	bar := a.app.pal.text.Alpha(0.07)
+	reduce := c.Preferences().ReduceMotion
+	w := shapeWidths[k%len(shapeWidths)]
+	pulse := func(e ui.Element, radius float32) {
+		if shown {
+			pulseShape(e, bar, radius, k, reduce)
+		}
+	}
+	pulse(ui.Box(c).Size(14, 14).Shrink(0), 3)
+	pulse(ui.Box(c).Width(w).Height(8).Shrink(0), 4)
+	if !tree {
+		pulse(ui.Box(c).Width(w*1.2).Height(6).Shrink(1).MinWidth(0), 3)
+	}
+	ui.Spacer(c)
+	pulse(ui.Box(c).Size(8, 8).Margin(0, 4, 0, 2).Shrink(0), 2)
 }
 
 // paintGraphThrough paints the lanes of the graph that run on below a

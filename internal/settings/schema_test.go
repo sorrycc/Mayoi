@@ -62,6 +62,12 @@ func TestSetAPreference(t *testing.T) {
 	if p.Set("nope", json.RawMessage(`1`)) == nil || p.Set("vim", json.RawMessage(`"x"`)) == nil {
 		t.Error("set what is not a preference")
 	}
+	if err := p.Set("restoreWindows", json.RawMessage(`"some"`)); err != nil || p.RestoreWindows != "" {
+		t.Errorf("restoreWindows %q, %v", p.RestoreWindows, err)
+	}
+	if err := p.Set("restoreWindows", json.RawMessage(`"none"`)); err != nil || p.RestoreWindows != "none" {
+		t.Errorf("restoreWindows %q, %v", p.RestoreWindows, err)
+	}
 	if got := string(p.Raw("theme")); got != `""` {
 		t.Errorf("theme %s", got)
 	}

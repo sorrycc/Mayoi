@@ -1721,11 +1721,25 @@ func (a *app) floating(c *ui.Context, box ui.Element, dialog bool) ui.Element {
 		s := 0.98 + 0.02*k
 		box.Opacity(k).TransformOrigin(0.5, 0).Scale(s, s)
 	}
-	box.Background(c.Theme().Surface).Border(1, p.border)
-	if dialog && a.settings.Theme == themeClaude {
-		// In the accent, as Claude Code boxes what it asks.
-		box.Border(1, p.accent.Alpha(0.8))
+	box.Background(c.Theme().Surface).Border(1, p.floatBorder(dialog, a.settings.Theme))
+	return p.floatShadow(box, dialog)
+}
+
+// floatBorder is the border of a box that floats over a window of theme:
+// on a dialog of Claude's theme, in the accent, as Claude Code boxes
+// what it asks.
+func (p *palette) floatBorder(dialog bool, theme string) ui.Color {
+	if dialog && theme == themeClaude {
+		return p.accent.Alpha(0.8)
 	}
+	return p.border
+}
+
+// floatShadow gives box the shadow of what floats over a window, as
+// floating does: a dialog's deeper than a smaller box's, and lighter on
+// a light window, where a dark one looks smudged. Every floating box of
+// every window takes its shadow from here.
+func (p *palette) floatShadow(box ui.Element, dialog bool) ui.Element {
 	switch {
 	case dialog && p.dark:
 		box.Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.40))
@@ -1738,6 +1752,21 @@ func (a *app) floating(c *ui.Context, box ui.Element, dialog bool) ui.Element {
 	}
 	return box
 }
+
+// liftShadow is the color of the small shadow, 1 px down and 2 to 3
+// across, under what is lifted off its track rather than floating over
+// the window: a switch's knob, the face of the option chosen. Lighter on
+// a light window, as floatShadow's.
+func (p *palette) liftShadow() ui.Color {
+	if p.dark {
+		return ui.RGBA(0, 0, 0, 0.3)
+	}
+	return ui.RGBA(20, 20, 40, 0.12)
+}
+
+// dialogDim is the color over a window under a dialog that dims it, at
+// in of its fade in.
+func dialogDim(in float32) ui.Color { return ui.RGBA(0, 0, 0, 0.28*in) }
 
 // dialogBack is the layer under a dialog, over the whole window, that
 // the dialog is in. It shows at once, as the

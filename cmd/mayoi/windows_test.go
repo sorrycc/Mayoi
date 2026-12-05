@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"mayoi/internal/cli"
 	"mayoi/internal/remote"
 	"mayoi/internal/settings"
 	"mayoi/internal/workspace"
@@ -27,6 +28,26 @@ func TestSplitPaths(t *testing.T) {
 	}
 	if !slices.Equal(files, []string{filepath.Join(root, "main.go")}) {
 		t.Errorf("files %v", files)
+	}
+}
+
+// restoreWindows "none" starts on the welcome page only when the launch
+// has nothing of its own to open: a folder, a file or a link.
+func TestStartsOnWelcome(t *testing.T) {
+	m := &mayoi{s: settings.Default()}
+	if m.startsOnWelcome(nil) {
+		t.Error("left the windows by default")
+	}
+	m.s.RestoreWindows = "none"
+	if !m.startsOnWelcome(nil) {
+		t.Error("restored the windows")
+	}
+	if m.startsOnWelcome([]string{"/tmp"}) {
+		t.Error("left the windows of a launch with a folder")
+	}
+	m.pendingTargets = []cli.Target{{}}
+	if m.startsOnWelcome(nil) {
+		t.Error("left the windows of a launch with a link")
 	}
 }
 

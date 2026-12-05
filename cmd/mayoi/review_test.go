@@ -675,3 +675,20 @@ func TestReviewGoToRemoved(t *testing.T) {
 		t.Errorf("cursor %d on %v", c, v.rows[max(c, 0)].kind)
 	}
 }
+
+// The note cards of a review and the editor's edges write no color of
+// their own: their shadows come from the palette, lighter on a light
+// window and the theme's own, as floating's do.
+func TestShadowsFromPalette(t *testing.T) {
+	for _, name := range []string{"review.go", "editor.go"} {
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.Contains(line, "ui.RGBA(") {
+				t.Errorf("%s:%d writes a color of its own, not the palette's: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}

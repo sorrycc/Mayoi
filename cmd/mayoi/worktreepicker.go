@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -26,6 +27,8 @@ type worktreePicker struct {
 	sel      int
 	moved    bool
 	loading  bool
+	// readingAt is when the box first showed that it reads.
+	readingAt time.Time
 	// head is the commit the work tree is at when the box opened, which a
 	// worktree created starts from; "" before the first commit.
 	head string
@@ -273,7 +276,8 @@ func (a *gitContext) worktreePickerView(c *ui.Context) {
 						}
 					})
 				case w.loading:
-					ui.Text(c, locales.WorktreeReading()).FontSize(13).TextColor(p.muted).Padding(12, 16)
+					// Most repositories have a worktree or two.
+					a.app.pickerShapes(c, "worktree-shapes", locales.WorktreeReading(), 2, shapeDetailUnder, 0, readingShown(c, &w.readingAt, true)).Padding(6)
 				default:
 					ui.Text(c, locales.WorktreeNoMatches()).FontSize(13).TextColor(p.muted).Padding(12, 16)
 				}

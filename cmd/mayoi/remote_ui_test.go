@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"mayoi/internal/remote"
 	"mayoi/internal/settings"
+	"mayoi/locales"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -244,5 +246,66 @@ func TestFolderBoxKeys(t *testing.T) {
 	hs.settle()
 	if r.query != dir+"/" {
 		t.Fatalf("tab: %q, rows %q", r.query, a.pickRows())
+	}
+}
+
+// TestFolderBoxShapes: while the box reads a folder, it shows shapes of
+// the folders in place of the rows that come, blank for readingShows and
+// then pulsing, still with Reduce Motion; with as many folders as shapes,
+// the footer does not move as they come, and nothing is drawn after.
+func TestFolderBoxShapes(t *testing.T) {
+	hs, c, dir := remoteHarness(t)
+	a := hs.a
+	pick := filepath.ToSlash(filepath.Clean(dir)) + "/pick"
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		if err := c.MkdirAll(pick + "/" + name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.openRemoteFolder()
+	hs.until("the box of the folders", func() bool { return a.remotePick.stage == pickFolder })
+	r := &a.remotePick
+	hs.until("the first listing", func() bool { return !r.listing && r.dir != "" })
+	// The read is held, as a slow host holds it.
+	r.query, r.toEnd = pick+"/", true
+	r.listing, r.listed = true, pick
+	step(hs.tt)
+	label := locales.PickReading(pick)
+	if !hs.tt.HasText(label) {
+		t.Fatalf("the shapes do not say the folder is read: %q", hs.tt.Texts())
+	}
+	if !slices.Equal(a.pickRows(), []string{rowOpen, rowParent}) {
+		t.Fatalf("rows while reading: %q", a.pickRows())
+	}
+	hs.tt.Advance(readingShows)
+	step(hs.tt)
+	if !hs.tt.FramePending() {
+		t.Error("the shapes do not pulse once shown")
+	}
+	footer := locales.PickTabGoesIn()
+	reading, ok := hs.tt.Find(footer)
+	if !ok {
+		t.Fatal("no footer while reading")
+	}
+	hs.tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	step(hs.tt)
+	if !quiet(hs) {
+		t.Error("the shapes move with Reduce Motion")
+	}
+	hs.tt.SetPreferences(ui.Preferences{})
+	r.listing, r.listed = false, ""
+	hs.until("the folders", func() bool { return r.dir == pick })
+	hs.settle()
+	if got := a.pickRows(); len(got) != 7 {
+		t.Fatalf("rows = %q", got)
+	}
+	if hs.tt.HasText(label) {
+		t.Error("the shapes stay once the folders came")
+	}
+	if read, _ := hs.tt.Find(footer); read.Y != reading.Y {
+		t.Errorf("the footer moved from %v to %v as the folders came", reading.Y, read.Y)
+	}
+	if !quiet(hs) {
+		t.Error("frames are drawn once the folders came")
 	}
 }

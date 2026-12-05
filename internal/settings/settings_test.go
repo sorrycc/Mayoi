@@ -230,6 +230,35 @@ func TestSessions(t *testing.T) {
 	}
 }
 
+// A launch on the welcome page lets go of the windows, keeping their
+// folders' sessions, but not of one with an untitled document's text.
+func TestLeaveWindows(t *testing.T) {
+	x, y := filepath.FromSlash("/tmp/x"), filepath.FromSlash("/tmp/y")
+	s := Default()
+	s.AddRecent(x)
+	s.AddRecent(y)
+	folder := s.NewWindow()
+	folder.Folder = x
+	folder.Columns = []Column{{Tabs: []Tab{{File: filepath.Join(x, "a.go")}}}}
+	blank := s.NewWindow()
+	blank.Columns = []Column{{Tabs: []Tab{{File: "/etc/hosts"}}}}
+	untitled := s.NewWindow()
+	untitled.Columns = []Column{{Tabs: []Tab{{Untitled: "1.txt", Number: 1}}}}
+	both := s.NewWindow()
+	both.Folder = y
+	both.Columns = []Column{{Tabs: []Tab{{File: filepath.Join(y, "b.go")}}}, {Tabs: []Tab{{Untitled: "2.txt", Number: 2}}}}
+	s.LeaveWindows()
+	if !slices.Equal(s.Windows, []*Window{both, untitled}) {
+		t.Fatalf("kept %d windows", len(s.Windows))
+	}
+	if ses := s.Sessions[x]; ses == nil || ses.Columns[0].Tabs[0].File != filepath.Join(x, "a.go") {
+		t.Errorf("sessions %v", s.Sessions)
+	}
+	if s.Sessions[y] != nil {
+		t.Error("stashed the session of a window kept")
+	}
+}
+
 // The windows are kept the one focused last first; a new one takes the
 // first ID that is free, and the one that closes lets its own go.
 func TestKeepTheWindowsInOrder(t *testing.T) {

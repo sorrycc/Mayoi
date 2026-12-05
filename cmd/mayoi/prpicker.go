@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
@@ -24,6 +25,8 @@ type prPicker struct {
 	prs     []git.PRListed
 	loading bool
 	err     string
+	// readingAt is when the box first showed that it reads.
+	readingAt time.Time
 }
 
 // prChoice is a row of the box: a pull request listed, or the one of the
@@ -167,8 +170,9 @@ func (a *app) prPickerView(c *ui.Context) {
 				})
 				ui.Scroll(c.Key("pr-results")).MaxHeight(380).Padding(6).Children(func() {
 					switch {
-					case pick.loading && len(choices) == 0:
-						ui.Text(c, locales.PrPickerLoading()).FontSize(13).TextColor(p.muted).Padding(7, 10)
+					case pick.loading:
+						// Shapes of the rows to come follow those already
+						// there: the branch's pull request, or the number typed.
 					case pick.err != "" && len(choices) == 0:
 						ui.Text(c, pick.err).FontSize(13).TextColor(p.muted).Padding(7, 10)
 					case len(choices) == 0:
@@ -199,6 +203,9 @@ func (a *app) prPickerView(c *ui.Context) {
 						if row.Clicked() {
 							open(ch.number)
 						}
+					}
+					if pick.loading {
+						a.pickerShapes(c, "pr-shapes", locales.PrPickerLoading(), max(4-len(choices), 1), shapeDetailAfter, 0, readingShown(c, &pick.readingAt, true))
 					}
 				})
 			})

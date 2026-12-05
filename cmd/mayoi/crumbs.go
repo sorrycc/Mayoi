@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -95,6 +96,9 @@ type crumbsPicker struct {
 	dirs    map[string]bool
 	loading map[string]bool
 	errs    map[string]string
+	// readingAt is when a folder's read first showed, by folder: its
+	// shapes, or its row's word that it reads.
+	readingAt map[string]time.Time
 
 	// heads makes the box the document's headings, as heading crumb at of
 	// the breadcrumbs opened it, in outline.
@@ -131,6 +135,7 @@ func (a *app) openCrumbs(col *column, t *colTab, dir string) {
 		open: true, col: col, tab: t, file: file, dir: dir, gen: k.gen + 1,
 		tree: ui.OutlineState[string]{Indent: treeStep}, sel: -1, focus: true, reveal: reveal,
 		kids: map[string][]string{}, dirs: map[string]bool{dir: true}, loading: map[string]bool{}, errs: map[string]string{},
+		readingAt: map[string]time.Time{},
 	}
 	k.tree.List.Selected = &k.sel
 	a.crumbsLoad(dir)
@@ -153,6 +158,7 @@ func (a *app) crumbsLoad(dir string) {
 				return // another box, or none, since
 			}
 			delete(k.loading, dir)
+			delete(k.readingAt, dir)
 			if err != nil {
 				k.errs[dir] = err.Error()
 				return
@@ -232,7 +238,7 @@ func (a *app) crumbsBox(c *ui.Context, anchor ui.Element) {
 			case k.errs[k.dir] != "":
 				note(locales.RemoteCouldNotRead(filepath.Base(k.dir), k.errs[k.dir]), p.dangerFg)
 			case !read:
-				note(locales.Loading(), p.muted)
+				a.crumbsShapes(c)
 			case len(kids) == 0:
 				note(locales.CrumbsEmpty(), p.muted)
 			default:
@@ -243,6 +249,53 @@ func (a *app) crumbsBox(c *ui.Context, anchor ui.Element) {
 	if !k.open {
 		a.closeCrumbs()
 	}
+}
+
+// crumbsReadingShown reports whether the read of a folder of the box has
+// run for readingShows, as readingShown does.
+func (a *app) crumbsReadingShown(c *ui.Context, dir string) bool {
+	k := &a.crumbs
+	if k.readingAt == nil {
+		k.readingAt = map[string]time.Time{}
+	}
+	at := k.readingAt[dir]
+	shown := readingShown(c, &at, k.loading[dir])
+	k.readingAt[dir] = at
+	return shown
+}
+
+// crumbsShapeRows is how many shapes of rows the box shows while it reads
+// its folder.
+const crumbsShapeRows = 4
+
+// crumbsShapes are the shapes of the rows of the box's tree while it
+// reads its folder: each an arrow's place, an icon and a name, laid out
+// and as tall as the outline's rows, so that the rows take their places.
+// Blank for readingShows, so a folder read sooner shows nothing more;
+// then they pulse until the rows come.
+func (a *app) crumbsShapes(c *ui.Context) {
+	k := &a.crumbs
+	shown := a.crumbsReadingShown(c, k.dir)
+	bar := a.pal.text.Alpha(0.07)
+	reduce := c.Preferences().ReduceMotion
+	t := c.Theme()
+	ui.Column(c.Key("crumbs-shapes")).Label(locales.Loading()).Children(func() {
+		for i := range crumbsShapeRows {
+			pulse := func(e ui.Element, radius float32) {
+				if shown {
+					pulseShape(e, bar, radius, i, reduce)
+				}
+			}
+			// As an outline lays out a row: its padding, gap and arrow.
+			ui.Row(c.Key(i)).AlignItems(ui.Center).Gap(t.Space(1)).Padding(t.Space(1), t.Space(2)).Children(func() {
+				ui.Box(c).Size(t.Space(4), t.Space(4)).Shrink(0)
+				ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(explorerRowH).Children(func() {
+					pulse(ui.Box(c).Size(14, 14).Shrink(0), 3)
+					pulse(ui.Box(c).Width(shapeWidths[i%len(shapeWidths)]*1.2).Height(8).Shrink(1).MinWidth(0), 4)
+				})
+			})
+		}
+	})
 }
 
 // crumbsMaxH is the most the box's tree is tall, before it scrolls.
@@ -309,8 +362,15 @@ func (a *app) crumbsTree(c *ui.Context, kids []string) {
 				ui.Spacer(c)
 				ui.Icon(c, iconX).FontSize(11).TextColor(p.dangerFg).Tooltip(k.errs[path]).Margin(0, 4, 0, 0)
 			case !read:
+				// It says so once the read takes readingShows; its place
+				// is kept from the start, so the name does not narrow
+				// then.
 				ui.Spacer(c)
-				ui.Text(c, locales.Loading()).FontSize(11).TextColor(p.faint).SingleLine().Shrink(0).Margin(0, 4, 0, 0)
+				col := p.faint
+				if !a.crumbsReadingShown(c, path) {
+					col = col.Alpha(0)
+				}
+				ui.Text(c, locales.Loading()).FontSize(11).TextColor(col).SingleLine().Shrink(0).Margin(0, 4, 0, 0)
 			case len(k.kids[path]) == 0:
 				ui.Spacer(c)
 				ui.Text(c, locales.CrumbsEmpty()).FontSize(11).TextColor(p.faint).SingleLine().Shrink(0).Margin(0, 4, 0, 0)

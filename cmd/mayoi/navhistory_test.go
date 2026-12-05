@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -482,4 +484,105 @@ func TestCmdPointerOverName(t *testing.T) {
 		hand(false, "over a word of "+name)
 		hold(0)
 	}
+}
+
+// A link of a note, a Markdown one, a wiki link or one to a heading of
+// the note itself, leaves its place for Go Back, in the way the note
+// showed: Go Back comes back to the caret of its source, or to where its
+// Reading view was, which a closed tab opens again at, and Go Forward
+// goes to the link's note again.
+func TestNavigationAcrossNoteLinks(t *testing.T) {
+	hs := newHarness(t, false)
+	a := hs.a
+	var b strings.Builder
+	b.WriteString("# A\n\n")
+	for i := range 40 {
+		fmt.Fprintf(&b, "Paragraph %d.\n\n", i+1)
+	}
+	b.WriteString("## Links\n\n[B](b.md) and [[b]].\n\n")
+	for i := range 40 {
+		fmt.Fprintf(&b, "Tail %d.\n\n", i+1)
+	}
+	noteA, noteB := hs.path("a.md"), hs.path("b.md")
+	os.WriteFile(noteA, []byte(b.String()), 0o644)
+	os.WriteFile(noteB, []byte("# B\n\nthe other note\n"), 0o644)
+	links := strings.Count(b.String()[:strings.Index(b.String(), "## Links")], "\n")
+	a.openFile(noteA, true)
+	hs.settle()
+	d := a.activeEditor()
+
+	back := func(t *testing.T, name string, line int) {
+		t.Helper()
+		a.navGo(-1)
+		hs.settle()
+		if got, l, _ := caretAt(a); got != name || line >= 0 && l != line {
+			t.Fatalf("back at %s:%d, want %s:%d", got, l, name, line)
+		}
+	}
+	forward := func(t *testing.T, name string) {
+		t.Helper()
+		a.navGo(1)
+		hs.settle()
+		if got, _, _ := caretAt(a); got != name {
+			t.Fatalf("forward at %s, want %s", got, name)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		open func()
+	}{
+		{"Markdown link", func() { a.openLiveDest(d, "b.md") }},
+		{"wiki link", func() { a.openWikiLink(d, wikiLink{target: "b"}) }},
+		{"wiki link to a heading", func() { a.openWikiLink(d, wikiLink{target: "b", heading: "B"}) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a.openFile(noteA, true)
+			hs.place(d, 10, 10)
+			tc.open()
+			hs.settle()
+			if got, _, _ := caretAt(a); got != "b.md" {
+				t.Fatalf("the link opened %s", got)
+			}
+			back(t, "a.md", 2)
+			forward(t, "b.md")
+		})
+	}
+
+	// A heading of the note itself.
+	a.openFile(noteA, true)
+	hs.place(d, 0, 0)
+	a.openWikiLink(d, wikiLink{heading: "Links"})
+	hs.settle()
+	if _, l, _ := caretAt(a); l != links {
+		t.Fatalf("the heading's link went to line %d, want %d", l, links)
+	}
+	back(t, "a.md", 0)
+	forward(t, "a.md")
+
+	// From the Reading view, whose tab closes before Go Back.
+	a.openFile(noteA, true)
+	a.setMarkdownMode("reading")
+	hs.settle()
+	a.markdownAt(d, "Links")
+	hs.settle()
+	if err := hs.tt.Click("Open link b.md"); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+	if got, _, _ := caretAt(a); got != "b.md" {
+		t.Fatalf("the Reading view's link opened %s", got)
+	}
+	col := a.column()
+	a.closeTab(col.tabs[col.showingFile(noteA)], nil, nil)
+	hs.settle()
+	a.navGo(-1)
+	hs.settle()
+	e := a.activeEditor()
+	if e == nil || e.path != noteA || markdownMode(e) != "reading" {
+		t.Fatalf("back in %v", e)
+	}
+	if top := int(e.preview.markdown.sync.top); top != links {
+		t.Fatalf("the Reading view is back at line %d, want %d", top, links)
+	}
+	forward(t, "b.md")
 }

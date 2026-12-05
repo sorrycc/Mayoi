@@ -468,7 +468,7 @@ func (a *app) followWikiLink(d *editor) {
 func (a *app) openWikiLink(d *editor, l wikiLink) {
 	path := d.path
 	if l.target == "" {
-		a.openMarkdownAt(path, l.heading)
+		a.navLink(d, path, func() { a.openMarkdownAt(path, l.heading) })
 		return
 	}
 	workspace := a.folder()
@@ -498,11 +498,11 @@ func (a *app) openWikiLink(d *editor, l wikiLink) {
 				}
 				a.indexRead.Invalidate()
 				a.indexed = time.Time{}
-				a.openFile(file, true)
+				a.navLink(d, file, func() { a.openFile(file, true) })
 			case l.heading != "" && isMarkdownPath(file):
 				a.openLinkedMarkdownAt(d, file, l.heading)
 			default:
-				a.openLinkedFile(d, file)
+				a.navLink(d, file, func() { a.openLinkedFile(d, file) })
 			}
 		})
 	})

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -397,6 +398,55 @@ func TestHCKill(t *testing.T) {
 	hs.settle()
 	if kill := f.ran("kill"); len(kill) != 1 {
 		t.Errorf("closing the window ran %q", kill)
+	}
+}
+
+// A terminal of herdr-core closed keeps, to open again, the folder hc says
+// its shell is in, asked before the shell ends. One of another machine
+// isn't asked, as that would wait on the machine.
+func TestHCClosedDir(t *testing.T) {
+	hs := newHarness(t, true)
+	a := hs.a
+	deep := hs.path("deep")
+	f := useFakeHC(t, func(args []string) ([]byte, error) {
+		if args[0] == "get" {
+			return json.Marshal(map[string]any{"cwd": a.root, "foreground": map[string]string{"cwd": deep}})
+		}
+		return []byte("{}"), nil
+	})
+	closeTab := func(addr string) {
+		s := hcSession(t, a, addr)
+		a.panelTerm = nil
+		a.terminalTab(a.column(), 0, s, false)
+		a.closeTab(s.tab, nil, nil)
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if slices.ContainsFunc(f.ran("kill"), func(c []string) bool { return c[len(c)-1] == addr }) {
+				break
+			}
+		}
+		hs.settle()
+	}
+	closeTab("t4")
+	var ran []string
+	f.mu.Lock()
+	for _, c := range f.calls {
+		ran = append(ran, c[0]+" "+c[len(c)-1])
+	}
+	f.mu.Unlock()
+	if !slices.Equal(ran, []string{"get t4", "kill t4"}) {
+		t.Fatalf("closing ran %q", ran)
+	}
+	if c := a.closed[len(a.closed)-1]; c.termDir != deep || c.termStart != a.root {
+		t.Errorf("kept %q, started in %q", c.termDir, c.termStart)
+	}
+	closeTab("box/t5")
+	for _, c := range f.ran("get") {
+		if c[len(c)-1] == "box/t5" {
+			t.Error("asked another machine for the folder")
+		}
+	}
+	if c := a.closed[len(a.closed)-1]; c.termDir != a.root {
+		t.Errorf("another machine's kept %q", c.termDir)
 	}
 }
 

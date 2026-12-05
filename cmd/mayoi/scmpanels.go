@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +60,9 @@ type scmPanels struct {
 	remotes       []git.Remote
 	closed        map[string]bool
 	logs          map[string]*scmPanelLog
+	// readingAt is when the shapes of its branches or remotes first
+	// showed that it reads them.
+	readingAt time.Time
 }
 type scmPanelLog struct {
 	from, to        string
@@ -67,12 +71,15 @@ type scmPanelLog struct {
 	loaded, loading bool
 	err             string
 	request         *int
+	// readingAt is when its rows first showed that it reads.
+	readingAt time.Time
 }
 type scmPanelRow struct {
 	kind, label, detail string
 	branch              *git.Branch
 	remote              *git.Remote
 	log                 string
+	shape               int // which of the shapes of a log it is
 }
 
 func (a *gitContext) invalidateScmPanels() {
@@ -146,7 +153,7 @@ func (a *gitContext) refreshScmPanels() {
 			if a.git.repo != repo || p.repo != repo || p.key != key || p.request != request {
 				return
 			}
-			p.loading = false
+			p.loading, p.readingAt = false, time.Time{}
 			if err != nil {
 				p.err = err.Error()
 			} else {
@@ -229,23 +236,40 @@ func (a *gitContext) scmPanelRows(rows []scmRow) []scmRow {
 		return rows
 	}
 	addStatus := func(key string, depth int) {
-		label, kind := locales.Loading(), "status"
-		if p.err != "" {
+		label, kind := locales.PanelNoBranches(), "status"
+		switch {
+		case p.err != "":
 			label, kind = locales.PanelReadRefsFailed(), "retry"
-		} else if p.loaded && (key != "remotes" || p.remotesLoaded) {
-			label = locales.PanelNoBranches()
-			if key == "remotes" {
-				label = locales.PanelNoRemotes()
-				kind = "addRemote"
+		case !p.loaded || key == "remotes" && !p.remotesLoaded:
+			// Shapes of its rows while it reads them, as a log's commits.
+			for k := range scmPanelShapes {
+				r := panelRow("shape", key+":loading:"+strconv.Itoa(k), locales.Loading(), "", depth)
+				r.panel.shape = k
+				rows = append(rows, r)
 			}
+			return
+		case key == "remotes":
+			label, kind = locales.PanelNoRemotes(), "addRemote"
 		}
 		rows = append(rows, panelRow(kind, key+":status", label, p.err, depth))
 	}
-	addLog := func(key, from, to string, depth int) {
+	// addLog adds the commits of a log; expect is how many it has, when the
+	// branch says, else 0.
+	addLog := func(key, from, to string, depth, expect int) {
 		l := a.panelLog(key, from, to)
 		switch {
 		case l.loading && !l.loaded:
-			rows = append(rows, panelRow("status", key+":loading", locales.PanelLoadingCommits(), "", depth))
+			// Shapes of commit rows while it reads: as many as it has, up
+			// to a few, so that fewer rows move as the commits come.
+			n := scmPanelShapes
+			if expect > 0 {
+				n = min(expect, n)
+			}
+			for k := range n {
+				r := panelRow("shape", key+":loading:"+strconv.Itoa(k), locales.PanelLoadingCommits(), "", depth)
+				r.panel.log, r.panel.shape = key, k
+				rows = append(rows, r)
+			}
 		case l.err != "":
 			r := panelRow("retryLog", key+":error", locales.PanelReadCommitsFailed(), l.err, depth)
 			r.panel.log = key
@@ -296,11 +320,11 @@ func (a *gitContext) scmPanelRows(rows []scmRow) []scmRow {
 					q.panel.log = k
 					rows = append(rows, q)
 					if !p.closed[k] {
-						addLog(k, from, to, depth+2)
+						addLog(k, from, to, depth+2, n)
 					}
 				}
 			}
-			addLog(key+":history", "", panelRef(*b), depth+1)
+			addLog(key+":history", "", panelRef(*b), depth+1, 0)
 		}
 	}
 	// Branches default closed; opening a branch is the first read of its log.
@@ -495,8 +519,16 @@ func (a *gitContext) scmPanelTabsView(c *ui.Context, r scmRow, action *func()) {
 }
 
 func (a *gitContext) scmPanelRowView(c *ui.Context, r scmRow, action *func()) {
-	if r.panel.kind == "tabs" {
+	switch r.panel.kind {
+	case "tabs":
 		a.scmPanelTabsView(c, r, action)
+		return
+	case "shape":
+		if r.panel.log == "" {
+			a.scmPanelRefShape(c, r)
+		} else {
+			a.scmPanelShape(c, r)
+		}
 		return
 	}
 	p := a.app.pal
@@ -676,6 +708,57 @@ func (a *gitContext) scmPanelRowView(c *ui.Context, r scmRow, action *func()) {
 	if clicked && *action == nil && !buttonHovered {
 		*action = func() { a.activateScmPanelRow(r) }
 	}
+}
+
+// scmPanelShapes is how many shapes of commit rows a log shows at most
+// while it reads its commits.
+const scmPanelShapes = 3
+
+// scmPanelShape is the shape of a commit row while its log reads: its
+// author's picture and its subject, at the commit's indent, blank for
+// readingShows and then pulsing.
+func (a *gitContext) scmPanelShape(c *ui.Context, r scmRow) {
+	l := a.scm.panels.logs[r.panel.log]
+	shown := l != nil && readingShown(c, &l.readingAt, l.loading)
+	bar := a.app.pal.text.Alpha(0.07)
+	reduce := c.Preferences().ReduceMotion
+	k := r.panel.shape
+	row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(scmRowHeight).Padding(0, 4, 0, scmPanelContentIndent(r.depth))
+	row.Children(func() {
+		avatar := ui.Box(c).Size(15, 15).Shrink(0)
+		subject := ui.Box(c).WidthPercent(shapeWidths[k%len(shapeWidths)]).Height(7).Shrink(1).MinWidth(0)
+		ui.Spacer(c)
+		when := ui.Box(c).Size(22, 6).Shrink(0)
+		if shown {
+			pulseShape(avatar, bar, 7.5, k, reduce)
+			pulseShape(subject, bar, 3.5, k, reduce)
+			pulseShape(when, bar, 3, k, reduce)
+		}
+	})
+}
+
+// scmPanelRefShape is the shape of a branch's or a remote's row while
+// the panel reads them: its arrow's place, its icon, its name and its
+// detail, at the row's indent and height, blank for readingShows and then
+// pulsing.
+func (a *gitContext) scmPanelRefShape(c *ui.Context, r scmRow) {
+	p := &a.scm.panels
+	shown := readingShown(c, &p.readingAt, !p.loaded || p.tab == scmRemotesTab && !p.remotesLoaded)
+	bar := a.app.pal.text.Alpha(0.07)
+	reduce := c.Preferences().ReduceMotion
+	k := r.panel.shape
+	w := shapeWidths[k%len(shapeWidths)]
+	pulse := func(e ui.Element, radius float32) {
+		if shown {
+			pulseShape(e, bar, radius, k, reduce)
+		}
+	}
+	ui.Row(c).Grow(1).Gap(5).AlignItems(ui.Center).Height(22).Padding(0, 4, 0, scmPanelIndent(r.depth)).Children(func() {
+		ui.Box(c).Size(12, 12).Shrink(0) // where its arrow goes
+		pulse(ui.Box(c).Size(13, 13).Shrink(0), 6.5)
+		pulse(ui.Box(c).Width(w).Height(7).Shrink(1).MinWidth(0), 3.5)
+		pulse(ui.Box(c).Width(w*0.6).Height(6).Shrink(1).MinWidth(0), 3)
+	})
 }
 
 func (a *gitContext) scmPanelMenu(m *ui.Menu, r scmRow, action *func()) {

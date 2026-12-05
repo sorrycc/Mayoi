@@ -37,6 +37,8 @@ type checksPicker struct {
 	checks []git.Check
 	poll   bg.Poller[checksAsked]
 	err    string
+	// readingAt is when the box first showed that it reads them.
+	readingAt time.Time
 }
 
 // checksAsked is what gh was asked the checks of: a pull request, or a
@@ -313,10 +315,12 @@ func (a *app) prChecksView(c *ui.Context) {
 						}
 					}
 				})
+				shown := readingShown(c, &pick.readingAt, pick.poll.Running() && len(pick.checks) == 0)
 				ui.Scroll(c.Key("checks-results")).MaxHeight(380).Padding(6).Children(func() {
 					switch {
 					case pick.poll.Running() && len(pick.checks) == 0:
-						ui.Text(c, locales.ChecksLoading()).FontSize(13).TextColor(p.muted).Padding(7, 10)
+						// As tall as the rows of checks that come.
+						a.pickerShapes(c, "checks-shapes", locales.ChecksLoading(), 4, shapeDetailAfter, 30, shown)
 					case pick.err != "" && len(pick.checks) == 0:
 						ui.Text(c, pick.err).FontSize(13).TextColor(p.muted).Padding(7, 10)
 					case len(pick.checks) == 0:

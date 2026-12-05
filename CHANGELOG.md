@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- **Go → Back** returns from a followed note link to where you were, in source, Live Preview or Reading view.
 - Reopening a closed terminal (⇧⌘T) starts a new shell in the folder it was last in, keeping the name you gave it.
 - On Windows, opening the SSH host picker no longer flashes terminal windows.
 - Saving from an editable diff now applies format-on-save, save code actions and whitespace trimming.

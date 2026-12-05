@@ -2414,11 +2414,29 @@ func (a *app) markdownLink(c *ui.Context, m *markdownPreview, path, dest string,
 	case remote:
 		return e.OnClick(func() { c.OpenURL(dest) })
 	case heading >= 0:
-		return e.OnClick(func() { m.list.ScrollTo(heading, ui.Start) })
+		return e.OnClick(func() {
+			a.navLink(a.previewEditor(m), path, func() { m.list.ScrollTo(heading, ui.Start) })
+		})
 	case err == nil && u.Fragment != "" && isMarkdownPath(local):
-		return e.OnClick(func() { a.openMarkdownAt(local, u.Fragment) })
+		return e.OnClick(func() { a.navLink(a.previewEditor(m), local, func() { a.openMarkdownAt(local, u.Fragment) }) })
 	}
-	return e.OnClick(func() { a.openFile(local, true) })
+	return e.OnClick(func() { a.navLink(a.previewEditor(m), local, func() { a.openFile(local, true) }) })
+}
+
+// previewEditor is the editor whose Reading view m is, nil for none: a
+// link clicked in it leaves a place there for Go Back.
+func (a *app) previewEditor(m *markdownPreview) *editor {
+	if m == nil {
+		return nil
+	}
+	for _, col := range a.cols {
+		for _, t := range col.tabs {
+			if t.ed != nil && t.ed.preview != nil && t.ed.preview.markdown == m {
+				return t.ed
+			}
+		}
+	}
+	return nil
 }
 
 // openMarkdownAt shows a note at a heading, as a link to note#heading
@@ -2431,8 +2449,10 @@ func (a *app) openMarkdownAt(path, heading string) {
 // openLinkedMarkdownAt is openMarkdownAt for a link of the note in
 // editor from, which opens as openLinkedFile does.
 func (a *app) openLinkedMarkdownAt(from *editor, path, heading string) {
-	a.openLinkedFile(from, path)
-	a.landMarkdownAt(path, heading)
+	a.navLink(from, path, func() {
+		a.openLinkedFile(from, path)
+		a.landMarkdownAt(path, heading)
+	})
 }
 
 // landMarkdownAt takes the note just opened at path to a heading.
@@ -3010,11 +3030,13 @@ func (a *app) markdownRow(c *ui.Context, v *viewer, i int, width float32, font u
 					file, heading := b.file, b.heading
 					ui.Row(c).AlignItems(ui.Center).Gap(size * 0.35).Height(size * lh * 0.9).Cursor(ui.CursorPointer).Unselectable().
 						OnClick(func() {
-							if heading != "" {
-								a.openMarkdownAt(file, heading)
-							} else {
-								a.openFile(file, true)
-							}
+							a.navLink(a.previewEditor(m), file, func() {
+								if heading != "" {
+									a.openMarkdownAt(file, heading)
+								} else {
+									a.openFile(file, true)
+								}
+							})
 						}).
 						Children(func() {
 							ui.Icon(c, iconFileText).FontSize(size * 0.85).TextColor(p.faint)

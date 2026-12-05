@@ -742,8 +742,11 @@ func (a *app) saveDocElse(d *document, then, cancelled func()) {
 // formatOnSaveLimit bounds save actions and formatting before writing the current text.
 const formatOnSaveLimit = 1500 * time.Millisecond
 
-// docEditor is an editor of a document, the one shown first, nil for none.
+// docEditor is an editor of a document, preferring the active view, nil for none.
 func (a *app) docEditor(d *document) *editor {
+	if ed := a.activeDiffEditor(); ed != nil && ed.document == d {
+		return ed
+	}
 	if t := a.activeTab(); t != nil && t.ed != nil && t.ed.document == d {
 		return t.ed
 	}
@@ -751,6 +754,14 @@ func (a *app) docEditor(d *document) *editor {
 		for _, t := range col.tabs {
 			if t.ed != nil && t.ed.document == d {
 				return t.ed
+			}
+			if t.diff == nil {
+				continue
+			}
+			for _, e := range t.diff.edits {
+				if e.doc == d {
+					return e.ed
+				}
 			}
 		}
 	}
@@ -765,6 +776,10 @@ func (a *app) saveActive() {
 	}
 	if t != nil && t.merge != nil {
 		a.saveMerge(t.merge)
+		return
+	}
+	if d := a.activeDiffEditor(); d != nil {
+		a.saveDoc(d.document, nil)
 		return
 	}
 	if d := a.activeEditor(); d != nil {
@@ -1019,18 +1034,32 @@ func (a *app) refreshIgnored() {
 		return
 	}
 	key := a.folderKey()
+	roots := a.ignoredRoots(key)
 	if !a.ignoredRead.Start(key) {
 		return
 	}
 	bg.Go(func() {
 		defer recoverCrash()
-		ignored := workspace.Ignored(key.root)
+		ignored := workspace.Ignored(roots...)
 		a.post(func() {
 			if a.ignoredRead.Done(key) && a.folderKey() == key {
 				a.ignored = ignored
 			}
 		})
 	})
+}
+
+// ignoredRoots are the work trees whose ignored files the tree dims: the
+// folder's own, and those found in a folder that is no work tree itself
+// (#17), which source control has discovered by then.
+func (a *app) ignoredRoots(key folderKey) []string {
+	roots := []string{key.root}
+	for _, ctx := range a.repositories.contexts {
+		if r := ctx.git.repo; r != nil && !slices.Contains(roots, r.Root) {
+			roots = append(roots, r.Root)
+		}
+	}
+	return roots
 }
 
 // folderKey names the folder as it was opened: opened again, it is

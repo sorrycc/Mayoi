@@ -182,8 +182,10 @@ func (a *app) openLivePath(d *editor, p string) {
 // openLinkedPathAt opens file, as openLinkedFile does for a link of the
 // note in editor from, at line and col when line is set.
 func (a *app) openLinkedPathAt(from *editor, file string, line, col int) {
-	a.openLinkedFile(from, file)
-	if d := a.activeEditor(); line > 0 && d != nil && d.path == file {
-		a.goToLine(line, col)
-	}
+	a.navLink(from, file, func() {
+		a.openLinkedFile(from, file)
+		if d := a.activeEditor(); line > 0 && d != nil && d.path == file {
+			a.goToLine(line, col)
+		}
+	})
 }

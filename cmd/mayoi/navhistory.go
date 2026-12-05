@@ -9,16 +9,22 @@ import (
 )
 
 // Go Back and Go Forward: the places that jumps to other places left, as
-// Go to Definition and opening a diagnostic do, in the files of a window's
-// folder, from one file to another and from column to column. Vim's ⌃O
-// and ⌃I keep their own list, of the places in a file.
+// Go to Definition, opening a diagnostic and following a link of a note
+// do, in the files of a window's folder, from one file to another and
+// from column to column. Vim's ⌃O and ⌃I keep their own list, of the
+// places in a file.
 
 // navPlace is a place the caret was: an offset of a file, which the edits
-// of its document move while it is open, and the column it was in.
+// of its document move while it is open, and the column it was in. A
+// note's place has how it showed too: in its Reading view, the offset is
+// of the line at its top, as far into it as frac, or markdownEnd at the
+// end.
 type navPlace struct {
 	path string
 	at   int
-	col  int // the column's id
+	col  int    // the column's id
+	mode string // markdownMode's, "reading" only for a note's Reading view
+	frac float32
 }
 
 // navHistory are the places jumps left, the oldest first; at is the one
@@ -33,8 +39,11 @@ const navMax = 100
 
 // navHere is the place of the caret in the editor that has the keyboard,
 // nil when it shows no file.
-func (a *app) navHere() *navPlace {
-	d := a.activeEditor()
+func (a *app) navHere() *navPlace { return a.navAt(a.activeEditor()) }
+
+// navAt is the place editor d shows, nil when it shows no file: its
+// caret, or the top of a note's Reading view, which the caret is not in.
+func (a *app) navAt(d *editor) *navPlace {
 	if d == nil || d.path == "" || d.unread() {
 		return nil
 	}
@@ -42,7 +51,40 @@ func (a *app) navHere() *navPlace {
 	if col == nil {
 		return nil
 	}
-	return &navPlace{path: d.path, at: min(d.sel[1], d.buf.Snapshot().Len()), col: col.id}
+	snap := d.buf.Snapshot()
+	p := &navPlace{path: d.path, at: min(d.sel[1], snap.Len()), col: col.id, mode: markdownMode(d)}
+	if p.mode != "reading" {
+		return p
+	}
+	m := d.preview.markdown
+	switch {
+	case m == nil:
+		// A preview of another kind, which the text shows the place of.
+		p.mode = ""
+	case m.lines == 0:
+		// Not laid out yet: at the caret's line, which it opened at.
+	case m.sync.top == markdownEnd:
+		p.at, p.frac = snap.Len(), markdownEnd
+	default:
+		line := min(int(m.sync.top), snap.LineCount()-1)
+		p.at, _ = snap.LineRange(line)
+		p.frac = m.sync.top - float32(line)
+	}
+	return p
+}
+
+// navLink follows a link of the note in editor from, as open does, and
+// keeps the place it left for Go Back when it lands: in the file at path,
+// or at a heading of the note itself, in whichever column.
+func (a *app) navLink(from *editor, path string, open func()) {
+	p := a.navAt(from)
+	open()
+	if p == nil {
+		return
+	}
+	if d := a.activeEditor(); sameDocumentPath(path, p.path) || d != nil && sameDocumentPath(d.path, path) {
+		a.navPush(p)
+	}
 }
 
 // navDoc is the document open at a place's file, nil for none.
@@ -151,7 +193,13 @@ func (a *app) navOpen(p *navPlace) bool {
 			col = c
 		}
 	}
-	a.openText(func() { a.openFileIn(col, col.active+1, p.path, true) })
+	open := func() { a.openFileIn(col, col.active+1, p.path, true) }
+	if p.mode == "reading" {
+		// Into its Reading view, which a tab showing it keeps.
+		open()
+	} else {
+		a.openText(open)
+	}
 	d := a.activeEditor()
 	if d == nil || d.path != p.path {
 		return false
@@ -159,7 +207,26 @@ func (a *app) navOpen(p *navPlace) bool {
 	// A file opened again is a new document, whose edits move it now.
 	a.navTrack(p, true)
 	d.whenRead(func(ed *editor) {
-		at := min(p.at, ed.buf.Snapshot().Len())
+		snap := ed.buf.Snapshot()
+		at := min(p.at, snap.Len())
+		if p.mode == "reading" && isMarkdown(ed.document) {
+			if ed.preview == nil {
+				ed.live = true
+				a.setPreview(ed, true)
+			}
+			if v := ed.preview; v != nil && v.markdown != nil {
+				m, place := v.markdown, p.frac
+				if place != markdownEnd {
+					place += float32(snap.LineAt(at))
+				}
+				m.sync.want, m.sync.placing, m.sync.tries = place, true, 0
+				a.invalidate()
+				return
+			}
+		}
+		if live := p.mode == "live"; isMarkdown(ed.document) && ed.live != live {
+			a.setLive(ed, live)
+		}
 		ed.selectRange(at, at, true)
 		ed.lightLanding()
 	})

@@ -717,6 +717,7 @@ func TestDraggingTerminals(t *testing.T) {
 	}
 	hs := newHarness(t, true)
 	a, tt := hs.a, hs.tt
+	a.settings.TerminalLocation = ""
 	a.openFile(hs.path("main.go"), true)
 	a.run("view.terminal")
 	a.run("view.newTerminal")

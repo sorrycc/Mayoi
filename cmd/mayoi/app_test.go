@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"mayoi/internal/bg"
 	"mayoi/internal/mon"
+	"mayoi/internal/remote"
 	"mayoi/internal/settings"
 	"os"
 	"path/filepath"
@@ -223,6 +224,7 @@ type harness struct {
 	h    *fakeHost
 	tt   *ui.Tester
 	root string
+	dark bool
 	// held counts the background work a test holds on purpose, which
 	// settle does not wait for.
 	held int64
@@ -240,7 +242,7 @@ func newHarness(t testing.TB, dark bool) *harness {
 	a := newApp(h, s, w)
 	tt := ui.NewTester(a.view, 1200, 760)
 	tt.SetDark(dark)
-	hs := &harness{t: t, a: a, h: h, tt: tt, root: root}
+	hs := &harness{t: t, a: a, h: h, tt: tt, root: root, dark: dark}
 	t.Cleanup(hs.close)
 	hs.settle()
 	return hs
@@ -1041,6 +1043,7 @@ func TestPanelWithTerminal(t *testing.T) {
 	}
 	hs := newHarness(t, true)
 	a, tt := hs.a, hs.tt
+	a.settings.TerminalLocation = ""
 	a.openFile(hs.path("main.go"), true)
 	a.run("view.terminal")
 	hs.settle()
@@ -1444,21 +1447,60 @@ func TestReopenClosedTerminal(t *testing.T) {
 	a.openFile(hs.path("main.go"), true)
 	a.run("view.terminalTab")
 	hs.settle()
+	// Its shell went to a folder further in, and the user renamed it.
+	deep := hs.path("deep/er")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := a.column().tabs[1].term
+	s.term.Feed([]byte("\x1b]7;file://host" + filepath.ToSlash(deep) + "\x07"))
+	s.name = "build"
 	a.activate(a.column(), 0, true)
 	a.closeTab(a.column().tabs[1], nil, nil)
 	hs.settle()
 	a.run("file.reopenClosed")
 	hs.settle()
 	tabs := a.column().tabs
-	if len(tabs) != 2 || tabs[1].term == nil || tabs[1].term.dir != hs.root {
-		t.Errorf("terminal not reopened: %d tabs", len(tabs))
+	if len(tabs) != 2 || tabs[1].term == nil || tabs[1].term.dir != deep || tabs[1].term.name != "build" {
+		t.Fatalf("terminal not reopened in %s as build: %d tabs", deep, len(tabs))
+	}
+	// The folder gone, it opens in the one above.
+	a.closeTab(tabs[1], nil, nil)
+	hs.settle()
+	os.RemoveAll(deep)
+	a.run("file.reopenClosed")
+	hs.settle()
+	if tabs := a.column().tabs; len(tabs) != 2 || tabs[1].term == nil || tabs[1].term.dir != hs.path("deep") {
+		t.Errorf("terminal of a folder gone not reopened above it: %d tabs", len(tabs))
 	}
 	a.closeTerminals()
 }
 
-// With terminalLocation "editor", New Terminal opens a tab of the editor
-// area, while Toggle Terminal still shows the panel. Set back, New
-// Terminal opens in the panel again.
+// A closed terminal opens again in the folder its shell was last in, or
+// where it started; of this machine the nearest one still there, and of a
+// host the one it had, without asking the host.
+func TestClosedDir(t *testing.T) {
+	root := t.TempDir()
+	gone := filepath.Join(root, "a", "b")
+	ssh := remote.Path("box", "/home/me/gone")
+	for _, c := range []struct {
+		dir, start, want string
+	}{
+		{root, "", root},
+		{"", root, root},
+		{gone, root, root},
+		{"", "", "fallback"},
+		{ssh, remote.Path("box", "/home/me"), ssh},
+	} {
+		if got := closedDir(closedTab{termDir: c.dir, termStart: c.start}, "fallback"); got != c.want {
+			t.Errorf("closedDir(%q, %q) = %q, want %q", c.dir, c.start, got, c.want)
+		}
+	}
+}
+
+// By default New Terminal and Open in Terminal open a tab of the editor
+// area, while Toggle Terminal still shows the panel. Set to the panel, New
+// Terminal opens there, and the tabs open before stay where they are.
 func TestTerminalLocation(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts a shell")
@@ -1466,9 +1508,8 @@ func TestTerminalLocation(t *testing.T) {
 	hs := newHarness(t, true)
 	a := hs.a
 	a.openFile(hs.path("main.go"), true)
-	a.run("view.terminalLocation")
-	if a.settings.TerminalLocation != "editor" {
-		t.Fatalf("terminalLocation %q after the toggle", a.settings.TerminalLocation)
+	if a.settings.TerminalLocation != "editor" || !a.commandOn("view.terminalLocation") {
+		t.Fatalf("terminalLocation %q by default", a.settings.TerminalLocation)
 	}
 	a.run("view.newTerminal")
 	hs.settle()
@@ -1490,11 +1531,20 @@ func TestTerminalLocation(t *testing.T) {
 		t.Fatal("Toggle Terminal didn't show the panel")
 	}
 	a.run("view.terminalLocation")
+	if a.settings.TerminalLocation != "" || a.commandOn("view.terminalLocation") {
+		t.Fatalf("terminalLocation %q after the toggle", a.settings.TerminalLocation)
+	}
 	panel := a.panelTerm
 	a.run("view.newTerminal")
 	hs.settle()
-	if a.settings.TerminalLocation != "" || a.panelTerm == panel || len(a.column().tabs) != 3 {
-		t.Errorf("New Terminal with terminalLocation %q: %d tabs", a.settings.TerminalLocation, len(a.column().tabs))
+	if a.panelTerm == panel || len(a.column().tabs) != 3 || a.column().tabs[2].term == nil {
+		t.Errorf("New Terminal in the panel: %d tabs", len(a.column().tabs))
+	}
+	a.run("view.terminalLocation")
+	a.run("view.newTerminal")
+	hs.settle()
+	if len(a.column().tabs) != 4 {
+		t.Errorf("New Terminal toggled back: %d tabs", len(a.column().tabs))
 	}
 	a.closeTerminals()
 }

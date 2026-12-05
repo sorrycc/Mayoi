@@ -5,10 +5,45 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Review comment cards and the editor's edge as text scrolls sideways take the theme's shadow, lighter on light windows.
+- Issue and pull request tabs show their shapes while GitHub is read, and a signed-out gh offers **Sign In…**.
+- Settings menus, toasts and switches cast the editor's shadows, and the Claude theme outlines the shortcut dialog.
+- **Settings → General → Open at Launch** can start Mayoi on the welcome page instead of reopening every window.
+- **Go → Back** returns from a followed note link to where you were, in source, Live Preview or Reading view.
+- While the branch, worktree and pull request pickers, checks or a branch's commits load, row shapes hold their place.
+- A commit's files, the Repository panel's branches and remotes, and breadcrumb folders load in row shapes, not a word.
+- While **Remote SSH** lists a host's folders, folder shapes hold their place, and quick reads show no spinner.
+- A plugin's sidebar view shows row shapes while its plugin starts, and if it fails, says why with a way to retry.
+- The sidebar view of a plugin you turned off names the plugin and says it is off, beside **Turn On**.
+- Reopening a closed terminal (⇧⌘T) starts a new shell in the folder it was last in, keeping the name you gave it.
+- On Windows, opening the SSH host picker no longer flashes terminal windows.
+- Saving from an editable diff now applies format-on-save, save code actions and whitespace trimming.
+- The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
+- Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.
+- Drag the divider in side-by-side diffs to adjust the width of each side.
+
+## 0.23.11
+
+- **Settings** search highlights the words it matched in each setting's name and description.
+- A search in **Settings** that finds nothing offers **Clear Search**, back to the section you were on.
+- A setting's reset button sits beside its modified dot, so its text and control no longer shift.
+- A setting opened from a link now glows briefly with Reduce Motion on too.
+- **Settings** keeps its accent color for changed settings and the focused section; sidebar icons are quieter.
+- A folder's settings say once that settings without a dot use yours, rather than on every row.
+- `Escape` in a setting's control returns to the **Settings** sidebar, or to the search while it shows results.
+- The empty Plugins list now points to the install card below it, not above.
+- New Terminal and **Open in Terminal** now open in the editor area by default; choose Panel in **Settings → Terminal**.
+
+## 0.23.10
+
+- Editable diffs support multiple cursors and selections for typing, deletion and clipboard edits.
+- Fix missing word highlights when the selected word scrolls out of view.
+- A list item no longer turns into a large heading when an empty nested `-` follows it.
 - **Selection → Add Cursor Above** and **Below** copy a selection, keeping its columns across short lines.
 - Plugin formatters can clear a document by returning an empty string.
 - **Selection → Format Document** reports when a language server takes too long to format.
 - A language's `formatOnSave: false` overrides `"*": true`.
+- Choosing adjacent commits in **Source Control** shows every change they made in the preview tab.
 - Multi-selection edits with shorter text no longer leave old characters at the end of a file.
 - `Alt+Up` and `Alt+Down` move the lines of every selection and keep those selections active.
 - Moving identical lines leaves the file unmodified.

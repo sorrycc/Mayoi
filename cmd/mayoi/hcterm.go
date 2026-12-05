@@ -389,12 +389,39 @@ func hcDetachKey(s *session, mods ui.Modifiers, key ui.Key) bool {
 }
 
 // killTerminal ends a terminal the user closes: its shell in herdr-core
-// too, which closing the window leaves running.
+// too, which closing the window leaves running. One of this machine kept
+// to open again asks herdr-core first for the folder its shell is in,
+// which the shell doesn't tell the terminal through hc attach. Another
+// machine's is not asked: that would wait on the machine.
 func (a *app) killTerminal(s *session) {
 	if s.hc != "" {
-		hcKill(s.hc)
+		addr, id := s.hc, s.id
+		ask := !strings.Contains(addr, "/") && slices.ContainsFunc(a.closed, func(c closedTab) bool { return c.termID == id })
+		bg.Go(func() {
+			if ask {
+				if dir := hcForegroundDir(addr); dir != "" {
+					a.post(func() { a.setClosedDir(id, dir) })
+				}
+			}
+			hcRun("kill", "--json", addr)
+		})
 	}
 	a.removeTerminal(s)
+}
+
+// hcForegroundDir returns the folder the program in front in the terminal
+// of herdr-core at addr is in, which follows its shell's cd, "" when hc
+// doesn't say.
+func hcForegroundDir(addr string) string {
+	out, err := hcRun("get", "--json", addr)
+	if err != nil {
+		return ""
+	}
+	var t struct{ Foreground struct{ Cwd string } }
+	if json.Unmarshal(out, &t) != nil {
+		return ""
+	}
+	return t.Foreground.Cwd
 }
 
 // hcGet returns the state of the terminal of herdr-core at addr, "live"

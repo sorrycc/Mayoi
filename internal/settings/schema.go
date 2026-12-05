@@ -138,6 +138,7 @@ var Schema = []Field{
 	{Key: "pluginSources", Category: CatPlugins, Kind: KindJSON, Memory: true},
 
 	{Key: "locale", Category: CatGeneral, Kind: KindEnum, Options: []string{"", "en", "zh-Hans", "ja"}},
+	{Key: "restoreWindows", Category: CatGeneral, Kind: KindEnum, Options: []string{"", "none"}},
 	{Key: "crashReports", Category: CatGeneral, Kind: KindEnum, Options: []string{"", "always", "never"}},
 	{Key: "usageStats", Category: CatGeneral, Kind: KindBool},
 	{Key: "confirmBeforeQuit", Category: CatGeneral, Kind: KindBool},

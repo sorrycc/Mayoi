@@ -8,6 +8,7 @@ package main
 // and open <dir>/index.html.
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"os"
@@ -478,11 +479,123 @@ var galleryStates = []struct {
 		pick.poll.Done(pick.asked())
 		pick.poll.Keep(pick.asked(), time.Hour, func() {})
 	}},
+	// The states below wait in shapes, which show once readingShows passed:
+	// held reading, the settle that follows each state runs the clock past it.
+	{"branch-picker-reading", func(hs *harness) {
+		hs.gitRepo()
+		openSCM(hs)
+		hs.a.branches = branchPicker{open: true, loading: true, repoRoot: hs.a.repository().git.repo.Root}
+	}},
+	{"worktree-picker-reading", func(hs *harness) {
+		hs.gitRepo()
+		openSCM(hs)
+		hs.a.worktrees = worktreePicker{open: true, loading: true, repoRoot: hs.a.repository().git.repo.Root}
+	}},
+	{"pr-picker-reading", func(hs *harness) {
+		hs.gitRepo()
+		openSCM(hs)
+		hs.a.prs = prPicker{open: true, loading: true, repoRoot: hs.a.repository().git.repo.Root}
+	}},
+	{"scm-commits-reading", func(hs *harness) {
+		// main expanded in the Repository panel, two commits ahead of its
+		// upstream, its history and outgoing commits read again.
+		run := hs.gitRepo()
+		run("remote", "add", "origin", hs.root)
+		run("fetch", "-q", "origin")
+		run("branch", "--set-upstream-to=origin/main", "main")
+		run("commit", "-q", "--allow-empty", "-m", "second")
+		run("commit", "-q", "--allow-empty", "-m", "third")
+		hs.a.settings.ScmRepositoryOpen = true
+		hs.a.run("view.scm")
+		hs.settleGit()
+		t := hs.t.(*testing.T)
+		settleScmPanels(t, hs)
+		hs.a.activateScmPanelRow(findPanelRow(t, hs, "panel:branch:refs/heads/main"))
+		settleScmPanels(t, hs)
+		p := &hs.a.rootRepository().scm.panels
+		for _, l := range p.logs {
+			l.loading, l.loaded, l.commits = true, false, nil
+		}
+		p.gen++
+	}},
+	{"remote-folders-reading", func(hs *harness) {
+		// The box of a host's folders, a folder of it read as a slow host
+		// reads it.
+		useFakeSSH(hs.t.(*testing.T))
+		a := hs.a
+		a.openRemotePicker()
+		a.chooseHost("fake.invalid")
+		r := &a.remotePick
+		// The connection ends with the state, before the next connects
+		// anew: releasePick ends it in the background.
+		hs.t.Cleanup(func() {
+			if c := r.conn; c != nil {
+				r.unsub()
+				r.conn, r.unsub = nil, nil
+				c.Release()
+			}
+		})
+		hs.until("the first listing", func() bool { return r.stage == pickFolder && !r.listing && r.dir != "" })
+		r.query, r.toEnd = "/srv/app/", true
+		r.listing, r.listed = true, "/srv/app"
+	}},
+	{"plugin-view-waiting", func(hs *harness) {
+		withPlugins(hs, map[string]map[string]string{"later": viewPlugin("later", "() => {}")})
+		forgetView(hs.t.(*testing.T), "later.list")
+		hs.a.showPluginView("later.list")
+	}},
+	{"plugin-view-failed", func(hs *harness) {
+		withPlugins(hs, map[string]map[string]string{"fails": viewPlugin("fails", `() => { throw new Error("no index") }`)})
+		forgetView(hs.t.(*testing.T), "fails.list")
+		hs.a.showPluginView("fails.list")
+		hs.until("the failure", func() bool { return hs.tt.HasText(locales.PluginsIndexRetry()) })
+	}},
+	{"plugin-view-off", func(hs *harness) {
+		h := withPlugins(hs, map[string]map[string]string{"shows": viewPlugin("shows",
+			`() => views.render("shows.list", { type: "list", items: [{ label: "rendered row" }] })`)})
+		forgetView(hs.t.(*testing.T), "shows.list")
+		hs.a.settings.Prefs.Plugins = map[string]json.RawMessage{"shows": json.RawMessage(`{"enabled": false}`)}
+		h.syncPrefs()
+		h.Changed()
+		hs.a.window.SidebarView = "plugin:shows.list"
+	}},
 	{"unsaved", func(hs *harness) {
 		hs.a.openFile(hs.path("main.go"), true)
 		hs.settle()
 		hs.insert("// more\n")
 	}},
+	{"prefs-none-found", galleryPrefs(func(ph *prefsHarness) { ph.w.query = "nothing like it" })},
+	{"prefs-folder", galleryPrefs(func(ph *prefsHarness) {
+		os.MkdirAll(filepath.Join(ph.root, settings.FolderDir), 0o755)
+		os.WriteFile(settings.FolderPath(ph.root), []byte(`{"wordWrap": true, "tabSize": 2}`), 0o644)
+		ph.a.folderPrefs.f.Reload()
+		ph.w.section, ph.w.folder = settings.CatEditor, ph.root
+	})},
+	{"prefs-plugins-loading", galleryPrefs(func(ph *prefsHarness) {
+		withPlugins(ph.harness, nil)
+		ph.w.section, ph.w.plugins.reading = settings.CatPlugins, true
+	})},
+	{"prefs-plugins-error", galleryPrefs(func(ph *prefsHarness) {
+		withPlugins(ph.harness, nil)
+		ph.w.section, ph.w.plugins.indexOK = settings.CatPlugins, true
+		ph.w.plugins.indexErr = locales.PluginsIndexFailed(`Get "https://mayoi.dev/plugins.json": dial tcp: lookup mayoi.dev: no such host`)
+	})},
+}
+
+// galleryPrefs is a state of the settings window, which fn brings about,
+// shown in place of the window just opened, in its theme and language.
+func galleryPrefs(fn func(ph *prefsHarness)) func(hs *harness) {
+	return func(hs *harness) {
+		theme := hs.a.settings.Theme
+		ph := prefsOn(hs)
+		ph.m.s.Theme = theme
+		ph.pt.SetLocale(i18n.Locale())
+		fn(ph)
+		// What the app was posted runs as its own window draws.
+		hs.settle()
+		ph.frames()
+		hs.tt = ph.pt
+	}
 }
 
 // commitChecksBox makes the test folder a work tree, and shows the box of

@@ -28,6 +28,9 @@ type issueView struct {
 	reading bool
 	err     string
 	pane    ui.Handle
+	// shapesAt is when the first read began to show, for its shapes to
+	// show once it ran readingShows.
+	shapesAt time.Time
 	// texts are the body and the comments parsed, as of parsedOf; stale
 	// is set once a picture of them arrived, for them to be parsed again.
 	texts    [][]markdownBlock
@@ -258,7 +261,9 @@ func ghPictures(text string) string {
 // issueWidth is the most the text of an issue's tab spans.
 const issueWidth = 760
 
-// issueViewUI draws the tab of an issue.
+// issueViewUI draws the tab of an issue. While it is read the first time
+// it shows the shapes of an issue, which say so, where the issue will be;
+// a read that ends within readingShows shows none.
 func (a *app) issueViewUI(c *ui.Context, v *issueView) {
 	p := a.pal
 	ctx := a.issueContext(v)
@@ -266,13 +271,9 @@ func (a *app) issueViewUI(c *ui.Context, v *issueView) {
 		a.readIssue(v)
 	}
 	a.parseIssue(v)
+	shown := readingShown(c, &v.shapesAt, v.reading && v.info == nil)
 	pane := ui.Column(c.Key("issue")).Bind(&v.pane).Fill().Background(p.editor).Focusable().FocusRing(false).Label(v.name())
 	pane.Children(func() {
-		if v.reading && v.info == nil {
-			ui.Progress(c.Key("issue-activity"), -1).Height(2).Radius(0).Label(locales.GhReadingIssue(v.name()))
-		} else {
-			ui.Box(c.Key("issue-activity")).Height(2)
-		}
 		ui.Scroll(c.Key("issue-scroll")).Grow(1).Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 24, 48, 24).Children(func() {
 				body := ui.Column(c).FillWidth().MaxWidth(issueWidth).Gap(14)
@@ -284,8 +285,10 @@ func (a *app) issueViewUI(c *ui.Context, v *issueView) {
 						a.issueContent(c, ctx, v)
 					case v.err != "":
 						a.issueFailed(c, v)
+					case !v.reading && !a.online():
+						a.ghOffline(c, "issue-offline", v.name())
 					default:
-						a.issueSkeleton(c)
+						a.issueSkeleton(c, v, shown)
 					}
 				})
 			})
@@ -293,29 +296,128 @@ func (a *app) issueViewUI(c *ui.Context, v *issueView) {
 	})
 }
 
-// issueSkeleton is the shapes of an issue while it is read.
-func (a *app) issueSkeleton(c *ui.Context) {
-	bar := a.pal.text.Alpha(0.07)
-	ui.Column(c.Key("issue-skeleton")).Gap(12).Children(func() {
-		ui.Box(c).Size(70, 18).Radius(9).Background(bar)
-		ui.Box(c).WidthPercent(70).Height(16).Radius(5).Background(bar)
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(issueMetaAvatar, issueMetaAvatar).Radius(issueMetaAvatar / 2).Background(bar)
-			ui.Box(c).WidthPercent(40).Height(8).Radius(4).Background(bar)
+// shapeOf paints e as the k-th shape of what a tab reads, pulsing, once
+// shown; until then it only keeps the room of what comes in its place.
+func (a *app) shapeOf(c *ui.Context, e ui.Element, radius float32, k int, shown bool) ui.Element {
+	if shown {
+		pulseShape(e, a.pal.text.Alpha(0.07), radius, k, c.Preferences().ReduceMotion)
+	}
+	return e
+}
+
+// shapeText is the shape of a line of text of size, at line height lh, 0
+// for the text's own: as tall as the line, with a bar width percent of it
+// across and height tall at its middle, the k-th to pulse once shown.
+func (a *app) shapeText(c *ui.Context, size, lh, width, height float32, k int, shown bool) ui.Element {
+	return ui.Row(c).AlignItems(ui.Center).Children(func() {
+		line := ui.Text(c, " ").FontSize(size).Width(0).Role(ui.RoleNone)
+		if lh > 0 {
+			line.LineHeight(lh)
+		}
+		a.shapeOf(c, ui.Box(c).WidthPercent(width).Height(height), height/2, k, shown)
+	})
+}
+
+// shapeButton is the shape of a button of the theme, wide across, as tall
+// as one with a border.
+func (a *app) shapeButton(c *ui.Context, wide float32, k int, shown bool) ui.Element {
+	t := c.Theme()
+	b := ui.Row(c).Padding(t.Space(1.5), 0).Border(1, a.pal.border.Alpha(0)).Children(func() {
+		ui.Text(c, " ").FontSize(t.FontSize).Width(wide).Role(ui.RoleNone)
+	})
+	return a.shapeOf(c, b, t.Radius, k, shown)
+}
+
+// issueSkeleton is the shapes of an issue while it is read, each where
+// what it stands for comes, as issueContent lays it out: its state by its
+// number, which is known, its title, who opened it, its buttons, and the
+// cards of its body and a comment. label says what is read, for those who
+// do not see them.
+func (a *app) issueSkeleton(c *ui.Context, v *issueView, shown bool) {
+	p := a.pal
+	ui.Column(c.Key("issue-skeleton")).Gap(14).Label(locales.GhReadingIssue(v.name())).Children(func() {
+		ui.Row(c.Key("issue-head")).Gap(8).AlignItems(ui.Center).Children(func() {
+			chip := ui.Row(c).Padding(2, 9).Children(func() { ui.Text(c, " ").FontSize(12).Width(30).Role(ui.RoleNone) })
+			a.shapeOf(c, chip, 10, 0, shown)
+			ui.Text(c, "#"+strconv.Itoa(v.number)).FontSize(13).TextColor(p.muted).FontFeatures("tnum")
 		})
-		ui.Box(c).FillWidth().Height(120).Radius(8).Background(bar).Margin(8, 0, 0, 0)
+		a.shapeText(c, 20, 1.3, 46, 12, 1, shown)
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			a.shapeOf(c, ui.Box(c).Size(issueMetaAvatar, issueMetaAvatar), issueMetaAvatar/2, 2, shown)
+			a.shapeOf(c, ui.Box(c).Size(220, 8), 4, 2, shown)
+		})
+		ui.Row(c).Gap(6).Children(func() {
+			for i, w := range []float32{84, 104, 76} {
+				a.shapeButton(c.Key(i), w, 3, shown)
+			}
+		})
+		a.issueCardShape(c, "issue-body", []float32{92, 84, 48}, 4, shown)
+		a.issueCardShape(c, "comment", []float32{36}, 5, shown)
+	})
+}
+
+// issueCardShape is the shape of the card of a body or a comment, as
+// issueCard lays it out, with lines of text of the widths in percent;
+// its border shows with its shapes.
+func (a *app) issueCardShape(c *ui.Context, key string, lines []float32, k int, shown bool) {
+	p := a.pal
+	border := p.border.Alpha(0)
+	if shown {
+		border = p.border
+	}
+	ui.Column(c.Key(key)).Radius(8).Border(1, border).Clip().Children(func() {
+		head := ui.Row(c).Height(36).Padding(0, 8, 0, 10).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(border)
+		if shown {
+			head.Background(p.chrome)
+		}
+		head.Children(func() {
+			a.shapeOf(c, ui.Box(c).Size(issueCardAvatar, issueCardAvatar), issueCardAvatar/2, k, shown)
+			a.shapeOf(c, ui.Box(c).Size(64, 8), 4, k, shown)
+			a.shapeOf(c, ui.Box(c).Size(48, 7), 3.5, k, shown)
+		})
+		ui.Column(c).Padding(10, 14, 12, 14).Children(func() {
+			for i, w := range lines {
+				a.shapeText(c.Key(i), a.settings.FontSize, a.settings.LineHeight, w, 8, k, shown)
+			}
+		})
 	})
 }
 
 // issueFailed says why an issue could not be read, with what to do, on
 // the card of the GitHub view's states.
 func (a *app) issueFailed(c *ui.Context, v *issueView) {
-	a.githubCard(c, "issue-failed", iconTriangleAlert, locales.GhIssueFailed(v.name()), v.err, time.Time{}, func() {
+	a.ghReadFailed(c, "issue-failed", v.name(), v.err, v.repoRoot, func() {
+		v.err = ""
+		a.readIssue(v)
+	})
+}
+
+// ghReadFailed says why name, which a tab reads of GitHub, could not be
+// read, with what to do next: sign gh in when that is why, else try
+// again.
+func (a *app) ghReadFailed(c *ui.Context, key, name, why, root string, retry func()) {
+	if git.GitHubProblem(errors.New(why)) == git.GHSignedOut {
+		a.githubCard(c, key, iconLock, locales.GhSignedOut(), locales.GhSignedOutDetail(), time.Time{}, func() {
+			if ui.PrimaryButton(c, locales.GhSignIn()).Clicked() {
+				a.post(func() { a.runInTerminal(root, "gh auth login") })
+			}
+			if ui.Button(c.Key("gh-retry"), locales.GhRetry()).Clicked() {
+				retry()
+			}
+		})
+		return
+	}
+	a.githubCard(c, key, iconTriangleAlert, locales.GhIssueFailed(name), why, time.Time{}, func() {
 		if ui.PrimaryButton(c, locales.GhRetry()).Clicked() {
-			v.err = ""
-			a.readIssue(v)
+			retry()
 		}
 	})
+}
+
+// ghOffline says that name, which a tab reads of GitHub, cannot be read
+// while the folder's host is away; it is read once the host is back.
+func (a *app) ghOffline(c *ui.Context, key, name string) {
+	a.githubCard(c, key, iconWifiOff, locales.GhIssueFailed(name), locales.NotConnectedTo(a.conn.Host), time.Time{}, func() {})
 }
 
 // issueState is how an issue's state shows: its word and color.

@@ -183,13 +183,13 @@ func (w *prefsWindow) toggle(c *ui.Context, on *bool) ui.Element {
 	t := c.Theme()
 	rtl := c.Direction() == ui.RightToLeft
 	sw := ui.SwitchBase(c, on).Size(t.Space(9), t.Space(5)).Radius(t.Space(2.5))
-	pos := sw.Animate("knob", unit(*on), 160*time.Millisecond)
-	hover := sw.Animate("hover", unit(sw.Hovered()), 110*time.Millisecond)
-	hold := sw.Animate("hold", unit(sw.Pressed()), 120*time.Millisecond)
+	pos := sw.Animate("knob", unit(*on), motionShow)
+	hover := sw.Animate("hover", unit(sw.Hovered()), motionHover)
+	hold := sw.Animate("hold", unit(sw.Pressed()), motionTap)
 	off := p.text.Alpha(0.16).Mix(p.text.Alpha(0.26), hover)
 	lit := p.fill.Mix(p.fillHover, hover)
 	sw.Background(off.Mix(lit, pos))
-	shadow := ui.RGBA(0, 0, 0, 0.25)
+	shadow := p.liftShadow()
 	sw.Draw(func(pt *ui.Painter, r ui.Rect) {
 		in := t.Space(0.5)
 		d := r.H - 2*in
@@ -242,11 +242,11 @@ func (w *prefsWindow) segmented(c *ui.Context, key string, sel int, labels []str
 			s.Children(func() {
 				if on {
 					thumb := ui.Box(c.Key("thumb")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(5).Border(1, p.border)
+					face := t.Surface
 					if p.dark {
-						thumb.Background(t.SurfacePressed).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3))
-					} else {
-						thumb.Background(t.Surface).Shadow(0, 1, 2, 0, ui.RGBA(20, 20, 40, 0.12))
+						face = t.SurfacePressed
 					}
+					thumb.Background(face).Shadow(0, 1, 2, 0, p.liftShadow())
 					thumb.Transition(ui.ElementTransition{Duration: motionMove, Ease: ui.EaseInOut, Match: segmentThumb{key}})
 				}
 				// The label takes the room, and a copy of it shows over the
@@ -528,12 +528,7 @@ func (w *prefsWindow) fontPicker(c *ui.Context, f settings.Field, v string, buf 
 			return
 		}
 		panel := ui.PopoverBase(c.Key("font-popup-"+f.Key), field, &state.open, func(panel ui.Element) {
-			panel.Width(fontPickerWidth).Padding(4).Radius(8).Background(t.Surface).Border(1, p.border).KeepFocus()
-			if p.dark {
-				panel.Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, 0.42))
-			} else {
-				panel.Shadow(0, 8, 24, 0, ui.RGBA(20, 20, 40, 0.16))
-			}
+			p.floatShadow(panel.Width(fontPickerWidth).Padding(4).Radius(8).Background(t.Surface).Border(1, p.border).KeepFocus(), false)
 			if state.pointerOpened {
 				dropIn(panel, 4)
 			}
@@ -636,7 +631,7 @@ func (w *prefsWindow) fontPreview(c *ui.Context) {
 		Transition(ui.ElementTransition{Size: true, Duration: motionShow}).Children(func() {
 		ui.Row(c.Key("bar")).Height(30).Padding(0, 12).Gap(7).AlignItems(ui.Center).Background(p.chrome).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-			ui.Icon(c, iconFileCode).FontSize(12).TextColor(p.accent).Shrink(0)
+			ui.Icon(c, iconFileCode).FontSize(12).TextColor(p.muted).Shrink(0)
 			ui.Text(c, "greet.go").FontSize(11.5).TextColor(p.muted).SingleLine()
 			ui.Spacer(c)
 			ui.Text(c.Key("about"), fmt.Sprintf("%s · %s · %d · %s", strings.TrimSpace(name), prefNumber("fontSize", float64(size)),
@@ -705,11 +700,7 @@ func (w *prefsWindow) toasts(c *ui.Context) {
 			tp := ui.ToastBase(c, t)
 			box := tp.Root.Row().Gap(10).Padding(6, 6, 6, 12).Radius(9).AlignItems(ui.Center).MaxWidth(520).
 				Background(c.Theme().Surface).Border(1, p.border)
-			if p.dark {
-				box.Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, 0.42))
-			} else {
-				box.Shadow(0, 8, 24, 0, ui.RGBA(20, 20, 40, 0.16))
-			}
+			p.floatShadow(box, false)
 			box.Transition(toastMotion)
 			box.Children(func() {
 				icon, col := iconUndo, p.accent

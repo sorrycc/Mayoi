@@ -1055,6 +1055,17 @@ type CommitFile struct {
 	Status     byte
 }
 
+// EmptyTree returns the hash of the tree with nothing in it, for a commit
+// hash: SHA-256 repositories, whose hashes are longer, have a tree of their
+// own, and git reads either in any repository. The changes of a range of
+// commits start there when its first commit has no parent.
+func EmptyTree(hash string) string {
+	if len(hash) > 40 {
+		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+	}
+	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+}
+
 // CommitFiles returns the files a commit changed from its first parent,
 // or that the first commit added, by path.
 func (r *Repo) CommitFiles(c Commit) ([]CommitFile, error) {
@@ -1179,6 +1190,18 @@ func (r *Repo) Sync() error {
 	return err
 }
 
+// PushRemote is the remote that branches and tags are pushed to: origin
+// when there is one, otherwise the first, and "" when there is none.
+func PushRemote(remotes []string) string {
+	remote := ""
+	for _, rm := range remotes {
+		if remote == "" || rm == "origin" {
+			remote = rm
+		}
+	}
+	return remote
+}
+
 // Push pushes the branch to its upstream, or to a remote of the same name
 // that becomes its upstream when it has none.
 func (r *Repo) Push(branch string, hasUpstream bool) error {
@@ -1190,16 +1213,18 @@ func (r *Repo) Push(branch string, hasUpstream bool) error {
 	if err != nil {
 		return err
 	}
-	if len(remotes) == 0 {
+	remote := PushRemote(remotes)
+	if remote == "" {
 		return errors.New("the repository has no remote to push to")
 	}
-	remote := remotes[0]
-	for _, rm := range remotes {
-		if rm == "origin" {
-			remote = rm
-		}
-	}
 	_, err = r.run(nil, "push", "-u", remote, branch)
+	return err
+}
+
+// PushTag pushes the tag to remote, which its refspec names so that a
+// branch of the same name cannot be pushed instead.
+func (r *Repo) PushTag(remote, name string) error {
+	_, err := r.run(nil, "push", remote, "refs/tags/"+name)
 	return err
 }
 

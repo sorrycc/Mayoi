@@ -670,3 +670,14 @@ func TestStatusTextContrast(t *testing.T) {
 		t.Error("the dark window's modified changed, though it reads")
 	}
 }
+
+// A lifted knob's shadow is lighter on a light window, as a floating
+// box's is, in every theme.
+func TestLiftShadowFollowsTheWindow(t *testing.T) {
+	for _, theme := range []string{"", themeClaude} {
+		dark, light := paletteFor(theme, true).liftShadow(), paletteFor(theme, false).liftShadow()
+		if light.A >= dark.A {
+			t.Errorf("theme %q: the light window's shadow %v is not lighter than the dark one's %v", theme, light, dark)
+		}
+	}
+}

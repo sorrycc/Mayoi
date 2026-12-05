@@ -345,6 +345,18 @@ func (w *prefsWindow) focusContent(c *ui.Context) {
 	}
 }
 
+// toSidebar gives the keyboard back to the sidebar from a control of the
+// page, as Escape there asks: to the search while it finds, else to the
+// sections, on the one chosen, as Left does from the list of the
+// shortcuts. Left itself moves a slider or a segmented control.
+func (w *prefsWindow) toSidebar(c *ui.Context) {
+	if w.query != "" {
+		w.searchH.Focus(c)
+	} else {
+		w.sectionsH.Focus(c)
+	}
+}
+
 // first binds e to the handle of the first control of the page, while
 // the page builds it.
 func (w *prefsWindow) first(e ui.Element) ui.Element {
@@ -379,23 +391,30 @@ func (w *prefsWindow) sidebar(c *ui.Context) {
 		// The sections sit on the sidebar itself, not on a box of their
 		// own, as the app's sidebar lists sit on its chrome. The one chosen
 		// sits on a mark that slides to the next chosen, and takes the
-		// accent while the sections have the keyboard.
+		// accent while the sections have the keyboard: the icons are quiet
+		// else, that of the one chosen in the text's color.
 		scope := w.scope()
 		base := c.Theme()
-		quiet := *base
-		quiet.AccentText = p.accent
+		quiet, chosen := *base, *base
+		quiet.Accent, quiet.AccentText = p.muted, p.accent
+		chosen.Accent, chosen.AccentText = p.text, p.accent
 		c.SetTheme(&quiet)
 		focused := w.sectionsH.Focused(c)
 		mark := w.sectionMark(c, section, focused)
 		list := ui.Sidebar(c.Key("prefs-sections-list"), &section, func() {
 			for _, cat := range append(slices.Clone(settings.Categories), prefsShortcuts) {
+				if cat == section && mark != nil {
+					c.SetTheme(&chosen)
+				} else {
+					c.SetTheme(&quiet)
+				}
 				item := ui.SidebarItem(c.Key("prefs-section-"+cat), cat, prefsIcons[cat], prefSection(cat)).Bind(w.sectionHandle(cat))
 				if cat == section && mark != nil {
 					item.Background(ui.Color{}).TextColor(p.text)
 				}
 				if n := w.changedIn(cat, scope); n > 0 {
 					item.Children(func() {
-						ui.Text(c.Key("count"), fmt.Sprint(n)).FontSize(10.5).FontWeight(600).TextColor(p.muted).
+						ui.Text(c.Key("count"), fmt.Sprint(n)).FontSize(10.5).FontWeight(600).FontFeatures("tnum").TextColor(p.muted).
 							Padding(0, 6).Radius(8).MinWidth(18).Shrink(0).TextAlign(ui.Center).Background(p.text.Alpha(0.07)).
 							Tooltip(locales.PrefsChangedCount(n)).ContentTransition(ui.ContentTransition{Numeric: true}).Transition(dotPop)
 					})
@@ -449,7 +468,7 @@ func (w *prefsWindow) sectionMark(c *ui.Context, section string, focused bool) f
 		fill, edge = p.accent.Alpha(0.16), p.accent.Alpha(0.5)
 	}
 	host := ui.Box(c.Key("prefs-section-mark")).Absolute().Size(0, 0)
-	y := host.Animate("y", item.Y-list.Y, 160*time.Millisecond)
+	y := host.Animate("y", item.Y-list.Y, motionShow)
 	fill = host.AnimateColor("fill", fill, ui.Animation{Duration: motionHover})
 	edge = host.AnimateColor("edge", edge, ui.Animation{Duration: motionHover})
 	x, h := item.X-list.X, item.H
@@ -554,9 +573,12 @@ func (w *prefsWindow) prefsPane(c *ui.Context) {
 	}
 	ui.Scroll(c.Key("prefs-rows-" + page)).Grow(1).MinHeight(0).Children(func() {
 		fadePage(ui.Column(c.Key("prefs-page-"+page)).Padding(20, 28, 32, 28).Gap(8).AlignSelf(ui.Center).
-			WidthPercent(100).MaxWidth(prefsPageWidth)).Children(func() {
+			WidthPercent(100).MaxWidth(prefsPageWidth)).OnShortcut(0, ui.KeyEscape, func() { w.toSidebar(c) }).Children(func() {
 			if len(fields) == 0 {
-				w.noneFound(c, locales.PrefsNoneFound())
+				w.noneFound(c, locales.PrefsNoneFound(), func() {
+					w.query = ""
+					w.find()
+				})
 				return
 			}
 			w.bindFirst = true
@@ -607,8 +629,8 @@ func (w *prefsWindow) head(c *ui.Context, key string, icon *ui.SVG, title string
 	ui.Row(c.Key(key)).Height(56).Padding(0, 20, 0, 24).Gap(10).AlignItems(ui.Center).Shrink(0).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
 		ui.Box(c.Key("icon")).Size(26, 26).Radius(7).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
-			Background(p.accent.Alpha(0.14)).Children(func() {
-			ui.Icon(c, icon).FontSize(14).TextColor(p.accent)
+			Background(p.text.Alpha(0.06)).Children(func() {
+			ui.Icon(c, icon).FontSize(14).TextColor(p.muted)
 		})
 		ui.Text(c.Key("title"), title).FontSize(16).FontWeight(600).TextColor(p.text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		fn()
@@ -621,15 +643,66 @@ func (w *prefsWindow) card(c *ui.Context, key string, fn func()) {
 	ui.Column(c.Key(key)).Radius(10).Clip().Background(p.text.Alpha(0.025)).Border(1, p.border).Children(fn)
 }
 
-// noneFound says a search found nothing.
-func (w *prefsWindow) noneFound(c *ui.Context, text string) {
+// noneFound says a search found nothing, and offers to clear it when
+// clear is set: the next step, back to all there is.
+func (w *prefsWindow) noneFound(c *ui.Context, text string, clear func()) {
 	p := w.pal
 	ui.Column(c.Key("none-found")).Padding(48, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 		popUp(ui.Box(c.Key("badge")).Size(44, 44).Radius(22).Background(p.text.Alpha(0.06)).Justify(ui.Center).AlignItems(ui.Center)).Children(func() {
 			ui.Icon(c, iconSearch).FontSize(19).TextColor(p.muted)
 		})
 		ui.Text(c, text).FontSize(13).TextColor(p.muted).TextAlign(ui.Center)
+		if clear != nil {
+			if ui.Button(c.Key("clear"), locales.PrefsClearSearch()).FontSize(12).Padding(3, 10).Margin(4, 0, 0, 0).Clicked() {
+				clear()
+			}
+		}
 	})
+}
+
+// found is text, with the words the search looks for highlighted in it
+// while there is one, as VS Code's settings show them, in col.
+func (w *prefsWindow) found(c *ui.Context, key, text string, col ui.Color) ui.Element {
+	if w.query == "" {
+		return ui.Text(c.Key(key), text).TextColor(col)
+	}
+	return ui.RichText(c.Key(key), foundSpans(text, w.query, col, w.pal.accent.Alpha(0.24))...)
+}
+
+// foundSpans is text in spans, the runs of it that a word of query
+// matches, whatever their case, on hit. A text whose lower case is not as
+// long as it, which the runs could not be found back in, shows plain.
+func foundSpans(text, query string, col, hit ui.Color) []ui.Span {
+	lower := strings.ToLower(text)
+	if len(lower) != len(text) {
+		return []ui.Span{{Text: text, Color: col}}
+	}
+	on := make([]bool, len(text))
+	for _, word := range strings.Fields(strings.ToLower(query)) {
+		for at := 0; ; {
+			i := strings.Index(lower[at:], word)
+			if i < 0 {
+				break
+			}
+			for j := at + i; j < at+i+len(word); j++ {
+				on[j] = true
+			}
+			at += i + len(word)
+		}
+	}
+	var spans []ui.Span
+	start := 0
+	for i := 1; i <= len(text); i++ {
+		if i == len(text) || on[i] != on[start] {
+			sp := ui.Span{Text: text[start:i], Color: col}
+			if on[start] {
+				sp.Background, sp.Radius = hit, 3
+			}
+			spans = append(spans, sp)
+			start = i
+		}
+	}
+	return spans
 }
 
 // scopePicker chooses whose preferences show: the person's, or a
@@ -673,9 +746,10 @@ func (w *prefsWindow) row(c *ui.Context, f settings.Field, scope *prefFolder) {
 	})
 	if f.Key == w.jump {
 		row.ScrollIntoView()
-		// The row a link asked for glows, and fades back as it is seen.
-		if since := c.Now().Sub(w.jumpAt); since < 1600*time.Millisecond && !c.Preferences().ReduceMotion {
-			row.Background(p.accent.Alpha(0.14 * float32(1-since.Seconds()/1.6)))
+		// The row a link asked for glows, and fades back as it is seen:
+		// a color that fades, so with less motion too.
+		if since := c.Now().Sub(w.jumpAt); since < motionGlow {
+			row.Background(p.accent.Alpha(0.14 * (1 - float32(since)/float32(motionGlow))))
 			c.AnimationFrame()
 		} else {
 			w.jump = ""
@@ -686,12 +760,13 @@ func (w *prefsWindow) row(c *ui.Context, f settings.Field, scope *prefFolder) {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(3).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, prefTitle(f.Key)).FontSize(13).FontWeight(500).TextColor(p.text).Shrink(1)
+					w.found(c, "title", prefTitle(f.Key), p.text).FontSize(13).FontWeight(500).Shrink(1)
 					if changed {
 						ui.Box(c.Key("changed")).Size(6, 6).Radius(3).Shrink(0).Background(p.accent).Transition(dotPop)
+						w.resetButton(c, f, scope)
 					}
 				})
-				ui.Text(c, prefDesc(f.Key)).FontSize(12).LineHeight(1.4).TextColor(p.muted)
+				w.found(c, "desc", prefDesc(f.Key), p.muted).FontSize(12).LineHeight(1.4)
 				if f.Key == claudeThemeKey && scope == nil {
 					if msg, failed := claudeThemeMessage(claudeSync.current()); msg != "" {
 						col := p.text
@@ -705,15 +780,8 @@ func (w *prefsWindow) row(c *ui.Context, f settings.Field, scope *prefFolder) {
 					ui.Text(c.Key("app-icon-status"), locales.FailAppIcon(m.appIconErr.Error())).FontSize(12).LineHeight(1.4).
 						TextColor(p.dangerFg).Transition(revealFade)
 				}
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, f.Key).Font(w.monoFont()).FontSize(10.5).TextColor(p.faint).SingleLine().Shrink(1)
-					if scope != nil && !changed {
-						ui.Text(c, "·").FontSize(11).TextColor(p.faint)
-						ui.Text(c, locales.PrefsInherited()).FontSize(11).TextColor(p.faint).SingleLine().Shrink(1)
-					}
-				})
+				ui.Text(c, f.Key).Font(w.monoFont()).FontSize(10.5).TextColor(p.faint).SingleLine().Shrink(1)
 			})
-			w.resetButton(c, f, scope, changed)
 			if !wide {
 				ui.Row(c.Key("control")).Shrink(0).Children(func() { w.control(c, f, raw, scope) })
 			}
@@ -728,32 +796,36 @@ func (w *prefsWindow) row(c *ui.Context, f settings.Field, scope *prefFolder) {
 func (w *prefsWindow) monoFont() string { return w.m.s.FontFamily }
 
 // resetButton takes the preference back to its default, or the folder's
-// choice of it away: it shows while there is something to take back.
-func (w *prefsWindow) resetButton(c *ui.Context, f settings.Field, scope *prefFolder, changed bool) {
-	if !changed {
-		return
-	}
+// choice of it away, by the mark that says it changed. It stands on a
+// box of no height, so that its title's line keeps its own, and what the
+// row says and its control stay put as it comes and goes.
+func (w *prefsWindow) resetButton(c *ui.Context, f settings.Field, scope *prefFolder) {
 	p := w.pal
 	label := locales.PrefsReset()
 	if scope != nil {
 		label = locales.PrefsInherit()
 	}
-	b := ui.ButtonBase(c.Key("prefs-reset-"+f.Key)).Size(26, 26).Radius(6).Shrink(0).
-		AlignItems(ui.Center).Justify(ui.Center).Label(label).Tooltip(label)
-	col := p.faint
-	if b.Hovered() {
-		b.Background(p.hover)
-		col = p.text
-	}
-	b.Transition(revealFade)
-	pressPose(b)
-	b.Children(func() {
-		ui.Icon(c, iconUndo).FontSize(13).TextColor(col)
+	ui.Box(c.Key("reset-slot")).Size(prefsResetW, 0).Shrink(0).Children(func() {
+		b := ui.ButtonBase(c.Key("prefs-reset-"+f.Key)).Absolute().Left(0).Top(-prefsResetW/2).Size(prefsResetW, prefsResetW).
+			Radius(5).AlignItems(ui.Center).Justify(ui.Center).Label(label).Tooltip(label)
+		col := p.faint
+		if b.Hovered() {
+			b.Background(p.hover)
+			col = p.text
+		}
+		b.Transition(revealFade)
+		pressPose(b)
+		b.Children(func() {
+			ui.Icon(c, iconUndo).FontSize(12).TextColor(col)
+		})
+		if b.Clicked() {
+			w.reset(f.Key, scope)
+		}
 	})
-	if b.Clicked() {
-		w.reset(f.Key, scope)
-	}
 }
+
+// prefsResetW is how wide and high the reset button of a row is.
+const prefsResetW = 20
 
 // reset takes the preference of key back to its default, or the folder's
 // choice of it away, with a toast that undoes it.

@@ -4,7 +4,8 @@
 # of what it had before. Each system's tests are shared out over five
 # runners, which take a fifth of cmd/mayoi's tests and of the other
 # packages each (see scripts/test.sh), and the first of them go vet.
-# Changes only to Markdown, docs, the license or the website run nothing.
+# Changes only to Markdown, docs, the license or the website run nothing;
+# the pre-commit hook of scripts/lint.sh checks CHANGELOG.md alone.
 name: Test
 
 on:
@@ -37,6 +38,7 @@ jobs:
           files="$(gofmt -l .)"
           test -z "$files" || { echo "::error::not formatted with gofmt:"; echo "$files"; exit 1; }
       - run: go tool staticcheck ./...
+      - run: sh scripts/changelog-lint.sh
       - run: sh scripts/test-homebrew.sh
 
   linux:

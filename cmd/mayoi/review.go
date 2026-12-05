@@ -1263,17 +1263,12 @@ func (a *app) typingNote() bool {
 }
 
 // noteCardBox is the card of a note, at (x, y) w wide and h tall: raised
-// a little off the lines around it.
+// a little off the lines around it, with the palette's small lift.
 func (a *app) noteCardBox(c *ui.Context, key string, x, y, w, h float32) ui.Element {
 	p := a.pal
-	box := ui.Column(c.Key(key)).Absolute().Left(x).Top(y).Width(w).Height(h).Radius(8).Clip().
-		Background(p.surface).Border(1, p.border).Padding(0, notePadX, 0, notePadX+noteStripe).Justify(ui.Center)
-	if p.dark {
-		box.Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.25))
-	} else {
-		box.Shadow(0, 1, 3, 0, ui.RGBA(20, 20, 40, 0.07))
-	}
-	return box
+	return ui.Column(c.Key(key)).Absolute().Left(x).Top(y).Width(w).Height(h).Radius(8).Clip().
+		Background(p.surface).Border(1, p.border).Padding(0, notePadX, 0, notePadX+noteStripe).Justify(ui.Center).
+		Shadow(0, 1, 3, 0, p.liftShadow())
 }
 
 // noteGeometry is where the card of a note goes in a diff laid out as l:

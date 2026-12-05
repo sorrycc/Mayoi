@@ -1844,7 +1844,7 @@ func (a *app) openLiveDest(d *editor, dest string) {
 	case err == nil && (u.Scheme == "http" || u.Scheme == "https"):
 		a.services.OpenURL(dest)
 	case strings.HasPrefix(dest, "#"):
-		a.openMarkdownAt(d.path, strings.TrimPrefix(dest, "#"))
+		a.navLink(d, d.path, func() { a.openMarkdownAt(d.path, strings.TrimPrefix(dest, "#")) })
 	case err == nil && u.Fragment == "" && strings.HasPrefix(dest, "~/"):
 		a.openLivePath(d, u.Path)
 	case err == nil && u.Fragment == "" && strings.HasPrefix(dest, "/") && !strings.HasPrefix(dest, "//"):
@@ -1868,7 +1868,7 @@ func (a *app) openLiveDest(d *editor, dest string) {
 		case err == nil && u.Fragment != "" && isMarkdownPath(local):
 			a.openLinkedMarkdownAt(d, local, u.Fragment)
 		default:
-			a.openLinkedFile(d, local)
+			a.navLink(d, local, func() { a.openLinkedFile(d, local) })
 		}
 	}
 }

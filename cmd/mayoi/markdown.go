@@ -638,6 +638,32 @@ func isDashLine(seg text.Segment, source []byte) bool {
 	return s != "" && strings.Trim(s, "- ") == ""
 }
 
+// listDashParser is Goldmark's list parser, opening an empty item on a
+// line of a single - alone under the text of an item of a list, as an
+// item is started there with Enter and Tab. Goldmark, as CommonMark, lets
+// no empty item end a paragraph, and takes the - for a setext heading's
+// underline, which made the item's text a heading. A longer line of -, or
+// one of =, is still an underline, and a - under text outside a list is.
+type listDashParser struct {
+	parser.BlockParser
+}
+
+func (listDashParser) Trigger() []byte { return []byte{'-'} }
+
+func (p listDashParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	if _, ok := parent.(*ast.ListItem); !ok {
+		return nil, parser.NoChildren
+	}
+	if last := pc.LastOpenedBlock().Node; !ast.IsParagraph(last) || last.Parent() != parent {
+		return nil, parser.NoChildren
+	}
+	line, _ := reader.PeekLine()
+	if strings.TrimSpace(string(line)) != "-" {
+		return nil, parser.NoChildren
+	}
+	return ast.NewList('-'), parser.HasChildren
+}
+
 // mathBlockParsers are Goldmark's block parsers, but for the setext heading
 // and the thematic break, which know of a display formula that stays whole:
 // a line of = alone is a heading's underline, and a line of --- a rule, and
@@ -702,6 +728,13 @@ func markdownParser(math bool) parser.Parser {
 		blocks = mathBlockParsers()
 		table = mathTableTransformer{table}
 	}
+	// Before the setext heading's parser, and as it, leaving a - inside a
+	// display formula to the formula.
+	dash := parser.BlockParser(listDashParser{parser.NewListParser()})
+	if math {
+		dash = mathGuardParser{dash}
+	}
+	blocks = append(blocks, util.Prioritized(dash, 99))
 	return parser.NewParser(
 		parser.WithBlockParsers(append(
 			blocks, util.Prioritized(extension.NewFootnoteBlockParser(), 999))...),
@@ -2381,11 +2414,29 @@ func (a *app) markdownLink(c *ui.Context, m *markdownPreview, path, dest string,
 	case remote:
 		return e.OnClick(func() { c.OpenURL(dest) })
 	case heading >= 0:
-		return e.OnClick(func() { m.list.ScrollTo(heading, ui.Start) })
+		return e.OnClick(func() {
+			a.navLink(a.previewEditor(m), path, func() { m.list.ScrollTo(heading, ui.Start) })
+		})
 	case err == nil && u.Fragment != "" && isMarkdownPath(local):
-		return e.OnClick(func() { a.openMarkdownAt(local, u.Fragment) })
+		return e.OnClick(func() { a.navLink(a.previewEditor(m), local, func() { a.openMarkdownAt(local, u.Fragment) }) })
 	}
-	return e.OnClick(func() { a.openFile(local, true) })
+	return e.OnClick(func() { a.navLink(a.previewEditor(m), local, func() { a.openFile(local, true) }) })
+}
+
+// previewEditor is the editor whose Reading view m is, nil for none: a
+// link clicked in it leaves a place there for Go Back.
+func (a *app) previewEditor(m *markdownPreview) *editor {
+	if m == nil {
+		return nil
+	}
+	for _, col := range a.cols {
+		for _, t := range col.tabs {
+			if t.ed != nil && t.ed.preview != nil && t.ed.preview.markdown == m {
+				return t.ed
+			}
+		}
+	}
+	return nil
 }
 
 // openMarkdownAt shows a note at a heading, as a link to note#heading
@@ -2398,8 +2449,10 @@ func (a *app) openMarkdownAt(path, heading string) {
 // openLinkedMarkdownAt is openMarkdownAt for a link of the note in
 // editor from, which opens as openLinkedFile does.
 func (a *app) openLinkedMarkdownAt(from *editor, path, heading string) {
-	a.openLinkedFile(from, path)
-	a.landMarkdownAt(path, heading)
+	a.navLink(from, path, func() {
+		a.openLinkedFile(from, path)
+		a.landMarkdownAt(path, heading)
+	})
 }
 
 // landMarkdownAt takes the note just opened at path to a heading.
@@ -2977,11 +3030,13 @@ func (a *app) markdownRow(c *ui.Context, v *viewer, i int, width float32, font u
 					file, heading := b.file, b.heading
 					ui.Row(c).AlignItems(ui.Center).Gap(size * 0.35).Height(size * lh * 0.9).Cursor(ui.CursorPointer).Unselectable().
 						OnClick(func() {
-							if heading != "" {
-								a.openMarkdownAt(file, heading)
-							} else {
-								a.openFile(file, true)
-							}
+							a.navLink(a.previewEditor(m), file, func() {
+								if heading != "" {
+									a.openMarkdownAt(file, heading)
+								} else {
+									a.openFile(file, true)
+								}
+							})
 						}).
 						Children(func() {
 							ui.Icon(c, iconFileText).FontSize(size * 0.85).TextColor(p.faint)

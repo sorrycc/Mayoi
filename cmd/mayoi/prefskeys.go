@@ -5,7 +5,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -264,7 +263,14 @@ func (k *keysPane) view(c *ui.Context) {
 			if k.filter == keysConflicting && k.query == "" && !k.byKeys {
 				text = locales.KeysNoConflicts()
 			}
-			w.noneFound(c, text)
+			var clear func()
+			if k.query != "" || len(k.found) > 0 {
+				clear = func() {
+					k.query, k.found = "", nil
+					w.find()
+				}
+			}
+			w.noneFound(c, text, clear)
 			return
 		}
 		k.list(c, keyItems(rows))
@@ -690,18 +696,14 @@ func (k *keysPane) recordView(c *ui.Context) {
 			k.shown = true
 			back.Animate("in", 0, 0)
 		}
-		in := back.Animate("in", 1, 140*time.Millisecond)
-		back.Background(ui.RGBA(0, 0, 0, 0.28*in))
+		in := back.Animate("in", 1, motionShow)
+		back.Background(dialogDim(in))
 		back.Children(func() {
 			box := ui.Column(c.Key("keys-record")).Width(440).MaxWidthPercent(92).Padding(22).Gap(16).Radius(12).
-				Background(c.Theme().Surface).Border(1, p.border).
+				Background(c.Theme().Surface).Border(1, p.floatBorder(true, k.w.m.s.Theme)).
 				Role(ui.RoleDialog).Label(locales.KeysRecordTitle(cmd.label)).Focusable().Focus().FocusRing(false).
 				Opacity(in).Scale(0.96+0.04*in, 0.96+0.04*in)
-			if p.dark {
-				box.Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.40))
-			} else {
-				box.Shadow(0, 12, 32, 0, ui.RGBA(20, 20, 40, 0.16))
-			}
+			p.floatShadow(box, true)
 			box.HandleInput(func(ev ui.InputEvent) bool {
 				switch {
 				case ev.Kind == ui.InputText:

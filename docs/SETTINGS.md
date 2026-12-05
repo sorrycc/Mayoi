@@ -76,7 +76,7 @@ takes its default.
 | `iconThemeAssociations` | none          | Icons of the file icon theme for files and folders          | Only this file                                 |
 | `sidebarRight`          | `false`       | `true`, `false`                                             | **View → Sidebar on Right**                    |
 | `panelPosition`         | `""`          | `""` (bottom), `"left"`, `"right"`                          | **View → Panel Position**                      |
-| `terminalLocation`      | `""`          | `""` (the panel), `"editor"`                                | **View → New Terminals in Editor Area**        |
+| `terminalLocation`      | `"editor"`    | `"editor"`, `""` (the panel)                                | **View → New Terminals in Editor Area**        |
 | `terminalShell`         | `""`          | `""` (your usual shell), a path to a program, or a name on `PATH` |                                          |
 | `terminalShellArgs`     | none          | A list of arguments for `terminalShell`                     |                                                |
 | `terminalBackend`       | `""`          | `""` (Mayoi), `"hc"` (herdr-core)                           |                                                |
@@ -122,6 +122,7 @@ takes its default.
 | `aiModel`               | `""`          | `""` (`deepseek-flash`), or a model of the AI gateway       | Only this file                                 |
 | `aiSecretFiles`         | none          | Patterns of files AI commit messages send by name only      | Only this file                                 |
 | `crashReports`          | `""`          | `""` (ask), `"always"`, `"never"`                           | **Don't ask again** when Mayoi asks           |
+| `restoreWindows`        | `""`          | `""` (every window as you left it), `"none"` (the welcome page) | **Settings → General**                    |
 | `usageStats`            | `true`        | `true`, `false`                                             | Only this file                                 |
 | `confirmBeforeQuit`     | `true`        | `true`, `false`                                             | **Don't ask again** when Mayoi asks to quit   |
 | `plugins`               | none          | Each plugin's own settings, and `"enabled": false` to turn it off | The **Plugins** page of the settings window |
@@ -207,10 +208,10 @@ differ in width lines them up only roughly.
 - **`panelPosition`** is where the terminal panel is: `""` or `"bottom"` below the editors, `"left"` or `"right"` at a
   side of the window. At a side it sits past the sidebar, so with the sidebar on the same side the panel is the outer
   of the two.
-- **`terminalLocation`** is where a new terminal opens: `""` in the panel, or `"editor"` in a tab of the editor area,
-  in the column files open in, as **New Terminal in Editor Area** does. It applies to New Terminal (⌃⇧`) and the
-  Explorer's **Open in Terminal**. Toggle Terminal (⌃`), the title bar's terminal button and the panel's **+** still
-  open the panel.
+- **`terminalLocation`** is where a new terminal opens: `"editor"`, the default, in a tab of the editor area, in the
+  column files open in, as **New Terminal in Editor Area** does, or `""` in the panel. It applies to New Terminal (⌃⇧`)
+  and the Explorer's **Open in Terminal**. Toggle Terminal (⌃`), the title bar's terminal button and the panel's **+**
+  still open the panel.
 - **`terminalShell`** is the program a new local terminal runs, as **Shell** in **Settings → Terminal**: a path to
   it, which may have spaces, or a name found on `PATH`. Empty runs the shell Mayoi picks: `$SHELL` as a login shell,
   and on Windows `pwsh.exe`, then `powershell.exe`, then the command prompt. It applies to terminals opened after
@@ -362,6 +363,11 @@ differ in width lines them up only roughly.
   and has your home folder taken out, but not other paths, such as `/Volumes/...` or `/opt/...`. **Show Report** in
   the question opens the logs as they would be sent. Only releases send reports, and builds started with
   `MAYOI_MON_URL`. Enter answers **Don't Send**.
+- **`restoreWindows`** is what Mayoi opens when it starts from the Dock, the Start menu or an app launcher, with no
+  folder, file or `mayoi://` link: `""` reopens every window as you left it, and `"none"` opens one window on the
+  welcome page, with the recent folders. Each folder's tabs and layout are kept, and come back when you open it again.
+  A window with an untitled tab whose text Mayoi kept at quit still reopens, so that the text is never lost. Starting
+  with a folder or file, as `mayoi <folder>` does, works the same with either value.
 - **`usageStats`** sends an anonymous count of Mayoi's use to Umami at `umami.sorrycc.dev`: an `active` event once a
   day while Mayoi is open, and an `update` event on the first launch of a new version. Each holds only Mayoi's
   version (and the one before, for `update`), the system and its architecture, and the language of the menus; never a

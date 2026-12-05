@@ -218,3 +218,54 @@ func TestCrumbsEmptyAndUnreadable(t *testing.T) {
 		t.Error("the box stays open over another file")
 	}
 }
+
+// While the box reads its folder, it shows shapes of its rows, which say
+// what they wait for and pulse once readingShows passed; a folder opened
+// in it says it reads only after readingShows, in a place kept from the
+// start, so its name does not narrow then.
+func TestCrumbsWaitInShapes(t *testing.T) {
+	hs := crumbsHarness(t)
+	a, tt := hs.a, hs.tt
+	os.Mkdir(hs.path("internal/b"), 0o755)
+	tt.Click("internal")
+	hs.settle()
+	k := &a.crumbs
+	kids := k.kids[k.dir]
+	delete(k.kids, k.dir)
+	k.loading[k.dir] = true
+	step(tt)
+	if !tt.HasText(locales.Loading()) {
+		t.Fatalf("the shapes do not say the folder is read: %q", tt.Texts())
+	}
+	tt.Advance(readingShows)
+	step(tt)
+	if !tt.FramePending() {
+		t.Error("the shapes do not pulse once shown")
+	}
+	delete(k.loading, k.dir)
+	delete(k.readingAt, k.dir)
+	k.kids[k.dir] = kids
+	hs.settle()
+	if !quiet(hs) {
+		t.Error("frames are drawn once the folder was read")
+	}
+	b := hs.path("internal/b")
+	k.tree.Open.Add(b)
+	k.loading[b] = true
+	step(tt)
+	name, _ := tt.Find("b")
+	at, ok := tt.Find(locales.Loading())
+	if !ok {
+		t.Fatalf("no place kept for the word that the folder is read: %q", tt.Texts())
+	}
+	tt.Advance(readingShows)
+	step(tt)
+	name2, _ := tt.Find("b")
+	at2, _ := tt.Find(locales.Loading())
+	if name2 != name || at2 != at {
+		t.Errorf("the row moved as it said it reads: %v %v, then %v %v", name, at, name2, at2)
+	}
+	if k.readingAt[b].IsZero() {
+		t.Error("the read of the folder opened is not timed")
+	}
+}

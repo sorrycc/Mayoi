@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"mayoi/internal/git"
@@ -14,9 +16,14 @@ const maxClosed = 30
 // closedTab is a tab closed, as ⇧⌘T opens it again: a file, an image or a
 // terminal, where it was, and where an editor was in its text.
 type closedTab struct {
-	path    string // the file or image; "" for a terminal
-	termDir string // where the terminal started
-	col, at int    // the column's id and the tab's place there
+	path string // the file or image; "" for a terminal
+	// termDir is the folder a terminal's shell was last in, as it told
+	// the terminal or herdr-core told after, termStart the one it started
+	// in, termName what the user renamed it to, and termID its id, which
+	// herdr-core's answer finds it by.
+	termDir, termStart, termName string
+	termID                       int
+	col, at                      int // the column's id and the tab's place there
 	// colAt and weight are the column's place among the columns and its
 	// share of their width, to make it again once it is gone.
 	colAt   int
@@ -46,7 +53,8 @@ func (a *app) rememberClosed(t *colTab) {
 	c := closedTab{col: col.id, at: i, colAt: slices.Index(a.cols, col), weight: col.weight}
 	switch {
 	case t.term != nil:
-		c.termDir = t.term.dir
+		s := t.term
+		c.termDir, c.termStart, c.termName, c.termID = sessionDir(s), s.dir, s.name, s.id
 	case t.diff != nil && t.diff.commit.pending():
 		return // a pull request still read opens again from GitHub
 	case t.diff != nil:
@@ -71,6 +79,38 @@ func (a *app) rememberClosed(t *colTab) {
 	a.closed = append(a.closed, c)
 	if len(a.closed) > maxClosed {
 		a.closed = slices.Delete(a.closed, 0, len(a.closed)-maxClosed)
+	}
+}
+
+// closedDir is the folder a closed terminal opens again in: the one its
+// shell was last in, or where it started when it told none. Of this
+// machine, one gone from the disk gives way to the nearest folder above it
+// still there, and none to fallback. A host's is taken as it is, its
+// shell going home from a folder gone, as asking the host would wait.
+func closedDir(c closedTab, fallback string) string {
+	dir := cmp.Or(c.termDir, c.termStart)
+	if dir == "" || remote.Is(dir) {
+		return cmp.Or(dir, fallback)
+	}
+	for {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return dir
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return fallback
+		}
+		dir = up
+	}
+}
+
+// setClosedDir takes the folder herdr-core says the shell of the closed
+// terminal id was last in.
+func (a *app) setClosedDir(id int, dir string) {
+	for i := range a.closed {
+		if c := &a.closed[i]; c.termID == id {
+			c.termDir = shellDir(c.termStart, dir)
+		}
 	}
 }
 
@@ -103,7 +143,9 @@ func (a *app) reopenClosed() {
 			return
 		}
 		if c.path == "" {
-			if a.newTerminalTabAt(col, c.at, c.termDir, true) {
+			// A new shell, in the folder the old one was last in.
+			if s := a.startTerminal(closedDir(c, a.workDir())); a.terminalTab(col, c.at, s, true) {
+				s.name = c.termName
 				return
 			}
 			a.dropColumn(col, made)

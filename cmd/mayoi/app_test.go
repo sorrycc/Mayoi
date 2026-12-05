@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"mayoi/internal/bg"
 	"mayoi/internal/mon"
+	"mayoi/internal/remote"
 	"mayoi/internal/settings"
 	"os"
 	"path/filepath"
@@ -1446,16 +1447,55 @@ func TestReopenClosedTerminal(t *testing.T) {
 	a.openFile(hs.path("main.go"), true)
 	a.run("view.terminalTab")
 	hs.settle()
+	// Its shell went to a folder further in, and the user renamed it.
+	deep := hs.path("deep/er")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := a.column().tabs[1].term
+	s.term.Feed([]byte("\x1b]7;file://host" + filepath.ToSlash(deep) + "\x07"))
+	s.name = "build"
 	a.activate(a.column(), 0, true)
 	a.closeTab(a.column().tabs[1], nil, nil)
 	hs.settle()
 	a.run("file.reopenClosed")
 	hs.settle()
 	tabs := a.column().tabs
-	if len(tabs) != 2 || tabs[1].term == nil || tabs[1].term.dir != hs.root {
-		t.Errorf("terminal not reopened: %d tabs", len(tabs))
+	if len(tabs) != 2 || tabs[1].term == nil || tabs[1].term.dir != deep || tabs[1].term.name != "build" {
+		t.Fatalf("terminal not reopened in %s as build: %d tabs", deep, len(tabs))
+	}
+	// The folder gone, it opens in the one above.
+	a.closeTab(tabs[1], nil, nil)
+	hs.settle()
+	os.RemoveAll(deep)
+	a.run("file.reopenClosed")
+	hs.settle()
+	if tabs := a.column().tabs; len(tabs) != 2 || tabs[1].term == nil || tabs[1].term.dir != hs.path("deep") {
+		t.Errorf("terminal of a folder gone not reopened above it: %d tabs", len(tabs))
 	}
 	a.closeTerminals()
+}
+
+// A closed terminal opens again in the folder its shell was last in, or
+// where it started; of this machine the nearest one still there, and of a
+// host the one it had, without asking the host.
+func TestClosedDir(t *testing.T) {
+	root := t.TempDir()
+	gone := filepath.Join(root, "a", "b")
+	ssh := remote.Path("box", "/home/me/gone")
+	for _, c := range []struct {
+		dir, start, want string
+	}{
+		{root, "", root},
+		{"", root, root},
+		{gone, root, root},
+		{"", "", "fallback"},
+		{ssh, remote.Path("box", "/home/me"), ssh},
+	} {
+		if got := closedDir(closedTab{termDir: c.dir, termStart: c.start}, "fallback"); got != c.want {
+			t.Errorf("closedDir(%q, %q) = %q, want %q", c.dir, c.start, got, c.want)
+		}
+	}
 }
 
 // By default New Terminal and Open in Terminal open a tab of the editor

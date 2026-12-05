@@ -459,13 +459,7 @@ func (a *app) openTerminal(dir string) {
 // newTerminalTab starts a terminal in dir in a new tab of a column, after
 // the one shown, and reports whether it did.
 func (a *app) newTerminalTab(col *column, dir string, focus bool) bool {
-	return a.newTerminalTabAt(col, col.active+1, dir, focus)
-}
-
-// newTerminalTabAt starts a terminal in dir in a tab at place at of a
-// column.
-func (a *app) newTerminalTabAt(col *column, at int, dir string, focus bool) bool {
-	return a.terminalTab(col, at, a.startTerminal(dir), focus)
+	return a.terminalTab(col, col.active+1, a.startTerminal(dir), focus)
 }
 
 // terminalTab shows a terminal started in a tab at place at of a column,

@@ -8,6 +8,7 @@ package main
 // and open <dir>/index.html.
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"os"
@@ -477,6 +478,86 @@ var galleryStates = []struct {
 		pick.poll.Start(pick.asked(), 0)
 		pick.poll.Done(pick.asked())
 		pick.poll.Keep(pick.asked(), time.Hour, func() {})
+	}},
+	// The states below wait in shapes, which show once readingShows passed:
+	// held reading, the settle that follows each state runs the clock past it.
+	{"branch-picker-reading", func(hs *harness) {
+		hs.gitRepo()
+		openSCM(hs)
+		hs.a.branches = branchPicker{open: true, loading: true, repoRoot: hs.a.repository().git.repo.Root}
+	}},
+	{"worktree-picker-reading", func(hs *harness) {
+		hs.gitRepo()
+		openSCM(hs)
+		hs.a.worktrees = worktreePicker{open: true, loading: true, repoRoot: hs.a.repository().git.repo.Root}
+	}},
+	{"pr-picker-reading", func(hs *harness) {
+		hs.gitRepo()
+		openSCM(hs)
+		hs.a.prs = prPicker{open: true, loading: true, repoRoot: hs.a.repository().git.repo.Root}
+	}},
+	{"scm-commits-reading", func(hs *harness) {
+		// main expanded in the Repository panel, two commits ahead of its
+		// upstream, its history and outgoing commits read again.
+		run := hs.gitRepo()
+		run("remote", "add", "origin", hs.root)
+		run("fetch", "-q", "origin")
+		run("branch", "--set-upstream-to=origin/main", "main")
+		run("commit", "-q", "--allow-empty", "-m", "second")
+		run("commit", "-q", "--allow-empty", "-m", "third")
+		hs.a.settings.ScmRepositoryOpen = true
+		hs.a.run("view.scm")
+		hs.settleGit()
+		t := hs.t.(*testing.T)
+		settleScmPanels(t, hs)
+		hs.a.activateScmPanelRow(findPanelRow(t, hs, "panel:branch:refs/heads/main"))
+		settleScmPanels(t, hs)
+		p := &hs.a.rootRepository().scm.panels
+		for _, l := range p.logs {
+			l.loading, l.loaded, l.commits = true, false, nil
+		}
+		p.gen++
+	}},
+	{"remote-folders-reading", func(hs *harness) {
+		// The box of a host's folders, a folder of it read as a slow host
+		// reads it.
+		useFakeSSH(hs.t.(*testing.T))
+		a := hs.a
+		a.openRemotePicker()
+		a.chooseHost("fake.invalid")
+		r := &a.remotePick
+		// The connection ends with the state, before the next connects
+		// anew: releasePick ends it in the background.
+		hs.t.Cleanup(func() {
+			if c := r.conn; c != nil {
+				r.unsub()
+				r.conn, r.unsub = nil, nil
+				c.Release()
+			}
+		})
+		hs.until("the first listing", func() bool { return r.stage == pickFolder && !r.listing && r.dir != "" })
+		r.query, r.toEnd = "/srv/app/", true
+		r.listing, r.listed = true, "/srv/app"
+	}},
+	{"plugin-view-waiting", func(hs *harness) {
+		withPlugins(hs, map[string]map[string]string{"later": viewPlugin("later", "() => {}")})
+		forgetView(hs.t.(*testing.T), "later.list")
+		hs.a.showPluginView("later.list")
+	}},
+	{"plugin-view-failed", func(hs *harness) {
+		withPlugins(hs, map[string]map[string]string{"fails": viewPlugin("fails", `() => { throw new Error("no index") }`)})
+		forgetView(hs.t.(*testing.T), "fails.list")
+		hs.a.showPluginView("fails.list")
+		hs.until("the failure", func() bool { return hs.tt.HasText(locales.PluginsIndexRetry()) })
+	}},
+	{"plugin-view-off", func(hs *harness) {
+		h := withPlugins(hs, map[string]map[string]string{"shows": viewPlugin("shows",
+			`() => views.render("shows.list", { type: "list", items: [{ label: "rendered row" }] })`)})
+		forgetView(hs.t.(*testing.T), "shows.list")
+		hs.a.settings.Prefs.Plugins = map[string]json.RawMessage{"shows": json.RawMessage(`{"enabled": false}`)}
+		h.syncPrefs()
+		h.Changed()
+		hs.a.window.SidebarView = "plugin:shows.list"
 	}},
 	{"unsaved", func(hs *harness) {
 		hs.a.openFile(hs.path("main.go"), true)

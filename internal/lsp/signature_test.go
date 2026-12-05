@@ -1,12 +1,15 @@
 package lsp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -168,5 +171,154 @@ func TestSignatureSnapshotDeadline(t *testing.T) {
 	defer cancel()
 	if _, err := c.OpenRequestContext(ctx, "file:///a.fake", "fake", "blocked"); err != context.DeadlineExceeded {
 		t.Fatalf("blocked synchronization: %v", err)
+	}
+}
+
+func TestSignatureRequestCancellation(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	stop := time.AfterFunc(5*time.Second, func() { reader.CloseWithError(context.DeadlineExceeded) })
+	defer stop.Stop()
+	c := &Client{
+		in:      writer,
+		waiting: map[int]chan response{},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.SignatureHelpAt(ctx, "file:///a.fake", Position{}, SignatureHelpContext{TriggerKind: 1})
+		done <- err
+	}()
+	r := bufio.NewReader(reader)
+	readHeader := func() int {
+		t.Helper()
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if _, err := fmt.Sscanf(line, "Content-Length: %d", &n); err != nil {
+			t.Fatal(err)
+		}
+		if line, err := r.ReadString('\n'); err != nil || line != "\r\n" {
+			t.Fatalf("frame separator %q: %v", line, err)
+		}
+		return n
+	}
+	readBody := func(n int) message {
+		t.Helper()
+		data := make([]byte, n)
+		if _, err := io.ReadFull(r, data); err != nil {
+			t.Fatal("signature cancellation interrupted a frame:", err)
+		}
+		var m message
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	// The header has reached the server; the body cannot finish until it reads.
+	n := readHeader()
+	cancel()
+	if m := readBody(n); m.Method != "textDocument/signatureHelp" {
+		t.Fatalf("request method %q", m.Method)
+	}
+	select {
+	case err := <-done:
+		if err != context.Canceled {
+			t.Fatalf("cancelled request: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("signature request did not observe cancellation after its frame finished")
+	}
+	if m := readBody(readHeader()); m.Method != "$/cancelRequest" {
+		t.Fatalf("cancellation method %q", m.Method)
+	}
+	go func() { done <- c.Notify("next", nil) }()
+	if m := readBody(readHeader()); m.Method != "next" {
+		t.Fatalf("next method %q", m.Method)
+	}
+	if err := <-done; err != nil {
+		t.Fatal("reusing connection:", err)
+	}
+	if len(c.waiting) != 0 {
+		t.Fatal("cancelled signature request leaked")
+	}
+}
+
+func TestSignatureQueuedRequestCancellation(t *testing.T) {
+	w := &heldWriter{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		closed:  make(chan struct{}),
+	}
+	t.Cleanup(func() { w.Close() })
+	c := &Client{
+		in:      w,
+		waiting: map[int]chan response{},
+	}
+	owner := make(chan error, 1)
+	go func() { owner <- c.Notify("owner", nil) }()
+	select {
+	case <-w.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first writer did not start")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	queued := make(chan error, 1)
+	go func() {
+		_, err := c.SignatureHelpAt(ctx, "file:///a.fake", Position{}, SignatureHelpContext{TriggerKind: 1})
+		queued <- err
+	}()
+	drop := time.AfterFunc(50*time.Millisecond, cancel)
+	defer drop.Stop()
+	select {
+	case err := <-queued:
+		if err != context.Canceled {
+			t.Fatalf("queued signature request: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("queued signature request did not observe cancellation")
+	}
+	close(w.release)
+	if err := <-owner; err != nil {
+		t.Fatal("cancellation interrupted the other writer:", err)
+	}
+	if err := c.Notify("next", nil); err != nil {
+		t.Fatal("reusing connection:", err)
+	}
+	if strings.Contains(w.String(), "textDocument/signatureHelp") || len(c.waiting) != 0 {
+		t.Fatal("queued signature request was not dropped")
+	}
+}
+
+func TestSignatureRequestDeadline(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	c := &Client{
+		in:      writer,
+		waiting: map[int]chan response{},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.SignatureHelpAt(ctx, "file:///a.fake", Position{}, SignatureHelpContext{TriggerKind: 1})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != context.DeadlineExceeded {
+			t.Fatalf("blocked signature request: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("signature write ignored its deadline")
+	}
+	if len(c.waiting) != 0 {
+		t.Fatal("timed-out signature request leaked")
 	}
 }

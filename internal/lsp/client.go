@@ -422,6 +422,10 @@ func (c *Client) write(m any) error {
 // starts writing, a timeout closes the stream because a partial frame cannot be
 // safely followed by another message.
 func (c *Client) writeContext(ctx context.Context, m any) error {
+	return c.writeFrame(ctx, m, false)
+}
+
+func (c *Client) writeFrame(ctx context.Context, m any, finishStarted bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -438,6 +442,15 @@ func (c *Client) writeContext(ctx context.Context, m any) error {
 	defer func() { <-c.writing }()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if finishStarted {
+		writeCtx := context.WithoutCancel(ctx)
+		if deadline, ok := ctx.Deadline(); ok {
+			var cancel context.CancelFunc
+			writeCtx, cancel = context.WithDeadline(writeCtx, deadline)
+			defer cancel()
+		}
+		ctx = writeCtx
 	}
 	closed := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() { c.in.Close(); close(closed) })
@@ -499,7 +512,8 @@ func (c *Client) send(ctx context.Context, method string, params any, id *int) e
 	if params != nil || id != nil {
 		m["params"] = mapParameterValues(method, params, c.toServer)
 	}
-	return c.writeContext(ctx, m)
+	// Signature help cancels on each edit; a started frame must stay intact.
+	return c.writeFrame(ctx, m, method == "textDocument/signatureHelp")
 }
 
 // read reads the server's messages until it stops.

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -57,6 +58,11 @@ type viewNode struct {
 	input  *string
 	blocks []markdownBlock
 	parsed bool
+	// since is when a progress node with no value first drew, in Unix
+	// nanoseconds, kept as the plugin renders it again at its place: its
+	// spinner shows once the work took readingShows. Atomic, as a render
+	// carries it over off the main thread.
+	since atomic.Int64
 	// path is where the node is in its tree, by places, as "/2/0": the
 	// rows of a list or a tree with no keys are kept under it, so that
 	// two lists of a view keep apart the rows at the same places.
@@ -95,6 +101,12 @@ type pluginView struct {
 	// last clicked, by path.
 	open map[string]bool
 	sel  string
+	// waitAt is when the window began to wait for the plugin to render
+	// the view, which its shapes show after readingShows; asked, whether
+	// the window asked the plugin to, which a view restored as the window
+	// opens or a plugin turned on has not.
+	waitAt time.Time
+	asked  bool
 }
 
 // renderedView is the tree a plugin rendered a view with last, which
@@ -123,6 +135,9 @@ func (h *pluginHost) renderView(p *plugin.Plugin, id string, raw json.RawMessage
 	old := h.views[id]
 	h.views[id] = &n
 	h.mu.Unlock()
+	viewsMu.Lock()
+	delete(viewErrs, id)
+	viewsMu.Unlock()
 	// Text fields keep what was typed in them, by place.
 	if old != nil {
 		keepInputs(old, &n)
@@ -134,12 +149,15 @@ func (h *pluginHost) renderView(p *plugin.Plugin, id string, raw json.RawMessage
 	return nil
 }
 
-// pluginViews are the views rendered, by id.
-var pluginViews = map[string]*renderedView{}
+// pluginViews are the views rendered, by id; viewErrs, the first line of
+// why a plugin could not render one it was asked to, until it does.
+var (
+	pluginViews = map[string]*renderedView{}
+	viewErrs    = map[string]string{}
+)
 
-// viewState is this window's state of the plugin view of id, as the tree
-// the plugin rendered last.
-func (a *app) viewState(id string, rv *renderedView) *pluginView {
+// viewStateOf is this window's state of the plugin view of id.
+func (a *app) viewStateOf(id string) *pluginView {
 	pv := a.viewStates[id]
 	if pv == nil {
 		if a.viewStates == nil {
@@ -148,6 +166,13 @@ func (a *app) viewState(id string, rv *renderedView) *pluginView {
 		pv = &pluginView{open: map[string]bool{}}
 		a.viewStates[id] = pv
 	}
+	return pv
+}
+
+// viewState is this window's state of the plugin view of id, as the tree
+// the plugin rendered last.
+func (a *app) viewState(id string, rv *renderedView) *pluginView {
+	pv := a.viewStateOf(id)
 	pv.plugin, pv.tree = rv.plugin, rv.tree
 	return pv
 }
@@ -155,6 +180,9 @@ func (a *app) viewState(id string, rv *renderedView) *pluginView {
 func keepInputs(old, n *viewNode) {
 	if old.Type == n.Type && old.input != nil && n.Type == "input" && old.Value == n.Value {
 		n.input = old.input
+	}
+	if old.Type == "progress" && n.Type == "progress" && old.Value == "" && n.Value == "" {
+		n.since.Store(old.since.Load())
 	}
 	for i := range min(len(old.Children), len(n.Children)) {
 		keepInputs(old.Children[i], n.Children[i])
@@ -237,14 +265,51 @@ func (a *app) showPluginView(id string) {
 	}
 	a.settings.Changed()
 	if slot.webview == nil {
-		p := slot.plugin
-		plugins.reg.Activate("onView:" + id)
-		bg.Go(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), plugin.BusyLimit)
-			defer cancel()
-			p.Request(ctx, "viewShow", map[string]any{"id": id})
-		})
+		a.askView(id, slot.plugin)
 	}
+}
+
+// askView asks the plugin p to render its view of id, starting it, and
+// keeps why it could not.
+func (a *app) askView(id string, p *plugin.Plugin) {
+	a.viewStateOf(id).asked = true
+	viewsMu.Lock()
+	delete(viewErrs, id)
+	viewsMu.Unlock()
+	h := plugins
+	h.reg.Activate("onView:" + id)
+	bg.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), plugin.BusyLimit)
+		defer cancel()
+		_, err := p.Request(ctx, "viewShow", map[string]any{"id": id})
+		if err == nil {
+			return
+		}
+		viewsMu.Lock()
+		if rv := pluginViews[id]; rv == nil || rv.tree == nil {
+			viewErrs[id] = firstLine(err.Error())
+		}
+		viewsMu.Unlock()
+		h.redraw()
+	})
+}
+
+// retryView asks the plugin p to render its view of id again, from the
+// view's failure: restarting it first once it stopped too often, which
+// asking alone does not.
+func (a *app) retryView(id string, p *plugin.Plugin) {
+	if !p.Stats().Crashed {
+		a.askView(id, p)
+		return
+	}
+	a.viewStateOf(id).asked = true
+	viewsMu.Lock()
+	delete(viewErrs, id)
+	viewsMu.Unlock()
+	bg.Go(func() {
+		plugins.restart(p.Name)
+		a.post(func() { a.askView(id, p) })
+	})
 }
 
 // pluginSwitches are the sidebar's buttons of the plugins' views.
@@ -276,9 +341,13 @@ func (a *app) pluginSidebar(c *ui.Context) {
 			slot = &s
 		}
 	}
-	p := a.pal
 	if slot == nil {
-		ui.Text(c, locales.PluginViewGone()).FontSize(12).TextColor(p.muted).Padding(12, 16)
+		if plugins == nil {
+			// The plugins start a moment after the window opens.
+			a.viewWaits(c, id, a.viewStateOf(id))
+			return
+		}
+		a.viewGone(c, id)
 		return
 	}
 	if slot.webview != nil {
@@ -286,20 +355,141 @@ func (a *app) pluginSidebar(c *ui.Context) {
 		return
 	}
 	viewsMu.Lock()
-	rv := pluginViews[id]
+	rv, failed := pluginViews[id], viewErrs[id]
 	viewsMu.Unlock()
+	pv := a.viewStateOf(id)
 	if rv == nil || rv.tree == nil {
-		// Until the plugin, which may be starting, renders the view.
-		ui.Column(c.Key("plugin-view-waits")).Padding(28, 20).Gap(10).AlignItems(ui.Center).Transition(revealFade).Children(func() {
-			ui.Spinner(c).Size(16, 16)
-			ui.Text(c, locales.PluginViewLoading()).FontSize(12).TextColor(p.muted)
-		})
+		if !pv.asked {
+			// The view shown as the window opened, or as its plugin was
+			// turned on, which nothing asked the plugin to render yet.
+			a.askView(id, slot.plugin)
+		}
+		if failed != "" {
+			readingShown(c, &pv.waitAt, false)
+			a.viewFailed(c, id, slot.plugin, failed)
+			return
+		}
+		a.viewWaits(c, id, pv)
 		return
 	}
-	pv := a.viewState(id, rv)
+	readingShown(c, &pv.waitAt, false)
+	pv = a.viewState(id, rv)
 	ui.Scroll(c.Key("plugin-view:"+id)).Grow(1).MinHeight(0).Padding(4, 8, 8, 8).Children(func() {
-		// What the plugin renders first fades in, over what said it waits.
+		// What the plugin renders first fades in, over its shapes.
 		fadeIn(ui.Column(c.Key("body"))).Children(func() { a.drawViewNode(c, "root", pv.tree, pv) })
+	})
+}
+
+// viewShapesN is how many shapes of rows a plugin's view shows while its
+// plugin starts and renders it.
+const viewShapesN = 6
+
+// viewWaits stands for a plugin's view until its plugin renders it: shapes
+// of the rows of a list, each as tall and as far in as the row a view
+// draws, where the plugin's first rows come, blank for readingShows. They
+// say what they wait for to those who do not see them.
+func (a *app) viewWaits(c *ui.Context, id string, pv *pluginView) {
+	shown := readingShown(c, &pv.waitAt, true)
+	reduce := c.Preferences().ReduceMotion
+	ui.Scroll(c.Key("plugin-view:"+id)).Grow(1).MinHeight(0).Padding(4, 8, 8, 8).Children(func() {
+		ui.Column(c.Key("plugin-view-waits")).Gap(1).Label(locales.PluginViewLoading()).Children(func() {
+			for k := range viewShapesN {
+				w := shapeWidths[k%len(shapeWidths)]
+				ui.Row(c.Key(k)).Height(viewRowH).Padding(0, 4, 0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+					icon := ui.Box(c).Size(14, 14).Shrink(0)
+					if shown {
+						pulseShape(icon, a.pal.text.Alpha(0.07), 3, k, reduce)
+					}
+					a.shapeLine(c, 13, 100, 8, k, shown).Width(w * 2).Shrink(1).MinWidth(0)
+					a.shapeLine(c, 11.5, 100, 6, k, shown).Width(60 - w/2).Shrink(1000).MinWidth(0)
+				})
+			}
+		})
+	})
+}
+
+// viewFailed is what a plugin's view shows of why its plugin could not
+// render it, msg, with what to do next: ask again, restarting a plugin
+// that stopped too often, or read its log.
+func (a *app) viewFailed(c *ui.Context, id string, pl *plugin.Plugin, msg string) {
+	retry := locales.PluginsIndexRetry()
+	if pl.Stats().Crashed {
+		retry = locales.RunningRestart()
+	}
+	a.viewTrouble(c, "plugin-view-failed", msg, func() {
+		if a.troubleButton(c, "retry", retry) {
+			a.retryView(id, pl)
+		}
+		if a.troubleButton(c, "log", locales.RunningShowLog()) {
+			a.showPluginLogOf(pl)
+		}
+	})
+}
+
+// viewGone is what the sidebar shows of a plugin's view it has no more:
+// of a plugin turned off, a button that turns it on; of one that could
+// not be read, why, and its log; and the plugin's details.
+func (a *app) viewGone(c *ui.Context, id string) {
+	// Turned on again, the plugin is asked to render the view anew.
+	a.viewStateOf(id).asked = false
+	var pl *plugin.Plugin
+	for _, p := range plugins.reg.Plugins() {
+		for _, v := range p.Contributes.Views {
+			if v.ID == id {
+				pl = p
+			}
+		}
+	}
+	if pl == nil {
+		a.viewTrouble(c, "plugin-view-gone", locales.PluginViewGone(), nil)
+		return
+	}
+	st := pl.Stats()
+	msg := locales.PluginViewGone()
+	if !st.Disabled && st.Err != "" {
+		msg = firstLine(st.Err)
+	}
+	a.viewTrouble(c, "plugin-view-gone", msg, func() {
+		switch {
+		case st.Disabled:
+			if a.troubleButton(c, "on", locales.RunningTurnOn()) {
+				name := pl.Name
+				a.post(func() { plugins.setEnabled(name, true) })
+			}
+		case st.Err != "":
+			if a.troubleButton(c, "log", locales.RunningShowLog()) {
+				a.showPluginLogOf(pl)
+			}
+		}
+		if a.troubleButton(c, "details", locales.RunningDetails()) {
+			name := pl.Name
+			a.post(func() { a.host.showSettings(prefsPlugins, pluginDetailKey+name) })
+		}
+	})
+}
+
+// troubleButton is a button of an action under a view's trouble, as a
+// view's own buttons are, and reports whether it was clicked.
+func (a *app) troubleButton(c *ui.Context, key, label string) bool {
+	b := ui.Button(c.Key(key), label).FontSize(12).Padding(3, 10)
+	pressPose(b)
+	return b.Clicked()
+}
+
+// viewTrouble lays out what a plugin's view says of why it shows nothing,
+// as its empty state does: a badge with a warning over msg, and the
+// buttons of actions under it.
+func (a *app) viewTrouble(c *ui.Context, key, msg string, actions func()) {
+	p := a.pal
+	ui.Column(c.Key(key)).Padding(24, 16, 16, 16).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Box(c.Key("badge")).Size(36, 36).Radius(18).Background(p.text.Alpha(0.06)).Justify(ui.Center).AlignItems(ui.Center).
+			Children(func() {
+				ui.Icon(c, iconTriangleAlert).FontSize(16).TextColor(p.muted)
+			})
+		ui.Text(c, msg).FontSize(12).LineHeight(1.45).TextColor(p.muted).TextAlign(ui.Center).Selectable()
+		if actions != nil {
+			ui.Row(c.Key("actions")).Gap(8).Justify(ui.Center).Children(actions)
+		}
 	})
 }
 
@@ -434,7 +624,20 @@ func (a *app) drawViewNode(c *ui.Context, key any, n *viewNode, pv *pluginView) 
 		}
 	case "progress":
 		if n.Value == "" {
-			ui.Spinner(c.Key(key)).Size(12, 12)
+			// Work the plugin says it does, as "Finding TODOs…": its
+			// spinner shows once the work took readingShows, in the box it
+			// keeps meanwhile, so that what follows it stays put.
+			at := time.Time{}
+			if ns := n.since.Load(); ns != 0 {
+				at = time.Unix(0, ns)
+			}
+			shown := readingShown(c, &at, true)
+			n.since.CompareAndSwap(0, at.UnixNano())
+			ui.Box(c.Key(key)).Size(12, 12).Shrink(0).Children(func() {
+				if shown {
+					ui.Spinner(c).Size(12, 12)
+				}
+			})
 		} else {
 			var f float32
 			fmt.Sscan(n.Value, &f)

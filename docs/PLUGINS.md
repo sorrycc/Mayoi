@@ -504,8 +504,8 @@ in ascending order, Shift+Tab goes back, and repeated numbers share their initia
 `$0` ends the session at the final position; without it, the final position is the end of the expanded text.
 Language server snippets use the same session, including completions that add imports in one undo step.
 
-An open completion list takes Tab and Esc first. Otherwise Esc ends the session, preserving the text; moving
-outside the current number's ranges, switching documents, adding cursors, undo/redo, or an edit that cannot be
+An open completion list takes Tab first. Esc closes completion, then signature help, then the snippet session, preserving
+the text; moving outside the current number's ranges, switching documents, adding cursors, undo/redo, or an edit that cannot be
 tracked within a placeholder ends it too. Ordinary indentation then resumes. Input methods update mirrors only
 when composition ends; Vim uses the session in Insert mode.
 
@@ -523,6 +523,14 @@ A plugin of a few lines brings a language: Mayoi starts the server as a document
 folder's machine, so it runs on the SSH host of a remote folder. Mayoi shows the server's diagnostics, and asks it for
 **Go → Go to Definition** (F12, or ⌘-click a name, Ctrl-click on Windows and Linux), **Go → Show Hover**,
 **Selection → Complete Word** (⌃Space in the editor), and **Format Document** when no plugin formats the language.
+Servers that declare `signatureHelpProvider` also provide **Go → Show Signature Help** (`Ctrl+Shift+Space`).
+Mayoi follows `triggerCharacters` and `retriggerCharacters`, sends trigger context and the selected overload on
+retriggers, and refreshes on edits and caret movement while a hint is active. Parameter labels may be strings or
+UTF-16 offset pairs; signature and parameter documentation support Markdown and plaintext. **Go → Previous Signature**
+and **Next Signature**, or the card's arrows, switch overloads without taking editor focus. Empty results, leaving
+its document or project, and server restarts dismiss the hint. Automatic triggers use a running server; the explicit
+command can wait for initialization. No dynamic signature-help registration is advertised.
+
 A definition in several places offers them in a list. **Go → Back** (⌃-, Alt+← on Windows and Linux) and
 **Go → Forward** (⌃⇧-, Alt+→), or the mouse's back and forward buttons, go between the places jumps left.
 

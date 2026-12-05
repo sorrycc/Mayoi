@@ -2224,5 +2224,12 @@
   "diffOnlySelectedPaths": "仅显示所选路径",
   "prefTitleDiffHistoryOnly": "将提交筛选到历史范围",
   "prefDescDiffHistoryOnly": "从文件或目录历史打开的提交只显示该范围内的文件；diff 工具栏的“仅显示所选路径”按钮可显示提交的全部文件。",
+  "cmdSignatureHelp": "显示函数签名",
+  "cmdSignatureNext": "下一个签名",
+  "cmdSignaturePrevious": "上一个签名",
+  "signatureNone": "此处没有函数签名提示",
+  "signatureUnsupported": "语言服务器不提供函数签名提示",
+  "signatureFailed": "无法加载函数签名提示",
+  "signatureLoading": "正在读取函数签名…",
   "scmPathHistoryMore": "… 还有 {count} 个"
 }

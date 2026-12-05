@@ -825,6 +825,7 @@ func (a *app) loadingView(c *ui.Context, col *column, d *editor) {
 // the project closes for good.
 func (a *app) shutdown() {
 	a.closeCompletion()
+	a.closeSignature()
 	a.closePluginWindow()
 	a.loadsClosed = true
 	a.docClosed(nil)

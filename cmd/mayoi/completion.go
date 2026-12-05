@@ -27,6 +27,7 @@ type completionSuggest struct {
 	sel                int
 	moved              bool
 	list               ui.ListState
+	rect               ui.Rect
 	cancel             context.CancelFunc
 	wait               *bg.Timer
 	due                time.Time
@@ -55,6 +56,7 @@ func (a *app) closeCompletion() {
 	s := &a.completion
 	s.ed, s.server, s.all, s.keys, s.items, s.current, s.valid = nil, nil, nil, nil, nil, nil, nil
 	s.snap = ui.TextSnapshot{}
+	s.rect = ui.Rect{}
 }
 
 func (a *app) completionFollow(c *ui.Context, d *editor) {
@@ -352,6 +354,7 @@ func (a *app) completionView(c *ui.Context, d *editor) {
 	if s.ed != d || len(s.items) == 0 {
 		return
 	}
+	s.rect = ui.Rect{}
 	box := a.completionBox(c, d)
 	if box == nil {
 		return
@@ -387,12 +390,14 @@ func (a *app) completionBox(c *ui.Context, d *editor) *ui.Element {
 	w := min(float32(480), max(view.W-16, 160))
 	h := float32(min(len(s.items), completionRows))*completionRowH + 8
 	x = max(8, min(x, view.W-w-8))
-	box := ui.Column(c.Key("completion")).Absolute().Left(x).Width(w).Radius(8).Clip()
+	y := bottom + 4
 	if bottom+4+h > view.H && top-4-h >= 0 {
-		box.Top(top - 4 - h)
-	} else {
-		box.Top(bottom + 4)
+		y = top - 4 - h
 	}
+	// Bounds still describes the previous layout when a refreshed list flips;
+	// include the floating border without changing the existing list placement.
+	s.rect = ui.Rect{X: view.X + x, Y: view.Y + y, W: w, H: h + 2}
+	box := ui.Column(c.Key("completion")).Absolute().Left(x).Top(y).Width(w).Radius(8).Clip()
 	box = a.floating(c, box, false).KeepFocus().Role(ui.RoleList).Label(locales.CompletionPlaceholder())
 	return &box
 }

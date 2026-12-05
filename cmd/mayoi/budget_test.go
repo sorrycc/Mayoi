@@ -184,6 +184,22 @@ func TestBudgets(t *testing.T) {
 				}
 			}
 		}},
+		{"type frame with signature help", 4 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
+			signatureServer(hs, `{"signatureHelpProvider":{},"signatureHelp":{"signatures":[{"label":"outer(first int)","parameters":[{"label":"first int"}],"documentation":"The **first** argument."}]}}`)
+			d := bigDoc(hs)
+			serverUp(hs)
+			hs.a.queueEdit(d, func(d *editor) { d.edit([2]int{5006, 5006}, textEdit{5000, 5000, "outer("}) })
+			hs.settle()
+			hs.a.showSignatureHelp()
+			waitSignature(hs, "outer(", 0)
+			return func() {
+				hs.tt.Type("1")
+				step(hs.tt)
+				if hs.a.signature.ed != d || hs.a.signature.card == nil {
+					t.Fatal("typing closed signature help")
+				}
+			}
+		}},
 		{"type frame with find open", 6 * time.Millisecond, false, func(t *testing.T, hs *harness) func() {
 			d := bigDoc(hs)
 			hs.a.find.query = "func"

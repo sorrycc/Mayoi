@@ -90,6 +90,8 @@ var viewKeys = map[string]string{
 	"markdown.moveItemUp": "Shift+CmdOrCtrl+Up", "markdown.moveItemDown": "Shift+CmdOrCtrl+Down",
 	"file.openRecent": "Ctrl+R",
 	"sel.complete":    "Ctrl+Space",
+
+	"go.signatureHelp": "Ctrl+Shift+Space",
 }
 
 // paletteEntries are the commands the palette runs, by title, made once
@@ -105,7 +107,8 @@ func (a *app) paletteEntries() []paletteEntry {
 		english[cmd.id] = groupTitle(commandGroup(en, cmd.id), cmd.label)
 	}
 	for _, cmd := range a.commandsIn(shown) {
-		if cmd.id == "go.commands" {
+		// Switching signatures needs the live card, which opening a picker dismisses.
+		if cmd.id == "go.commands" || cmd.id == "go.signatureNext" || cmd.id == "go.signaturePrevious" {
 			continue
 		}
 		group := commandGroup(shown, cmd.id)

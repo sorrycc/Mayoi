@@ -62,6 +62,10 @@ type remotePicker struct {
 	listing  bool
 	listed   string
 	checking bool
+	// connectAt, listAt and checkAt are when the box first showed it
+	// connecting, reading a folder and looking at the folder to open, for
+	// readingShown.
+	connectAt, listAt, checkAt time.Time
 }
 
 type pickStage int
@@ -634,6 +638,7 @@ func (a *app) remotePickerView(c *ui.Context) {
 func (a *app) pickHeader(c *ui.Context, title, placeholder string, rows []string, count int, choose func(int)) {
 	r := &a.remotePick
 	p := a.pal
+	connecting := readingShown(c, &r.connectAt, r.stage == pickConnecting)
 	ui.Row(c).Height(46).Padding(0, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
 		icon := iconServer
 		if r.stage == pickFolder {
@@ -646,7 +651,7 @@ func (a *app) pickHeader(c *ui.Context, title, placeholder string, rows []string
 				label = locales.PickWSLStarting(r.conn.Host)
 			}
 			ui.Text(c, label).FontSize(14).TextColor(p.text).Grow(1).SingleLine()
-			ui.Spinner(c).Size(13, 13)
+			pickWait(c, 13, connecting)
 			return
 		}
 		in := a.textKeys(ui.TextInputBase(c.Key(fmt.Sprintf("remote-input-%d", r.stage)), &r.query)).Grow(1).FontSize(14).AutoFocus().
@@ -697,8 +702,10 @@ func (a *app) pickHeader(c *ui.Context, title, placeholder string, rows []string
 		if in.Submitted() {
 			a.post(func() { choose(sel) })
 		}
-		if r.checking || r.listing {
-			ui.Spinner(c).Size(12, 12)
+		// The folders that load show their shapes below; the folder to
+		// open, which shows nothing until it opens, says so here.
+		if r.stage == pickFolder {
+			pickWait(c, 12, readingShown(c, &r.checkAt, r.checking))
 		}
 		if r.stage == pickHost && !r.wsl {
 			if a.barButton(c, "remote-config", locales.PickSshConfig()).Shrink(0).
@@ -715,6 +722,16 @@ func (a *app) pickHeader(c *ui.Context, title, placeholder string, rows []string
 			})
 		}
 	})
+}
+
+// pickWait is the place of a spinner of size in the top of the box, which
+// shows once shown: the place stays, so that what is beside it holds still.
+func pickWait(c *ui.Context, size float32, shown bool) {
+	if shown {
+		ui.Spinner(c).Size(size, size).Shrink(0)
+	} else {
+		ui.Box(c).Size(size, size).Shrink(0)
+	}
 }
 
 // pickSection is the title of a group of rows of the box.
@@ -845,6 +862,10 @@ func (a *app) pickFolderRows(c *ui.Context, rows []string, choose func(int)) {
 	if r.conn != nil {
 		host = r.conn.Host
 	}
+	// The folders of the folder typed are not read yet: the box reads
+	// them, or will once the read of the one before ends.
+	reading := r.dir != dir && r.conn != nil && strings.HasPrefix(dir, "/")
+	shown := readingShown(c, &r.listAt, reading)
 	ui.Scroll(c.Key("remote-folders")).MaxHeight(400).Padding(6).Children(func() {
 		dirs := 0
 		for i, name := range rows {
@@ -869,10 +890,14 @@ func (a *app) pickFolderRows(c *ui.Context, rows []string, choose func(int)) {
 		if dirs > 0 {
 			return
 		}
+		if reading {
+			a.folderShapes(c, locales.PickReading(dir), shown)
+			return
+		}
 		msg := ""
 		switch {
 		case r.dir != dir:
-			msg = locales.PickReading(dir)
+			msg = locales.EnterPathFromRoot()
 		case r.listErr != nil:
 			msg = locales.PickCouldNotRead(dir, r.listErr.Error())
 		case prefix != "":
@@ -881,6 +906,32 @@ func (a *app) pickFolderRows(c *ui.Context, rows []string, choose func(int)) {
 			msg = locales.PickNoFolders(path.Base(dir))
 		}
 		ui.Text(c, msg).FontSize(12.5).TextColor(p.muted).Padding(10, 10, 6)
+	})
+}
+
+// folderShapesN is how many shapes of folders the box shows while it
+// reads them.
+const folderShapesN = 5
+
+// folderShapes stand for the folders of the box while it reads them: the
+// title over them and rows of a folder's icon and name, each as tall as
+// the row that comes in its place, blank until shown. label says what it
+// reads, for those who do not see them. The pickers' shapeRow has a detail
+// after the name, which a folder's row has not.
+func (a *app) folderShapes(c *ui.Context, label string, shown bool) {
+	reduce := c.Preferences().ReduceMotion
+	ui.Column(c.Key("remote-folder-shapes")).Label(label).Children(func() {
+		// The title's place, as pickSection pads it.
+		a.shapeLine(c, 10.5, 100, 6, 0, shown).Width(110).Padding(10, 10, 4)
+		for k := range folderShapesN {
+			ui.Row(c.Key(k)).Height(pickRowH).Padding(0, 10).Gap(10).AlignItems(ui.Center).Children(func() {
+				icon := ui.Box(c).Size(15, 13).Shrink(0)
+				if shown {
+					pulseShape(icon, a.pal.text.Alpha(0.07), 3, k+1, reduce)
+				}
+				a.shapeLine(c, 13, 100, 8, k+1, shown).Width(4 * shapeWidths[k%len(shapeWidths)]).Shrink(1).MinWidth(0)
+			})
+		}
 	})
 }
 

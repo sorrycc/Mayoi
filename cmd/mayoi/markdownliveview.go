@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"golang.org/x/text/width"
@@ -78,7 +79,7 @@ func (l *liveState) width(text string, font ui.Font) float32 {
 	if l.widths == nil || len(l.widths) >= 512 {
 		l.widths = map[liveWidthKey]float32{}
 	}
-	w, _ := ui.ShapeText(text, font, 0).Size()
+	w := ui.ShapeText(text, fontAttrs(font), 0).Width
 	l.widths[k] = w
 	return w
 }
@@ -144,7 +145,7 @@ type liveView struct {
 	// id names its boxes, which keep it as its key changes under a cell
 	// edited in place.
 	id     int
-	box    ui.Handle
+	box    ui.Element
 	at     ui.Rect
 	height float32
 	frame  int
@@ -352,7 +353,8 @@ func (a *app) parseLive(doc *document, l *liveState, want *mermaidStyle, math bo
 
 // liveMargins are the left and right of the text of Live Preview in a
 // view w wide: the Reading view's column, in the middle.
-func (a *app) liveMargins(c *ui.Context, doc *document, w float32) (left, right float32) {
+func (a *app) liveMargins(doc *document, w float32) (left, right float32) {
+	c := ui.Current()
 	l := doc.live
 	if l == nil {
 		return textPadR, textPadR
@@ -360,7 +362,7 @@ func (a *app) liveMargins(c *ui.Context, doc *document, w float32) (left, right 
 	font := ui.Font{Family: c.Theme().Font, Size: a.settings.FontSize}
 	if l.measured != font || l.measure == 0 {
 		l.measured = font
-		l.measure, _ = ui.ShapeText(strings.Repeat("0", 120), font, 0).Size()
+		l.measure = ui.ShapeText(strings.Repeat("0", 120), fontAttrs(font), 0).Width
 	}
 	side := max(textPadR, (w-l.measure)/2)
 	return side, side
@@ -384,7 +386,8 @@ type liveFrame struct {
 // the area the ranges of the lines about the view, the blocks that show
 // rendered, and paints the objects, the cards, bars and rules behind the
 // text, and the marks of Git.
-func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
+func (a *app) liveArea(d *editor, area *frameArea, f liveFrame) {
+	c := ui.Current()
 	p := a.pal
 	size := a.settings.FontSize
 	doc := a.followLive(d.document)
@@ -422,9 +425,9 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 	faint, fresh, fading := p.faint, p.faint, false
 	if since := now.Sub(d.liveRevealAt); since >= 0 && since < motionHover {
 		fresh, fading = p.faint.Alpha(ui.EaseOut(float32(since)/float32(motionHover))), true
-		c.AnimationFrame()
+		animationFrame()
 	}
-	markColor := func(s *liveSpan) ui.Color {
+	markColor := func(s *liveSpan) style.Color {
 		if !fading {
 			return faint
 		}
@@ -458,7 +461,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 	hoverIn := float32(1)
 	if since := now.Sub(d.liveHoverAt); since >= 0 && since < motionHover {
 		hoverIn = ui.EaseOut(float32(since) / float32(motionHover))
-		c.AnimationFrame()
+		animationFrame()
 	}
 	// A hand over a task's box, which a click checks, and over a link,
 	// which a click opens, or a ⌘-click once its source shows.
@@ -468,7 +471,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 	// ⌘ as the frame sees it, which draws again as it is pressed or let
 	// go, the pointer still.
 	if d.liveHover != 0 && (c.Modifiers() == ui.Cmd || !liveLinkShown(d.liveLink, selFrom, selTo)) || d.liveBox != 0 {
-		area.Cursor(ui.CursorPointer)
+		area.Style(style.Cursor(style.CursorPointer))
 	}
 	if doc != nil {
 		// The spans that reach the lines about the view.
@@ -548,7 +551,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 					// card, its room gliding from the card's.
 					w, h, drawn.fade = l.pictureRoom(s.drawn, w, h, now, glide)
 					if drawn.fade < 1 {
-						c.AnimationFrame()
+						animationFrame()
 					}
 				}
 				ranges = append(ranges, ui.TextRange{Start: s.start, End: s.start + 1, ObjectWidth: w, ObjectHeight: h, ObjectDescent: dsc})
@@ -623,7 +626,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 	// away as one folds and back as it opens.
 	var folds []liveFold
 	if doc != nil {
-		folds = a.liveFolds(c, d, l, doc, area, f, from, to, onLines)
+		folds = a.liveFolds(d, l, doc, area, f, from, to, onLines)
 	}
 	hidden := func(line int) bool {
 		for _, fd := range folds {
@@ -733,7 +736,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 				if extra <= 0.5 {
 					return
 				}
-				c.AnimationFrame()
+				animationFrame()
 				if last+1 < snap.LineCount() && liveBlank(snap, last+1) {
 					area.TextBlocks(ui.TextBlock{First: last + 1, Last: last + 1, Height: in.blank + extra})
 					return
@@ -785,7 +788,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 				sh.fade = 0
 			} else if since := now.Sub(lv.shownAt); since >= 0 && since < motionShow {
 				sh.fade = ui.EaseOut(float32(since) / float32(motionShow))
-				c.AnimationFrame()
+				animationFrame()
 			}
 			if in.first == first {
 				if in.in {
@@ -796,12 +799,12 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 				since := now.Sub(in.at)
 				if since >= 0 && since < motionShow {
 					sh.fade = min(sh.fade, ui.EaseOut(float32(since)/float32(motionShow)))
-					c.AnimationFrame()
+					animationFrame()
 				}
 				if h := in.height(now, height, glide); h != height {
 					height = h
 					sh.clip = max(1, height-size-sh.pad)
-					c.AnimationFrame()
+					animationFrame()
 				}
 			}
 			// A table's rows each keep their own room.
@@ -826,7 +829,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 			// Its table gone, or out of view: the cell is no longer edited.
 			a.closeLiveCell(d)
 		}
-		a.keepLiveCell(c, d)
+		a.keepLiveCell(d)
 		if in.in && !caretIn && (lineFrom < in.first || lineFrom > in.last) {
 			// Gone from it with the block out of view: nothing glides.
 			*in = liveIn{first: -1}
@@ -927,7 +930,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 			case decoCode:
 				pad := size * 0.6
 				pt.Fill(ui.Rect{X: x - pad, Y: y0, W: f.width + 2*pad, H: y1 - y0}, p.chrome, 8)
-				pt.Stroke(ui.Rect{X: x - pad, Y: y0, W: f.width + 2*pad, H: y1 - y0}, p.border, 8, 1)
+				pt.Border(ui.Rect{X: x - pad, Y: y0, W: f.width + 2*pad, H: y1 - y0}, p.border, 1, 8)
 			case decoRule:
 				if !onLines(dc.start, dc.end) {
 					pt.Fill(ui.Rect{X: x, Y: (y0 + y1) / 2, W: f.width, H: 2}, p.border, 1)
@@ -985,14 +988,14 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 			box := ui.Rect{X: r.X + (r.W-dot)/2, Y: r.Y + r.H - size*0.36 - dot/2, W: dot, H: dot}
 			if k < 1 {
 				if s.obj == objRing {
-					pt.Stroke(box, p.muted.Alpha(1-k), dot/2, 1.25)
+					pt.Border(box, p.muted.Alpha(1-k), 1.25, dot/2)
 				} else {
 					pt.Fill(box, p.muted.Alpha(1-k), dot/2)
 				}
 			}
 			if k > 0 {
-				span := ui.Span{Text: snap.Slice(at, at+1), Font: family, Size: size, Color: faint.Alpha(k)}
-				tw, th := pt.MeasureText(0, span)
+				span := ui.Span{Text: snap.Slice(at, at+1), Style: style.Of(style.Font(family), style.FontSize(size), style.TextColor(faint.Alpha(k)))}
+				tw, th := spanSize(span)
 				pt.RichText(r.X+(r.W-tw)/2, r.Y+r.H-th*0.78, 0, span)
 			}
 		case objTask, objTaskDone:
@@ -1012,7 +1015,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 				edge = p.text
 			}
 			if s.obj == objTaskDone {
-				pt.Stroke(box, edge.Alpha(1-k), 3, 1.25)
+				pt.Border(box, edge.Alpha(1-k), 1.25, 3)
 				pt.Fill(box, p.fill.Alpha(k), 3)
 				cw := b * 0.8
 				if glide {
@@ -1021,7 +1024,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 				pt.Icon(iconCheck, ui.Rect{X: box.X + (b-cw)/2, Y: box.Y + (b-cw)/2, W: cw, H: cw}, p.fillText.Alpha(k))
 			} else {
 				pt.Fill(box, p.fill.Alpha(1-k), 3)
-				pt.Stroke(box, edge, 3, 1.25)
+				pt.Border(box, edge, 1.25, 3)
 			}
 			d.liveHits = append(d.liveHits, liveHit{r: ui.Rect{X: box.X - d.liveAt.X, Y: box.Y - d.liveAt.Y, W: b, H: b}, at: at})
 		case objImage:
@@ -1033,7 +1036,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 			if o.fade < 1 {
 				k := 1 - o.fade
 				pt.Fill(r, p.chrome.Alpha(k), 6)
-				pt.Stroke(r, p.border.Alpha(k), 6, 1)
+				pt.Border(r, p.border.Alpha(k), 1, 6)
 				is := min(size*1.5, r.H/2)
 				pt.Icon(iconImage, ui.Rect{X: r.X + (r.W-is)/2, Y: r.Y + (r.H-is)/2, W: is, H: is}, p.faint.Alpha(k))
 			}
@@ -1041,15 +1044,15 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 			s.drawn.formula.draw(pt, r, p.text)
 		case objNote:
 			// Raised to the top of its line's text.
-			span := ui.Span{Text: liveNoteLabel(snap, s), Font: family, Size: size * liveNoteSize, Color: p.accent}
-			_, th := pt.MeasureText(0, span)
+			span := ui.Span{Text: liveNoteLabel(snap, s), Style: style.Of(style.Font(family), style.FontSize(size*liveNoteSize), style.TextColor(p.accent))}
+			_, th := spanSize(span)
 			pt.RichText(r.X+size*0.05, r.Y+r.H-size*0.4-th*0.8, 0, span)
 		case objNoteDef:
 			// Its number, as the Reading view's list of footnotes, which
 			// stands in from the text: by the text, in the room its source
 			// takes.
-			span := ui.Span{Text: s.drawn.note, Font: family, Size: size, Color: p.muted}
-			tw, th := pt.MeasureText(0, span)
+			span := ui.Span{Text: s.drawn.note, Style: style.Of(style.Font(family), style.FontSize(size), style.TextColor(p.muted))}
+			tw, th := spanSize(span)
 			pt.RichText(r.X+max(0, r.W-tw-size*0.4), r.Y+r.H-th*0.8, 0, span)
 		case objExternal:
 			// Small, after the link's text, as Obsidian draws it.
@@ -1062,8 +1065,8 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 			if o.room > 0 {
 				h = o.room
 			}
-			span := ui.Span{Text: o.glyph, Font: codeFont, Size: size * 0.9, Color: p.text}
-			tw, th := pt.MeasureText(0, span)
+			span := ui.Span{Text: o.glyph, Style: style.Of(style.Font(codeFont), style.FontSize(size*0.9), style.TextColor(p.text))}
+			tw, th := spanSize(span)
 			pt.RichText(r.X+(r.W-tw)/2, r.Y+(h-th)/2, 0, span)
 		case objAlert:
 			// An alert with no title of its own is titled by its kind.
@@ -1074,8 +1077,8 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 			if s.depth == 1 {
 				break // its title follows
 			}
-			span := ui.Span{Text: title, Font: family, Size: size, Weight: 600, Color: col}
-			_, th := pt.MeasureText(0, span)
+			span := ui.Span{Text: title, Style: style.Of(style.Font(family), style.FontSize(size), style.FontWeight(600), style.TextColor(col))}
+			_, th := spanSize(span)
 			pt.RichText(r.X+is+size*0.45, r.Y+r.H-th*0.8, 0, span)
 		}
 	})
@@ -1116,7 +1119,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 			if f.focused {
 				pt.Fill(box, p.cursor.Alpha(0.6), 1)
 			} else {
-				pt.Stroke(box, p.cursor, 1, 1)
+				pt.Border(box, p.cursor, 1, 1)
 			}
 		}
 	})
@@ -1128,22 +1131,22 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 	}
 	// How far the next frame scrolls, for a cell edited to show.
 	var shift float32
-	ui.Box(c.Key("live-blocks")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().PassThrough().Children(func() {
+	ui.Box().Key("live-blocks").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Overflow(style.Clip)).PassThrough(true).Children(func() {
 		for _, s := range blocks {
 			s := s
 			lv := s.lv
 			y := editorPadY + f.g.top(s.first) - d.vscroll.Y + size/2 + s.pad/2
 			// Clipped to the room it has while that grows, its drawing
 			// measured whole.
-			room := ui.Box(c.Key("live-room:" + strconv.Itoa(lv.id))).Absolute().Top(y).Left(f.left + s.inset).Width(max(1, f.width-s.inset))
+			room := ui.Box().Key("live-room:"+strconv.Itoa(lv.id)).Style(style.Position(style.Absolute), style.Top(y), style.Left(f.left+s.inset), style.Width(max(1, f.width-s.inset)))
 			if s.clip > 0 {
-				room.Height(s.clip).Clip()
+				room.Style(style.Height(s.clip)).Style(style.Overflow(style.Clip))
 			}
 			if s.fade < 1 {
-				room.Opacity(s.fade)
+				room.Style(ui.LiveOpacity(s.fade))
 			}
 			room.Children(func() {
-				box := ui.Column(c.Key("live-block:" + strconv.Itoa(lv.id))).Width(max(1, f.width-s.inset)).Bind(&lv.box)
+				box := ui.Column().Key("live-block:" + strconv.Itoa(lv.id)).Style(style.Width(max(1, f.width-s.inset))).Ref(&lv.box)
 				input := func(ev ui.InputEvent) bool {
 					switch ev.Kind {
 					case ui.InputScroll:
@@ -1163,7 +1166,7 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 					}
 					return false
 				}
-				box.HandleInput(input)
+				box.OnInput(input)
 				lv.v.markdown.passInput = input
 				if liveTable(s.b) {
 					a.liveCellHooks(d, lv.v.markdown, s.first, snap.LineAt(s.b.end))
@@ -1175,19 +1178,19 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 						// A long table builds the rows in view only.
 						lc := &d.liveCell
 						if !lc.on || lc.first != s.first {
-							a.liveTableRows(c, lv, y, f.viewH, w, font, -1, false)
+							a.liveTableRows(lv, y, f.viewH, w, font, -1, false)
 							return
 						}
 						if lc.settling > 0 {
 							// Frames of their own, so that the cell's follow
 							// ends before the next scroll asked for.
 							lc.settling--
-							c.AnimationFrame()
+							animationFrame()
 							if maxY := d.vscroll.MaxY; maxY != lc.maxY {
 								lc.maxY, lc.reveal, lc.settling = maxY, max(lc.reveal, 2), liveSettle
 							}
 						}
-						more, shown := a.liveTableRows(c, lv, y, f.viewH, w, font, lc.row, lc.reveal > 0)
+						more, shown := a.liveTableRows(lv, y, f.viewH, w, font, lc.row, lc.reveal > 0)
 						lc.shown = shown
 						if lc.reveal = max(0, lc.reveal-1); shown {
 							lc.reveal = 0
@@ -1196,11 +1199,11 @@ func (a *app) liveArea(c *ui.Context, d *editor, area ui.Element, f liveFrame) {
 						return
 					}
 					for i := range lv.v.markdown.blocks {
-						a.markdownRow(c, lv.v, i, w, font, nil)
+						a.markdownRow(lv.v, i, w, font, nil)
 					}
 				})
 			})
-			lv.at = lv.box.Bounds(c)
+			lv.at = lv.box.Bounds()
 			// Not the room the Reading view keeps below its last row: the
 			// blank line after it is that room here.
 			bottom, outside := a.markdownBelow(lv.v.markdown, len(lv.v.markdown.blocks)-1)
@@ -1286,15 +1289,15 @@ func (a *app) liveEmbedMarker(pt *ui.Painter, snap ui.TextSnapshot, b *liveBlock
 	// The middle of the title's row, as the Reading view draws it.
 	cy := at.Y + size*a.settings.LineHeight*0.45
 	if marker != "" && marker[0] >= '0' && marker[0] <= '9' {
-		span := ui.Span{Text: marker, Font: family, Size: size, Color: p.muted.Alpha(fade)}
-		_, th := pt.MeasureText(0, span)
+		span := ui.Span{Text: marker, Style: style.Of(style.Font(family), style.FontSize(size), style.TextColor(p.muted.Alpha(fade)))}
+		_, th := spanSize(span)
 		pt.RichText(x, cy-th/2, 0, span)
 		return
 	}
 	dot := size * 0.32
 	box := ui.Rect{X: x + (size*1.1-dot)/2, Y: cy - dot/2, W: dot, H: dot}
 	if b.list > 1 {
-		pt.Stroke(box, p.muted.Alpha(fade), dot/2, 1.25)
+		pt.Border(box, p.muted.Alpha(fade), 1.25, dot/2)
 	} else {
 		pt.Fill(box, p.muted.Alpha(fade), dot/2)
 	}
@@ -1310,7 +1313,7 @@ func liveLinkLook(look liveLook) bool {
 // editor's text area, as the rune its text starts at plus one, 0 for none
 // or while the pointer selects, and the runes of the whole link, its
 // marks with its text, which a click opens while they are hidden.
-func (a *app) liveHovered(d *editor, area ui.Element, doc *liveDoc, f liveFrame) (int, [2]int) {
+func (a *app) liveHovered(d *editor, area *frameArea, doc *liveDoc, f liveFrame) (int, [2]int) {
 	px, py, over := area.PointerPosition()
 	if !over || doc == nil || f.g.lines == nil || d.selecting {
 		return 0, [2]int{}
@@ -1558,7 +1561,7 @@ func (a *app) liveGlyphs(l *liveState, snap ui.TextSnapshot, first, last int, si
 func (a *app) liveRange(s *liveSpan, size float32, codeFont string) ui.TextRange {
 	p := a.pal
 	look := s.look
-	r := ui.TextRange{Start: s.start, End: s.end, Weight: look.weight, Italic: look.italic, Strikethrough: look.strike}
+	r := ui.TextRange{Start: s.start, End: s.end, Weight: style.Weight(look.weight), Italic: look.italic, Strikethrough: look.strike}
 	if look.size > 0 && look.size != 1 {
 		r.Size = size * look.size
 	}
@@ -1654,7 +1657,7 @@ func (a *app) liveObjectSize(l *liveState, snap ui.TextSnapshot, s *liveSpan, si
 			return size * 1.35, size * 0.95, size * 0.25 // its icon
 		}
 		_, title := markdownAlertHead(s.alert, liveAlertWord(snap, s))
-		tw, _ := ui.ShapeText(title, ui.Font{Family: family, Size: size, Weight: 600}, 0).Size()
+		tw := ui.ShapeText(title, style.Of(style.Font(family), style.FontSize(size), style.FontWeight(600)), 0).Width
 		return size*1.55 + tw, size * 0.95, size * 0.25
 	}
 	return size, size, 0
@@ -1876,7 +1879,8 @@ func (a *app) openLiveDest(d *editor, dest string) {
 // modeFade fades an editor's page in as it switches between its source,
 // Live Preview and the Reading view, which lay its text out anew: from
 // faint, as the page it was gives way.
-func (a *app) modeFade(c *ui.Context, page ui.Element, d *editor) {
+func (a *app) modeFade(page ui.Element, d *editor) {
+	c := ui.Current()
 	mode, now := markdownMode(d), c.Now()
 	if mode != d.shownMode {
 		if d.modeSeen {
@@ -1885,8 +1889,8 @@ func (a *app) modeFade(c *ui.Context, page ui.Element, d *editor) {
 		d.shownMode, d.modeSeen = mode, true
 	}
 	if since := now.Sub(d.modeAt); !d.modeAt.IsZero() && since >= 0 && since < motionShow {
-		page.Opacity(0.4 + 0.6*ui.EaseOut(float32(since)/float32(motionShow)))
-		c.AnimationFrame()
+		page.Style(ui.LiveOpacity(0.4 + 0.6*ui.EaseOut(float32(since)/float32(motionShow))))
+		animationFrame()
 	}
 }
 
@@ -1905,7 +1909,8 @@ type liveFold struct {
 // liveFolds are the callouts that fold about the view, but those the caret
 // is in, which show their source; it gives the area the room the lines of
 // each below its title take, none folded, and less as it glides.
-func (a *app) liveFolds(c *ui.Context, d *editor, l *liveState, doc *liveDoc, area ui.Element, f liveFrame, from, to int, onLines func(int, int) bool) []liveFold {
+func (a *app) liveFolds(d *editor, l *liveState, doc *liveDoc, area *frameArea, f liveFrame, from, to int, onLines func(int, int) bool) []liveFold {
+	c := ui.Current()
 	snap := f.snap
 	n := snap.Len()
 	now := c.Now()
@@ -1946,7 +1951,7 @@ func (a *app) liveFolds(c *ui.Context, d *editor, l *liveState, doc *liveDoc, ar
 				k = 1 - k
 			}
 			height = room * k
-			c.AnimationFrame()
+			animationFrame()
 		case !fd.folded:
 			// Open: its lines show, as high as they lay out.
 			if pane.rooms == nil || len(pane.rooms) > 256 {

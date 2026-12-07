@@ -13,9 +13,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/MoeForge/moejs"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -56,7 +57,7 @@ type mathFormula struct {
 // window's fonts. A picture's currentColor is the window's text color, so
 // the picture is of the SVG with color in its place, and a formula in a
 // quote or a heading takes their color as the formulas without text do.
-func (f *mathFormula) draw(pt *ui.Painter, r ui.Rect, color ui.Color) {
+func (f *mathFormula) draw(pt *ui.Painter, r ui.Rect, color style.Color) {
 	if f.svg == nil || r.W <= 0 {
 		return
 	}
@@ -74,7 +75,7 @@ const mathTints = 8
 // tint returns the formula's SVG with color for its currentColor, as a
 // picture draws it in its own colors. A color's alpha is left out: the
 // colors text is drawn in are opaque.
-func (f *mathFormula) tint(color ui.Color) *ui.SVG {
+func (f *mathFormula) tint(color style.Color) *ui.SVG {
 	c := color.SRGB()
 	key := [4]uint8{c.R, c.G, c.B}
 	if s, ok := f.tinted[key]; ok {
@@ -218,48 +219,64 @@ func mathSpan(f *mathFormula, size float32) ui.Span {
 // in the font's own line spacing, and their lines spaced as the text's:
 // as high as lineHeight or what is on them, centered in that height,
 // and moved along as align, the text's, moves them.
-func mathPlaces(spans []ui.Span, font ui.Font, width, lineHeight float32, align ui.Align) []ui.Rect {
-	tl := ui.ShapeRichText(spans, font, width)
-	objects := tl.Objects()
+func mathPlaces(spans []ui.Span, font ui.Font, width, lineHeight float32, align style.Alignment) []ui.Rect {
+	tl := ui.ShapeRichText(spans, fontAttrs(font), width)
+	// The objects are the glyphs marked as such, standing on their line's
+	// baseline, as high and as deep as their spans say.
+	var objects []ui.Rect
+	for _, line := range tl.Lines {
+		for _, g := range line.Glyphs {
+			if !g.Object {
+				continue
+			}
+			h, d, end := float32(0), float32(0), 0
+			for _, s := range spans {
+				end += utf8.RuneCountInString(s.Text)
+				if g.Cluster < end {
+					h, d = s.ObjectHeight, s.ObjectDescent
+					break
+				}
+			}
+			objects = append(objects, ui.Rect{X: g.X, Y: line.Baseline - h, W: g.Advance, H: h + d})
+		}
+	}
 	if len(objects) == 0 {
 		return nil
 	}
 	n := 0
 	for _, s := range spans {
-		for _, r := range s.Text {
-			n += utf16.RuneLen(r)
-		}
+		n += utf8.RuneCountInString(s.Text)
 	}
 	// end is how far right a line goes.
 	type line struct{ y, h, top, end float32 }
 	var lines []line
 	top := float32(0)
 	for i := 0; i <= n; i++ {
-		c := tl.Caret(i)
-		if k := len(lines) - 1; k >= 0 && lines[k].y == c.Y {
-			lines[k].end = max(lines[k].end, c.X)
+		x, y, h := tl.Caret(i)
+		if k := len(lines) - 1; k >= 0 && lines[k].y == y {
+			lines[k].end = max(lines[k].end, x)
 			continue
 		}
-		lines = append(lines, line{c.Y, c.H, top, c.X})
-		top += max(lineHeight, c.H)
+		lines = append(lines, line{y, h, top, x})
+		top += max(lineHeight, h)
 	}
 	out := make([]ui.Rect, len(objects))
 	for i, o := range objects {
-		base := o.Rect.Y + o.Rect.H
+		base := o.Y + o.H
 		l := lines[0]
 		for _, k := range lines {
 			if base >= k.y {
 				l = k
 			}
 		}
-		x := o.Rect.X
+		x := o.X
 		switch align {
-		case ui.Center:
+		case style.Center:
 			x += max(0, width-l.end) / 2
-		case ui.End:
+		case style.End:
 			x += max(0, width-l.end)
 		}
-		out[i] = ui.Rect{X: x, Y: l.top + o.Rect.Y - l.y + (max(lineHeight, l.h)-l.h)/2, W: o.Rect.W, H: o.Rect.H}
+		out[i] = ui.Rect{X: x, Y: l.top + o.Y - l.y + (max(lineHeight, l.h)-l.h)/2, W: o.W, H: o.H}
 	}
 	return out
 }

@@ -1477,7 +1477,7 @@ func TestMergeHeadDropsLeastNeededFirst(t *testing.T) {
 	sideParts := []string{"Resolve using Right", "Resolve using Left", "Ignore Right", "Ignore Left", "Accept Right", "Accept Left"}
 	gone, sideGone := 0, 0
 	for w := 1200; w >= 540; w -= 20 {
-		hs.tt.SetSize(w, 640)
+		hs.tt.Resize(float32(w), 640)
 		hs.settle()
 		for i, s := range parts {
 			box, shown := hs.tt.Find(s)
@@ -1547,7 +1547,7 @@ func TestMergeHeadDropsLeastNeededFirst(t *testing.T) {
 	if !ok {
 		t.Fatal("the bar of the conflict is gone altogether")
 	}
-	hs.tt.ClickAt(float32(540)-25, box.Y+box.H/2)
+	hs.tt.ClickAt(ui.Point{X: float32(540) - 25, Y: box.Y + box.H/2})
 	sideMenu := hs.tt.Menu()
 	if len(sideMenu) == 0 {
 		t.Fatal("the conflict bar's overflow holds nothing")
@@ -1579,7 +1579,7 @@ func TestMergeHeadOverflowMenuActs(t *testing.T) {
 	hs := newHarness(t, true)
 	v := hs.mergeOverflowSetup(t)
 	// The row cannot hold every action at this width.
-	hs.tt.SetSize(760, 640)
+	hs.tt.Resize(760, 640)
 	hs.settle()
 	if _, ok := hs.tt.Find(locales.MergeMoreActions()); !ok {
 		t.Fatal("no overflow menu at 760, though the actions cannot fit")
@@ -1619,7 +1619,7 @@ func TestMergeActionsOverflowMenuActs(t *testing.T) {
 	hs := newHarness(t, true)
 	v := hs.mergeOverflowSetup(t)
 	// The bar of the conflict cannot hold its actions at this width.
-	hs.tt.SetSize(760, 640)
+	hs.tt.Resize(760, 640)
 	hs.settle()
 	if _, ok := hs.tt.Find(locales.MergeUseRight()); ok {
 		t.Fatal("Resolve using Right still stands on the bar at 760")
@@ -1628,7 +1628,7 @@ func TestMergeActionsOverflowMenuActs(t *testing.T) {
 	if !ok {
 		t.Fatal("the bar of the conflict is gone altogether")
 	}
-	hs.tt.ClickAt(760-25, box.Y+box.H/2)
+	hs.tt.ClickAt(ui.Point{X: 760 - 25, Y: box.Y + box.H/2})
 	if !slices.Contains(hs.tt.Menu(), locales.MergeUseRight()) {
 		t.Fatalf("the conflict bar's overflow lacks Resolve using Right: %q", hs.tt.Menu())
 	}
@@ -1993,7 +1993,7 @@ func TestMergeResultScrollsSideways(t *testing.T) {
 	if !ok {
 		t.Fatal("no result header")
 	}
-	hs.tt.Scroll(r.X+r.W/2, r.Y+r.H+120, 90, 0)
+	hs.tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H + 120}, 90, 0)
 	hs.settle()
 	if v.panes[1].hscroll.X <= 0 {
 		t.Errorf("the result pane stands at %v after a sideways swipe", v.panes[1].hscroll.X)
@@ -2072,7 +2072,7 @@ func TestMergePaneWrapLaysOutViewFirst(t *testing.T) {
 func TestSwipeSideways(t *testing.T) {
 	hs := newHarness(t, true)
 	a := hs.a
-	s := &ui.ScrollState{MaxX: 100}
+	s := &scrollState{MaxX: 100}
 	if !a.swipeSideways(s, ui.InputEvent{Kind: ui.InputScroll, DX: 30, DY: 2}) {
 		t.Fatal("a sideways swipe was not taken")
 	}

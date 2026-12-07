@@ -702,7 +702,7 @@ func home(d *editor, extend bool) {
 // wrapped, so that the text stays put. Shift is left out: a mouse
 // scrolls sideways with Shift+wheel, which the caller may route its own
 // way. Reports whether the swipe was taken.
-func (a *app) swipeSideways(s *ui.ScrollState, ev ui.InputEvent) bool {
+func (a *app) swipeSideways(s *scrollState, ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputScroll || ev.Mods&ui.Shift != 0 || max(ev.DX, -ev.DX) <= max(ev.DY, -ev.DY) {
 		return false
 	}

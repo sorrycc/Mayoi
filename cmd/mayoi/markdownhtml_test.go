@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // TestMarkdownHTML shows the HTML of a README as GitHub does, rather than
@@ -63,19 +63,19 @@ Left <a href="https://example.org">link <b>bold</b></a> <kbd>K</kbd> <span>plain
 	if len(blocks) != 8 {
 		t.Fatalf("blocks: %s", describe())
 	}
-	if logo := blocks[0]; logo.kind != markdownImageBlock || logo.align != ui.Center || len(logo.runs) != 1 || logo.runs[0].bitmap == nil || logo.runs[0].w != 340 || logo.runs[0].h != 100 {
+	if logo := blocks[0]; logo.kind != markdownImageBlock || logo.align != style.Center || len(logo.runs) != 1 || logo.runs[0].bitmap == nil || logo.runs[0].w != 340 || logo.runs[0].h != 100 {
 		t.Fatalf("logo: %+v", logo)
 	}
 	// A picture of the web not fetched is its alt text, a link still.
-	if badge := blocks[1]; badge.kind != markdownParagraph || badge.align != ui.Center || len(badge.runs) != 1 || badge.runs[0].text != "website" || badge.runs[0].link != "https://example.com" || !badge.runs[0].raw {
+	if badge := blocks[1]; badge.kind != markdownParagraph || badge.align != style.Center || len(badge.runs) != 1 || badge.runs[0].text != "website" || badge.runs[0].link != "https://example.com" || !badge.runs[0].raw {
 		t.Fatalf("badge: %+v", badge)
 	}
 	// Markdown between the tags of a <div> is in it.
-	if h := blocks[2]; h.kind != markdownHeading || h.level != 2 || h.align != ui.Center || markdownRunsText(h.runs) != "Centered & code" || !h.runs[len(h.runs)-1].code {
+	if h := blocks[2]; h.kind != markdownHeading || h.level != 2 || h.align != style.Center || markdownRunsText(h.runs) != "Centered & code" || !h.runs[len(h.runs)-1].code {
 		t.Fatalf("heading in div: %+v", h)
 	}
 	p := blocks[3]
-	if p.align != ui.Start || markdownRunsText(p.runs) != "Left link bold K plain\nnext" {
+	if p.align != style.Start || markdownRunsText(p.runs) != "Left link bold K plain\nnext" {
 		t.Fatalf("inline HTML: %q", markdownRunsText(p.runs))
 	}
 	var link, bold, kbd bool
@@ -104,7 +104,7 @@ Left <a href="https://example.org">link <b>bold</b></a> <kbd>K</kbd> <span>plain
 	}
 	// A paragraph's end tag left out, the Markdown after it is not in it.
 	after := parseMarkdown([]byte("<p align=\"center\">Centered\n\n<p>Plain\n\nText"), path, "", nil)
-	if len(after) != 3 || after[0].align != ui.Center || after[1].align != ui.Start || after[2].align != ui.Start {
+	if len(after) != 3 || after[0].align != style.Center || after[1].align != style.Start || after[2].align != style.Start {
 		t.Fatalf("unclosed paragraphs: %+v", after)
 	}
 }
@@ -191,7 +191,7 @@ func TestMarkdownRemoteImages(t *testing.T) {
 	if len(second) != 3 {
 		t.Fatalf("blocks: %+v", second)
 	}
-	if b := second[0]; b.kind != markdownImageBlock || b.align != ui.Center || b.runs[0].bitmap == nil || b.runs[0].w != 40 || b.runs[0].link != "https://example.com" {
+	if b := second[0]; b.kind != markdownImageBlock || b.align != style.Center || b.runs[0].bitmap == nil || b.runs[0].w != 40 || b.runs[0].link != "https://example.com" {
 		t.Fatalf("remote picture: %+v", b)
 	}
 	if b := second[1]; b.kind != markdownParagraph || markdownRunsText(b.runs) != "build gone" || b.runs[0].bitmap != nil {
@@ -257,7 +257,7 @@ After.
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("tables:\n got %q\nwant %q", got, want)
 	}
-	if blocks[0].align != ui.Center {
+	if blocks[0].align != style.Center {
 		t.Error("the caption is not centered")
 	}
 	if head := blocks[1]; !head.cells[0][0].bold {
@@ -411,7 +411,7 @@ Inline mc<sup>2</sup>.
 	if !th || !u || !ins || !small {
 		t.Fatalf("styles %+v", p.runs)
 	}
-	if blocks[1].align != ui.End {
+	if blocks[1].align != style.End {
 		t.Error("align=right is not")
 	}
 	if q := blocks[2]; q.quote != 1 || markdownRunsText(q.runs) != "Quoted" {

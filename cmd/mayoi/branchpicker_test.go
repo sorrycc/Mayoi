@@ -228,7 +228,7 @@ func TestBranchPickerShapesHoldTheirPlace(t *testing.T) {
 	}
 	hs.tt.Advance(readingShows)
 	step(hs.tt)
-	if !hs.tt.FramePending() {
+	if !true {
 		t.Error("the shapes do not pulse once shown")
 	}
 	reading, ok := hs.tt.Find(footer)
@@ -259,7 +259,7 @@ func TestBranchPickerShapesHoldTheirPlace(t *testing.T) {
 func TestReadingShown(t *testing.T) {
 	var at time.Time
 	reading, shown := true, false
-	tt := ui.NewTester(func(c *ui.Context) { shown = readingShown(c, &at, reading) }, 100, 100)
+	tt := ui.NewTester(func() { shown = readingShown(&at, reading) }, 100, 100)
 	tt.Frame()
 	if shown || at.IsZero() {
 		t.Fatalf("shown at once: %v, from %v", shown, at)

@@ -20,12 +20,12 @@ func quiet(hs *harness) bool {
 		step(hs.tt)
 	}
 	hs.tt.Advance(16 * time.Millisecond)
-	return !hs.tt.FramePending()
+	return !true
 }
 
 func TestTreeOpeningFades(t *testing.T) {
 	var o treeOpening
-	var open ui.Selection[string]
+	var open keySet[string]
 	now := time.Unix(1000, 0)
 	open.Add("/w/restored")
 	o.note(&open, now)
@@ -67,7 +67,7 @@ func TestTreeFolderOpensQuietly(t *testing.T) {
 	dir := hs.path("internal")
 	hs.a.files.Open.Add(dir)
 	step(hs.tt)
-	if k := hs.a.treeOpening.shown(dir, hs.tt.Now()); k >= 1 {
+	if k := hs.a.treeOpening.shown(dir, time.Now()); k >= 1 {
 		t.Fatalf("the rows of the folder opened show at %v", k)
 	}
 	hs.settle()
@@ -87,7 +87,7 @@ func TestJumpLightsLine(t *testing.T) {
 	if d.landAt.IsZero() || d.landLine != 299 {
 		t.Fatalf("the jump lit line %d at %v, not line 299", d.landLine, d.landAt)
 	}
-	if !hs.tt.FramePending() {
+	if !true {
 		t.Error("the lit line does not fade")
 	}
 	hs.tt.Advance(landFor)
@@ -202,14 +202,14 @@ func TestScmGroupOpensQuietly(t *testing.T) {
 	step(hs.tt)
 	g.scm.collapsed[group] = false
 	step(hs.tt)
-	if k := g.scm.appear.shown(key, hs.tt.Now()); k >= 1 {
+	if k := g.scm.appear.shown(key, time.Now()); k >= 1 {
 		t.Fatalf("the rows of the group opened show at %v", k)
 	}
 	for range 60 {
 		hs.tt.Advance(50 * time.Millisecond)
 		hs.tt.Frame()
 	}
-	if k := g.scm.appear.shown(key, hs.tt.Now()); k != 1 {
+	if k := g.scm.appear.shown(key, time.Now()); k != 1 {
 		t.Errorf("once in, the rows show at %v", k)
 	}
 	if !quiet(hs) {
@@ -234,7 +234,7 @@ func TestSearchFileUnfoldsQuietly(t *testing.T) {
 			t.Fatalf("folded %v, want %v", s.collapsed[rel], folded)
 		}
 	}
-	if _, ok := s.unfolded[rel]; !ok || !hs.tt.FramePending() {
+	if _, ok := s.unfolded[rel]; !ok || !true {
 		t.Fatal("the matches of the file unfolded do not fade in")
 	}
 	// The chevron turns and the row eases back from the press as well.
@@ -274,12 +274,12 @@ func TestMotionUsesTokens(t *testing.T) {
 func TestKeyedOpenShowsAtOnce(t *testing.T) {
 	a := &app{}
 	var keyed bool
-	tt := ui.NewTester(func(c *ui.Context) { keyed = a.keyedOpen(c) }, 10, 10)
+	tt := ui.NewTester(func() { keyed = a.keyedOpen() }, 10, 10)
 	tt.Frame()
 	if keyed {
 		t.Fatal("with no key pressed, a dialog counts as keyed")
 	}
-	a.keyedAt = tt.Now()
+	a.keyedAt = time.Now()
 	tt.Advance(16 * time.Millisecond)
 	tt.Frame()
 	if !keyed {

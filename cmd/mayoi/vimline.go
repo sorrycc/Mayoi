@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,7 +22,7 @@ type vimLine struct {
 	d     *editor // the editor it is for, nil while closed
 	kind  rune    // '/', '?' or ':'
 	text  string
-	input ui.Handle
+	input ui.Element
 	// cmd is the count and the operator typed before / or ?, which the
 	// search ends; mode the mode it was opened in.
 	cmd  vimCmd
@@ -578,23 +579,32 @@ func (a *app) vimPreview() {
 
 // vimLineView is the command line, over the bottom of the editor while
 // it is open for d.
-func (a *app) vimLineView(c *ui.Context, d *editor) {
+func (a *app) vimLineView(d *editor) {
 	l := &a.vimLine
 	if l.d != d {
 		return
 	}
 	p := a.pal
 	f := a.font
-	bar := a.floating(c, ui.Row(c.Key("vim-line")).Absolute().Bottom(12).Left(16).Right(16).MaxWidth(640).Height(34).
-		Padding(0, 6, 0, 6).Gap(8).AlignItems(ui.Center).Radius(8), false).
-		Transition(ui.ElementTransition{Duration: motionShow, Colors: true, Enter: &ui.Motion{Y: 8}, Exit: &ui.Motion{Y: 6}})
-	shake(c, bar, l.shook)
+	bar := a.floating(ui.Row().Key("vim-line").Style(style.Position(style.Absolute), style.Bottom(12), style.Left(16), style.Right(16), style.MaxWidth(640), style.Height(34), style.Padding(0, 6, 0, 6), style.Gap(8), style.Align(style.Center), style.Radius(8)), false)
+	bar.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionShow}, Colors: true, Pose: true}), style.Enter(style.Y(8)), style.Exit(style.Y(6)))
+	shake(bar, l.shook)
 	bar.Role(ui.RoleToolbar).Label(locales.VimCommandLine())
 	bar.Children(func() {
 		// The kind of line, as vim shows it first: / ? or :.
-		ui.Text(c, string(l.kind)).Font(f.family).FontSize(f.size).FontWeight(650).TextColor(p.accent).
-			Width(22).Height(22).TextAlign(ui.Center).Radius(5).Background(p.accent.Alpha(0.12))
-		in := ui.TextInputBase(c.Key("vim-line-input"), &l.text)
+		ui.Text(string(l.kind)).Style(style.Font(f.family), style.FontSize(f.size), style.FontWeight(650), style.TextColor(p.accent), style.Width(22), style.Height(22), style.TextAlign(style.Center), style.Radius(5), style.Background(p.accent.Alpha(0.12)))
+		tin := ui.TextInputBase(bound(&l.text))
+		if l.kind == ':' {
+			tin.Placeholder(locales.VimCommandHint())
+		} else {
+			tin.Placeholder(locales.VimSearchHint())
+		}
+		tin.OnChange(func() {
+			l.hist = len(*a.vimHistory(l.kind))
+			a.vimPreview()
+		})
+		tin.OnSubmit(func() { a.vimSubmit() })
+		in := tin.Element.Key("vim-line-input")
 		if a.chording() {
 			in.ReadOnly(true)
 		}
@@ -631,19 +641,7 @@ func (a *app) vimLineView(c *ui.Context, d *editor) {
 			a.invalidate()
 			return true
 		})
-		in.Bind(&l.input).Grow(1).Font(f.family).FontSize(f.size).Label(locales.VimCommandLine())
-		if l.kind == ':' {
-			in.Placeholder(locales.VimCommandHint())
-		} else {
-			in.Placeholder(locales.VimSearchHint())
-		}
-		if in.Changed() {
-			l.hist = len(*a.vimHistory(l.kind))
-			a.vimPreview()
-		}
-		if in.Submitted() {
-			a.vimSubmit()
-		}
+		in.Ref(&l.input).Style(style.Grow(1), style.Font(f.family), style.FontSize(f.size)).Label(locales.VimCommandLine())
 		if l.kind != ':' && l.text != "" {
 			// How many the search finds, or that it finds none.
 			label, col := "", p.muted
@@ -655,14 +653,16 @@ func (a *app) vimLineView(c *ui.Context, d *editor) {
 				label, col = locales.FindNoResults(), p.dangerFg
 			}
 			if label != "" {
-				ui.Text(c, label).FontSize(11.5).TextColor(col).SingleLine().Padding(0, 4, 0, 0)
+				ui.Text(label).Style(style.FontSize(11.5), style.TextColor(col), style.SingleLine(true), style.Padding(0, 4, 0, 0))
 			}
 		}
 	})
-	if bar.OverlayShortcut(0, ui.KeyEscape) || bar.Shortcut(0, ui.KeyEscape) {
+	closeLine := func() {
 		a.vimRecordText(l.text + "\x1b")
 		a.vimCloseLine(false)
 	}
+	bar.OverlayShortcut(0, ui.KeyEscape, closeLine)
+	bar.OnShortcut(0, ui.KeyEscape, closeLine)
 }
 
 // vimRangeOf reads the lines a command goes over, as vim writes them

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -246,7 +247,7 @@ func (a *app) openHeadingCrumbs(col *column, t *colTab, at int) {
 	}
 	*k = crumbsPicker{
 		open: true, col: col, tab: t, file: t.path(), heads: true, at: at, gen: k.gen + 1,
-		outline: ui.OutlineState[int]{Indent: treeStep}, sel: -1, focus: true, reveal: "-",
+		outline: outlineState[int]{Indent: treeStep}, sel: -1, focus: true, reveal: "-",
 	}
 	k.outline.List.Selected = &k.sel
 	// Every heading open, as VS Code's outline opens.
@@ -309,25 +310,22 @@ func (k *crumbsPicker) filterHeadings(o *headingOutline) *headingFilter {
 // headingsFilterField is the field atop the box of headings that filters
 // them as it is typed in. It has the keyboard: Up and Down choose among
 // the rows, and Enter goes to the one chosen.
-func (a *app) headingsFilterField(c *ui.Context, o *headingOutline) (submitted bool) {
+func (a *app) headingsFilterField(o *headingOutline) (submitted bool) {
 	p := a.pal
 	k := &a.crumbs
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Height(explorerRowH+4).Padding(0, 8).Margin(0, 0, 4, 0).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-		ui.Icon(c, iconSearch).FontSize(12).TextColor(p.faint).Shrink(0)
-		in := a.textKeys(ui.TextInputBase(c.Key("crumbs-filter"), &k.query)).Grow(1).FontSize(12.5).
-			Placeholder(locales.CrumbsFilterHeadings()).Label(locales.CrumbsFilterHeadings())
-		if k.focus {
-			k.focus = false
-			in.Focus()
-		}
-		if in.Changed() {
-			// The first heading matched chosen, once the rows show, and
-			// those folded opened, so that none matched hides.
+	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Height(explorerRowH+4), style.Padding(0, 8), style.Margin(0, 0, 4, 0), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Icon(iconSearch).Style(style.FontSize(12), style.TextColor(p.faint), style.NoShrink(true))
+		tin := ui.TextInputBase(bound(&k.query)).Placeholder(locales.CrumbsFilterHeadings())
+		in := a.textKeys(tin.Element.Key("crumbs-filter")).Style(style.Grow(1), style.FontSize(12.5)).Label(locales.CrumbsFilterHeadings())
+		tin.OnChange(func() {
 			k.reveal = "first"
 			for i := range o.kids {
 				k.outline.Open.Add(i)
 			}
+		})
+		if k.focus {
+			k.focus = false
+			in.Focus()
 		}
 		rows := k.outline.Rows()
 		move := func(to int) {
@@ -336,22 +334,13 @@ func (a *app) headingsFilterField(c *ui.Context, o *headingOutline) (submitted b
 				k.outline.List.ScrollIntoView(k.sel)
 			}
 		}
-		// Each key asked for each frame, as one not asked for is not had.
-		down, up := in.Shortcut(0, ui.KeyDown), in.Shortcut(0, ui.KeyUp)
-		pgDown, pgUp := in.Shortcut(0, ui.KeyPageDown), in.Shortcut(0, ui.KeyPageUp)
-		switch {
-		case down:
-			move(k.sel + 1)
-		case up:
-			move(k.sel - 1)
-		case pgDown:
-			move(k.sel + crumbsPage)
-		case pgUp:
-			move(k.sel - crumbsPage)
-		}
-		submitted = in.Submitted()
+		in.OnShortcut(0, ui.KeyDown, func() { move(k.sel + 1) })
+		in.OnShortcut(0, ui.KeyUp, func() { move(k.sel - 1) })
+		in.OnShortcut(0, ui.KeyPageDown, func() { move(k.sel + crumbsPage) })
+		in.OnShortcut(0, ui.KeyPageUp, func() { move(k.sel - crumbsPage) })
+		tin.OnSubmit(func() { k.reveal = "submit"; requestFrame() })
 	})
-	return submitted
+	return false
 }
 
 // crumbsPage is how many rows Page Up and Page Down move in the box.
@@ -360,22 +349,23 @@ const crumbsPage = 10
 // headingsTree is the box's tree of the headings, under a field that
 // filters them: a click on one, or Enter, goes to it, and its arrow folds
 // the headings under it.
-func (a *app) headingsTree(c *ui.Context, d *editor) {
+func (a *app) headingsTree(d *editor) {
+	c := ui.Current()
 	p := a.pal
 	k := &a.crumbs
 	o, chain := a.headingCrumbs(d)
 	if o == nil {
-		ui.Text(c, locales.CrumbsNoHeadings()).FontSize(12.5).TextColor(p.muted).Padding(6, 10).MaxWidthPercent(100)
+		ui.Text(locales.CrumbsNoHeadings()).Style(style.FontSize(12.5), style.TextColor(p.muted), style.Padding(6, 10), style.MaxWidth(style.Percent(100)))
 		return
 	}
-	submitted := a.headingsFilterField(c, o)
+	submitted := a.headingsFilterField(o)
 	f := k.filterHeadings(o)
 	roots, kids := o.roots, o.kids
 	if f.hits != nil {
 		roots, kids = f.roots, f.kids
 	}
 	if len(roots) == 0 {
-		ui.Text(c, locales.CrumbsNoHeadingMatch()).FontSize(12.5).TextColor(p.muted).Padding(6, 10).MaxWidthPercent(100)
+		ui.Text(locales.CrumbsNoHeadingMatch()).Style(style.FontSize(12.5), style.TextColor(p.muted), style.Padding(6, 10), style.MaxWidth(style.Percent(100)))
 		return
 	}
 	here := -1
@@ -398,54 +388,84 @@ func (a *app) headingsTree(c *ui.Context, d *editor) {
 	quiet := *base
 	quiet.Accent, quiet.AccentText, quiet.SurfaceHover = p.active, p.text, p.hover
 	c.SetTheme(&quiet)
-	clicked := -1
-	out := ui.Outline(c.Key("crumbs-headings"), &k.outline, roots, func(i int) []int {
+	children := func(i int) []int {
 		if i < 0 || i >= len(o.heads) {
 			return nil
 		}
 		return kids[i]
-	}, func(i int) {
-		if i < 0 || i >= len(o.heads) {
-			return
+	}
+	k.outline.flatten(roots, children)
+	expanded := ui.NewSet[int]()
+	for i := range k.outline.Open.All() {
+		expanded.Add(i)
+	}
+	ui.Effect(func() {
+		keys := expanded.Keys()
+		k.outline.Open.Clear()
+		for _, i := range keys {
+			k.outline.Open.Add(i)
 		}
-		h, name := o.heads[i], o.label(i)
-		row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(explorerRowH).Label(name)
-		if row.Clicked() {
-			clicked = i
+	})
+	sel := ui.NewSignal(-1)
+	ui.Effect(func() {
+		tick()
+		if k.sel != sel.Peek() {
+			sel.Set(k.sel)
 		}
-		row.Children(func() {
-			// Its level, quiet, as the tree's nesting shows the rest.
-			ui.Text(c, headingLevel(h)).FontSize(10.5).FontFeatures("tnum").TextColor(p.faint).
-				SingleLine().Width(18).Shrink(0)
-			var label ui.Element
-			switch pos, hit := f.hits[i]; {
-			case f.hits == nil:
-				label = ui.Text(c, name).TextColor(p.text)
-			case hit:
-				// What the query matched, in the accent.
-				label = ui.RichText(c, a.matchSpans(name, 0, pos, p.text)...)
-			default:
-				// A heading shown only for those under it that matched.
-				label = ui.Text(c, name).TextColor(p.muted)
-			}
-			label.FontSize(13).SingleLine().Shrink(1).MinWidth(0)
-			if i != here {
+	})
+	ui.Watch(sel.Get, func(i, _ int) {
+		if i != k.sel {
+			k.sel = i
+			requestFrame()
+		}
+	})
+	goHeading := func(i int) {
+		if i >= 0 && i < len(o.heads) {
+			a.closeCrumbs()
+			a.goToHeading(d, o.heads[i].Line)
+		}
+	}
+	out := ui.Tree(roots, func(i int) int { return i }, children, func(i int, r ui.TreeRow) {
+		live(func() {
+			if i < 0 || i >= len(o.heads) {
 				return
 			}
-			// The heading the reader is in: bolder, with a dot of the
-			// accent at the row's end.
-			label.FontWeight(600)
-			ui.Spacer(c)
-			ui.Box(c.Key("here")).Size(6, 6).Radius(3).Shrink(0).Background(p.accent).Margin(0, 6, 0, 0)
+			h, name := o.heads[i], o.label(i)
+			row := ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center), style.Height(explorerRowH)).Label(name)
+			row.OnClick(func() { a.post(func() { goHeading(i) }) })
+			row.Children(func() {
+				ui.Text(headingLevel(h)).Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(p.faint), style.SingleLine(true), style.Width(18), style.NoShrink(true))
+				var label ui.Element
+				switch pos, hit := f.hits[i]; {
+				case f.hits == nil:
+					label = ui.Text(name).Style(style.TextColor(p.text))
+				case hit:
+					label = ui.Spans(a.matchSpans(name, 0, pos, p.text))
+				default:
+					label = ui.Text(name).Style(style.TextColor(p.muted))
+				}
+				label.Style(style.FontSize(13)).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
+				if i != here {
+					return
+				}
+				label.Style(style.FontWeight(600))
+				ui.Spacer()
+				ui.Box().Key("here").Style(style.Width(6), style.Height(6)).Style(style.Radius(3), style.NoShrink(true), style.Background(p.accent), style.Margin(0, 6, 0, 0))
+			})
 		})
-	}).Height(crumbsTreeH(c, rows)).Gap(0)
-	out.Bind(&k.view)
+	}).Expanded(expanded).Select(sel)
+	out.Key("crumbs-headings").Style(style.Height(crumbsTreeH(rows)), style.Gap(0))
+	out.Ref(&k.view)
+	k.outline.List.bind(out, out.Element)
+	out.OnShortcut(0, ui.KeyEnter, func() {
+		if k.sel >= 0 && k.sel < k.outline.Rows() {
+			a.post(func() { goHeading(k.outline.Item(k.sel)) })
+		}
+	})
 	c.SetTheme(base)
 	switch k.reveal {
 	case "":
 	case "first":
-		// The first heading the query matched chosen, or with none
-		// typed, the one the reader is in.
 		k.reveal = ""
 		for r := range k.outline.Rows() {
 			if i := k.outline.Item(r); f.hits == nil && i == here || f.hits != nil && f.hits[i] != nil {
@@ -455,7 +475,6 @@ func (a *app) headingsTree(c *ui.Context, d *editor) {
 			}
 		}
 	default:
-		// The heading the reader is in chosen, once the rows show.
 		k.reveal = ""
 		for r := range k.outline.Rows() {
 			if k.outline.Item(r) == here {
@@ -464,14 +483,15 @@ func (a *app) headingsTree(c *ui.Context, d *editor) {
 			}
 		}
 	}
-	if clicked < 0 && (out.Submitted() || submitted) && k.sel >= 0 && k.sel < k.outline.Rows() {
-		clicked = k.outline.Item(k.sel)
+	if submitted && k.sel >= 0 && k.sel < k.outline.Rows() {
+		goHeading(k.outline.Item(k.sel))
 	}
-	if clicked < 0 || clicked >= len(o.heads) {
-		return
+	if k.reveal == "submit" {
+		k.reveal = ""
+		if k.sel >= 0 && k.sel < k.outline.Rows() {
+			goHeading(k.outline.Item(k.sel))
+		}
 	}
-	a.closeCrumbs()
-	a.goToHeading(d, o.heads[clicked].Line)
 }
 
 // goToHeading takes an editor to the heading on a line: in its text, the
@@ -507,7 +527,7 @@ func headingCrumbsShown(n int) []int {
 // name, each opening the box of the document's headings, the innermost
 // brighter. A heading the reader comes into opens its room as it fades in,
 // one left closes it, and those after slide along.
-func (a *app) headingCrumbsView(c *ui.Context, col *column, t *colTab, o *headingOutline, chain []int) {
+func (a *app) headingCrumbsView(col *column, t *colTab, o *headingOutline, chain []int) {
 	p := a.pal
 	k := &a.crumbs
 	for _, n := range headingCrumbsShown(len(chain)) {
@@ -520,30 +540,26 @@ func (a *app) headingCrumbsView(c *ui.Context, col *column, t *colTab, o *headin
 			key, label, at = fmt.Sprintf("heading:%d", chain[n]), locales.CrumbsHeadingTip(name), n
 		}
 		inner := n == len(chain)-1
-		ui.Row(c.Key(key)).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Transition(crumbIn).Children(func() {
-			ui.Icon(c, iconChevronRight).FontSize(11).TextColor(p.faint).Shrink(0)
+		ui.Row().Key(key).Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Style(crumbIn).Children(func() {
+			ui.Icon(iconChevronRight).Style(style.FontSize(11), style.TextColor(p.faint), style.NoShrink(true))
 			on := k.open && k.tab == t && k.heads && k.at == at
-			b := ui.ButtonBase(c.Key("crumb")).Height(crumbsH-6).Padding(0, 5).Radius(4).
-				AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(label)
+			b := ui.ButtonBase().Key("crumb").Style(style.Height(crumbsH-6), style.Padding(0, 5), style.Radius(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Label(label)
 			if n < 0 {
-				b.Shrink(0)
+				b.Style(style.NoShrink(true))
 			}
-			if on || b.Hovered() {
-				b.Background(p.hover)
-			}
-			b.Transition(hoverFade)
+			b.Style(style.When(on, style.Of(style.Background(p.hover))), style.Hover(style.Background(p.hover)), hoverFade).Group()
 			b.Children(func() {
 				fg := p.muted
-				if inner || on || b.Hovered() {
+				if inner || on {
 					fg = p.text
 				}
-				ui.Text(c, name).FontSize(12).SingleLine().Shrink(1).MinWidth(0).TextColor(fg)
+				ui.Text(name).Style(style.FontSize(12), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(fg), style.GroupHover(style.TextColor(p.text)))
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				a.openHeadingCrumbs(col, t, at)
-			}
+			})
 			if on {
-				a.crumbsBox(c, b)
+				a.crumbsBox(b)
 			}
 		})
 	}

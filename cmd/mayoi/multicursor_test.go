@@ -607,22 +607,22 @@ func TestAltClickAddsAndTakesCarets(t *testing.T) {
 	hs, d := editHarness(t, "a.txt", "abcd\nabcd\nabcd\n")
 	hs.place(d, 0, 0)
 	x, y := hs.textPoint(t, d, 1, 2)
-	hs.tt.ClickAtWith(ui.Alt, x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	expectSpans(t, d, [2]int{0, 0}, [2]int{7, 7})
 	if d.defClick {
 		t.Error("an Alt-click went to a definition")
 	}
 	x2, y2 := hs.textPoint(t, d, 2, 3)
-	hs.tt.ClickAtWith(ui.Alt, x2, y2)
+	hs.tt.ClickAt(ui.Point{X: x2, Y: y2})
 	hs.settle()
 	expectSpans(t, d, [2]int{0, 0}, [2]int{7, 7}, [2]int{13, 13})
 	// Again on one takes it away.
-	hs.tt.ClickAtWith(ui.Alt, x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	expectSpans(t, d, [2]int{0, 0}, [2]int{13, 13})
 	// A plain click is one caret again.
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if len(d.cursors) != 0 {
 		t.Errorf("%d other selections after a click", len(d.cursors))
@@ -634,14 +634,14 @@ func TestAltClickAddsAndTakesCarets(t *testing.T) {
 func TestCmdClickKeepsGoingToDefinitions(t *testing.T) {
 	hs, d := editHarness(t, "a.go", "package a\n\nfunc f() { f() }\n")
 	x, y := hs.textPoint(t, d, 2, 12)
-	hs.tt.Press(x, y)
+	hs.tt.Press(ui.Point{X: x, Y: y}, 0)
 	hs.settle()
 	ev := ui.InputEvent{Kind: ui.InputPointerDown, Button: 0, Clicks: 1, Mods: ui.Cmd, X: d.textX + 12*hs.a.font.charW, Y: editorPadY + 2*hs.a.font.lineH + 2}
 	hs.a.editorKey(d, ev)
 	if !d.defClick || len(d.cursors) != 0 {
 		t.Errorf("Cmd-click: definition %v, %d other selections", d.defClick, len(d.cursors))
 	}
-	hs.tt.Release(x, y)
+	hs.tt.Release(ui.Point{X: x, Y: y})
 	hs.settle()
 }
 

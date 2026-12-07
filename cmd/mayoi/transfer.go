@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -61,20 +62,17 @@ func (a *app) transferText() string {
 // transferStatus is the part of the status bar of the transfers running,
 // drawn again a few times a second while they run: a click on it offers
 // to cancel them.
-func (a *app) transferStatus(c *ui.Context, text func(string) ui.Element) {
+func (a *app) transferStatus(text func(string) ui.Element) {
 	label := a.transferText()
 	if label == "" {
 		return
 	}
 	p := a.pal
-	b := ui.ButtonBase(c.Key("status:transfer")).Height(statusBarH-6).Padding(0, 6).Gap(5).Radius(4).
-		AlignItems(ui.Center).Label(label).Tooltip(locales.TransferClickToCancel(label))
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
-	b.Transition(hoverFade)
+	b := ui.ButtonBase().Key("status:transfer").Style(style.Height(statusBarH-6), style.Padding(0, 6), style.Gap(5), style.Radius(4), style.Align(style.Center)).Label(label).Tooltip(locales.TransferClickToCancel(label))
+	b.Style(style.Hover(style.Background(p.hover)))
+	b.Style(hoverFade)
 	b.Children(func() {
-		ui.Spinner(c).Size(11, 11)
+		ui.Spinner().Style(style.Width(11), style.Height(11))
 		text(label)
 	})
 	b.Menu(func(m *ui.Menu) {
@@ -83,9 +81,9 @@ func (a *app) transferStatus(c *ui.Context, text func(string) ui.Element) {
 			if len(a.transfers) == 1 {
 				title = locales.TransferCancel()
 			}
-			if m.Item(title).Chosen() {
+			m.Item(title).OnClick(func() {
 				x.progress.Cancel()
-			}
+			})
 		}
 	})
 	time.AfterFunc(250*time.Millisecond, a.invalidate)

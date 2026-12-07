@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/keymap"
@@ -31,7 +32,7 @@ const syncStatusW = 2*6 + 12 + 2
 // headline and a line under it.
 type syncLook struct {
 	icon            *ui.SVG
-	color           ui.Color
+	color           style.Color
 	title, subtitle string
 }
 
@@ -77,7 +78,7 @@ func (a *app) countdownTick() {
 // syncStatus is settings sync's part of the status bar, while signed in:
 // a cloud that tells how the last sync went, and opens the account's
 // panel.
-func (a *app) syncStatus(c *ui.Context) {
+func (a *app) syncStatus() {
 	si := a.host.syncInfo()
 	if si.name == "" {
 		a.syncOpen = false
@@ -86,18 +87,15 @@ func (a *app) syncStatus(c *ui.Context) {
 	p := a.pal
 	look := a.syncLook(si, time.Now())
 	tip := look.title + " · " + look.subtitle
-	b := ui.ButtonBase(c.Key("status:sync")).Height(statusBarH - 6).Width(syncStatusW - 2).Radius(4).
-		AlignItems(ui.Center).Justify(ui.Center).Label(locales.SyncPanelLabel(si.name))
+	b := ui.ButtonBase().Key("status:sync").Style(style.Height(statusBarH-6), style.Width(syncStatusW-2), style.Radius(4), style.Align(style.Center), style.Justify(style.Center)).Label(locales.SyncPanelLabel(si.name))
 	if !a.syncOpen {
 		b.Tooltip(tip)
 	}
-	if b.Hovered() || a.syncOpen {
-		b.Background(p.hover)
-	}
-	b.Transition(hoverFade)
+	b.Style(style.When(a.syncOpen, style.Of(style.Background(p.hover))), style.Hover(style.Background(p.hover)))
+	b.Style(hoverFade)
 	b.Children(func() {
 		if si.busy {
-			ui.Spinner(c).Size(11, 11)
+			ui.Spinner().Style(style.Width(11), style.Height(11))
 			return
 		}
 		color := look.color
@@ -105,177 +103,160 @@ func (a *app) syncStatus(c *ui.Context) {
 			// Synced is how it ought to be: it stays quiet.
 			color = p.statusFg
 		}
-		ui.Icon(c, look.icon).FontSize(12.5).TextColor(color)
+		ui.Icon(look.icon).Style(style.FontSize(12.5), style.TextColor(color))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.syncOpen = !a.syncOpen
-	}
-	ui.PopoverBase(c, b, &a.syncOpen, func(panel ui.Element) { a.syncPanel(c, b, panel, si) })
+	})
+	ui.PopoverBase(b, bound(&a.syncOpen), func(panel ui.Element) { a.syncPanel(b, panel, si) })
 }
 
 // syncPanel is the account's panel, above its part of the status bar:
 // who settings sync syncs for, how it went, what it syncs, and the
 // account's commands.
-func (a *app) syncPanel(c *ui.Context, anchor, panel ui.Element, si syncInfo) {
+func (a *app) syncPanel(anchor, panel ui.Element, si syncInfo) {
 	p := a.pal
 	now := time.Now()
 	look := a.syncLook(si, now)
 	if !si.retryAt.IsZero() && si.failure != "" && !si.busy {
 		a.countdownTick()
 	}
-	panel.AttachTo(anchor, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 6, 0)
 	// It rises from the status bar, which it opens above.
-	dropIn(a.floating(c, panel.Width(304).Radius(10).Gap(0), false), -4).Role(ui.RoleDialog).Label(locales.SyncPanelLabel(si.name))
-	divider := func() { ui.Row(c).Height(1).Background(p.border) }
+	dropIn(a.floating(panel.Style(style.Width(304)).Style(style.Radius(10)).Style(style.Gap(0)), false), -4).Role(ui.RoleDialog).Label(locales.SyncPanelLabel(si.name))
+	divider := func() {
+		ui.Row().Style(style.Height(1), style.Background(p.border))
+	}
 	close := func(fn func()) {
 		a.syncOpen = false
 		a.post(fn)
 	}
 	panel.Children(func() {
 		// Who.
-		ui.Row(c).Padding(14, 14, 12, 14).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Avatar(c, si.name, a.host.syncPicture()).FontSize(17).Shrink(0)
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, si.name).FontSize(13).FontWeight(600).TextColor(p.text).SingleLine()
+		ui.Row().Style(style.Padding(14, 14, 12, 14), style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Avatar(si.name, a.host.syncPicture()).Style(style.FontSize(17), style.NoShrink(true))
+			ui.Column().Style(style.Gap(2), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+				ui.Text(si.name).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(p.text), style.SingleLine(true))
 				sub := cmp.Or(si.email, monHost())
-				ui.Text(c, sub).FontSize(11.5).TextColor(p.muted).SingleLine()
+				ui.Text(sub).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
 			})
 		})
 		divider()
 		// How it went.
-		ui.Row(c).Padding(10, 10, 10, 14).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Width(28).Height(28).Radius(7).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-				Background(look.color.Alpha(0.14)).Children(func() {
+		ui.Row().Style(style.Padding(10, 10, 10, 14), style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Width(28), style.Height(28), style.Radius(7), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Background(look.color.Alpha(0.14))).Children(func() {
 				if si.busy {
-					ui.Spinner(c).Size(13, 13)
+					ui.Spinner().Style(style.Width(13), style.Height(13))
 				} else {
-					ui.Icon(c, look.icon).FontSize(15).TextColor(look.color)
+					ui.Icon(look.icon).Style(style.FontSize(15), style.TextColor(look.color))
 				}
 			})
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, look.title).FontSize(12.5).FontWeight(600).TextColor(p.text).SingleLine()
-				ui.Text(c, look.subtitle).FontSize(11.5).TextColor(p.muted)
+			ui.Column().Style(style.Gap(2), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+				ui.Text(look.title).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.text), style.SingleLine(true))
+				ui.Text(look.subtitle).Style(style.FontSize(11.5), style.TextColor(p.muted))
 			})
-			sync := ui.ButtonBase(c.Key("sync:now")).Width(28).Height(28).Radius(6).Shrink(0).
-				AlignItems(ui.Center).Justify(ui.Center).Label(locales.CmdAccountSyncNow()).Tooltip(a.withKey(locales.CmdAccountSyncNow(), "account.syncNow")).
+			sync := ui.ButtonBase().Key("sync:now").Style(style.Width(28), style.Height(28), style.Radius(6), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.hover)), hoverFade).Label(locales.CmdAccountSyncNow()).Tooltip(a.withKey(locales.CmdAccountSyncNow(), "account.syncNow")).
 				Disabled(si.busy)
-			if sync.Hovered() && !si.busy {
-				sync.Background(p.hover)
-			}
-			sync.Transition(hoverFade)
 			pressPose(sync)
 			sync.Children(func() {
 				col := p.muted
 				if si.busy {
 					col = p.faint
 				}
-				ui.Icon(c, iconRefresh).FontSize(14).TextColor(col)
+				ui.Icon(iconRefresh).Style(style.FontSize(14), style.TextColor(col))
 			})
-			if sync.Clicked() {
+			sync.OnClick(func() {
 				a.host.syncNow()
-			}
+			})
 		})
 		if si.conflict {
-			ui.Column(c).Margin(0, 10, 10, 10).Padding(10, 12).Gap(8).Radius(8).
-				Background(p.modified.Alpha(0.12)).BorderWidth(1, 1, 1, 1).BorderColor(p.modified.Alpha(0.30)).Children(func() {
-				ui.Text(c, locales.SyncConflictMessage()).FontSize(11.5).TextColor(p.text)
-				ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-					if ui.Button(c, locales.SyncKeepMine()).FontSize(11.5).Padding(4, 10).Clicked() {
+			ui.Column().Style(style.Margin(0, 10, 10, 10), style.Padding(10, 12), style.Gap(8), style.Radius(8), style.Background(p.modified.Alpha(0.12)), style.BorderColor(p.modified.Alpha(0.30)), style.BorderWidth(1, 1, 1, 1)).Children(func() {
+				ui.Text(locales.SyncConflictMessage()).Style(style.FontSize(11.5), style.TextColor(p.text))
+				ui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
+					ui.Button(locales.SyncKeepMine()).Style(style.FontSize(11.5), style.Padding(4, 10)).OnClick(func() {
 						close(a.keepMyKeybindings)
-					}
-					if ui.PrimaryButton(c, locales.SyncCompare()).FontSize(11.5).Padding(4, 10).Clicked() {
+					})
+					ui.PrimaryButton(locales.SyncCompare()).Style(style.FontSize(11.5), style.Padding(4, 10)).OnClick(func() {
 						close(a.compareKeybindings)
-					}
+					})
 				})
 			})
 		}
 		divider()
 		// What syncs.
-		ui.Column(c).Padding(10, 14, 6, 14).Gap(2).Children(func() {
-			ui.Text(c, strings.ToUpper(locales.SyncWhatSyncs())).FontSize(10.5).FontWeight(600).LetterSpacing(0.7).
-				TextColor(p.faint).Padding(0, 0, 4, 0)
+		ui.Column().Style(style.Padding(10, 14, 6, 14), style.Gap(2)).Children(func() {
+			ui.Text(strings.ToUpper(locales.SyncWhatSyncs())).Style(style.FontSize(10.5), style.FontWeight(600), style.LetterSpacing(0.7), style.TextColor(p.faint), style.Padding(0, 0, 4, 0))
 			keys, keybindings := a.settings.SyncKept()
 			allKept := slices.Contains(a.settings.SyncIgnored, settings.SyncSettings)
 			detail := "settings.json"
 			if n := len(keys); n > 0 && !allKept {
 				detail = locales.SyncKeptHere(n)
 			}
-			a.syncRow(c, "settings", iconSettings, locales.SyncSettings(), detail, !allKept, func(on bool) {
+			a.syncRow("settings", iconSettings, locales.SyncSettings(), detail, !allKept, func(on bool) {
 				a.settings.SyncIgnored = a.settings.SyncIgnoring(settings.SyncSettings, !on)
 				a.settings.Changed()
 			})
-			a.syncRow(c, "keybindings", iconKeyboard, locales.SyncShortcuts(), "keybindings.json", !keybindings, func(on bool) {
+			a.syncRow("keybindings", iconKeyboard, locales.SyncShortcuts(), "keybindings.json", !keybindings, func(on bool) {
 				a.settings.SyncIgnored = a.settings.SyncIgnoring(settings.SyncKeybindings, !on)
 				a.settings.Changed()
 			})
-			hint := ui.ButtonBase(c.Key("sync:hint")).Padding(4, 0).Radius(4).Label(locales.SyncKeepHint())
+			hint := ui.ButtonBase().Key("sync:hint").Style(style.Padding(4, 0), style.Radius(4)).Label(locales.SyncKeepHint()).Group()
 			hint.Children(func() {
-				col := p.faint
-				if hint.Hovered() {
-					col = p.accent
-				}
-				ui.Text(c, locales.SyncKeepHint()).FontSize(11).TextColor(col)
+				ui.Text(locales.SyncKeepHint()).Style(style.FontSize(11), style.TextColor(p.faint), style.GroupHover(style.TextColor(p.accent)))
 			})
-			if hint.Clicked() {
+			hint.OnClick(func() {
 				close(func() { a.host.showSettings(settings.CatGeneral, "syncIgnored") })
-			}
+			})
 		})
 		divider()
 		// The account.
-		ui.Row(c).Padding(6, 6).Gap(2).Children(func() {
-			a.syncAction(c, "manage", iconOpenFile, locales.SyncManage(), p.muted, func() {
+		ui.Row().Style(style.Padding(6, 6), style.Gap(2)).Children(func() {
+			a.syncAction("manage", iconOpenFile, locales.SyncManage(), p.muted, func() {
 				a.services.OpenURL(monURL())
 			})
-			ui.Spacer(c)
-			a.syncAction(c, "signout", iconLogOut, locales.SyncSignOut(), p.muted, a.confirmSignOut)
+			ui.Spacer()
+			a.syncAction("signout", iconLogOut, locales.SyncSignOut(), p.muted, a.confirmSignOut)
 		})
 	})
 }
 
 // syncRow is a row of what syncs in the account's panel, whose switch,
 // or the row itself, calls toggle.
-func (a *app) syncRow(c *ui.Context, key string, icon *ui.SVG, label, detail string, on bool, toggle func(bool)) {
+func (a *app) syncRow(key string, icon *ui.SVG, label, detail string, on bool, toggle func(bool)) {
 	p := a.pal
-	row := ui.ButtonBase(c.Key("sync:row:"+key)).Padding(5, 6).Margin(0, -6).Gap(10).Radius(6).AlignItems(ui.Center).
+	row := ui.ButtonBase().Key("sync:row:"+key).Style(style.Padding(5, 6), style.Margin(0, -6), style.Gap(10), style.Radius(6), style.Align(style.Center)).
 		Label(label)
-	if row.Hovered() {
-		row.Background(p.hover)
-	}
-	row.Transition(hoverFade)
+	row.Style(style.Hover(style.Background(p.hover)))
+	row.Style(hoverFade)
 	was := on
 	row.Children(func() {
-		ui.Icon(c, icon).FontSize(14).TextColor(p.muted).Shrink(0)
-		ui.Column(c).Gap(1).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, label).FontSize(12.5).TextColor(p.text).SingleLine()
-			ui.Text(c, detail).FontSize(11).TextColor(p.faint).SingleLine()
+		ui.Icon(icon).Style(style.FontSize(14), style.TextColor(p.muted), style.NoShrink(true))
+		ui.Column().Style(style.Gap(1), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+			ui.Text(label).Style(style.FontSize(12.5), style.TextColor(p.text), style.SingleLine(true))
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true))
 		})
-		ui.Switch(c.Key("sync:switch:"+key), &on).Label(label)
+		sw := ui.Switch(bound(&on), label).Key("sync:switch:" + key)
+		ui.Watch(bound(&on).Get, func(v, _ bool) {
+			if v != was {
+				toggle(v)
+			}
+		})
+		_ = sw
 	})
-	if row.Clicked() && on == was {
-		on = !on
-	}
-	if on != was {
-		toggle(on)
-	}
+	row.OnClick(func() { toggle(!on) })
 }
 
 // syncAction is a button of the account's panel's foot.
-func (a *app) syncAction(c *ui.Context, key string, icon *ui.SVG, label string, col ui.Color, fn func()) {
+func (a *app) syncAction(key string, icon *ui.SVG, label string, col style.Color, fn func()) {
 	p := a.pal
-	b := ui.ButtonBase(c.Key("sync:"+key)).Height(28).Padding(0, 8).Gap(6).Radius(6).AlignItems(ui.Center).Label(label)
-	if b.Hovered() {
-		b.Background(p.hover)
-		col = p.text
-	}
-	b.Transition(hoverFade)
+	b := ui.ButtonBase().Key("sync:"+key).Style(style.Height(28), style.Padding(0, 8), style.Gap(6), style.Radius(6), style.Align(style.Center), style.Hover(style.Background(p.hover)), hoverFade).Label(label).Group()
 	b.Children(func() {
-		ui.Icon(c, icon).FontSize(13).TextColor(col)
-		ui.Text(c, label).FontSize(12).TextColor(col).SingleLine()
+		ui.Icon(icon).Style(style.FontSize(13), style.TextColor(col), style.GroupHover(style.TextColor(p.text)))
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(col), style.GroupHover(style.TextColor(p.text)), style.SingleLine(true))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.syncOpen = false
 		a.post(fn)
-	}
+	})
 }
 
 // showSync opens the account's panel, or signs in to sync.
@@ -345,7 +326,7 @@ type signin struct {
 	cancel    func()
 }
 
-func (a *app) signinView(c *ui.Context) {
+func (a *app) signinView() {
 	si := a.signin
 	if si == nil {
 		return
@@ -362,92 +343,90 @@ func (a *app) signinView(c *ui.Context) {
 	if !si.expires.IsZero() {
 		a.countdownTick()
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
+	ui.Overlay(func() {
+		back := a.dialogBack()
 		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(440).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Padding(20, 20, 16, 20).Gap(16).Radius(12), true).
+			box := a.floating(ui.Column().Style(style.Width(440), style.MaxWidth(style.Percent(92)), style.Margin(titleBarH+8, 0, 0, 0), style.Padding(20, 20, 16, 20), style.Gap(16), style.Radius(12)), true).
 				Role(ui.RoleDialog).Label(locales.SyncSignInTitle())
 			box.Children(func() {
 				// What it is.
-				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Row(c).Width(40).Height(40).Radius(10).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-						Background(p.accent.Alpha(0.14)).Children(func() {
-						ui.Icon(c, iconCloud).FontSize(20).TextColor(p.accent)
+				ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+					ui.Row().Style(style.Width(40), style.Height(40), style.Radius(10), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Background(p.accent.Alpha(0.14))).Children(func() {
+						ui.Icon(iconCloud).Style(style.FontSize(20), style.TextColor(p.accent))
 					})
-					ui.Column(c).Gap(3).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-						ui.Text(c, locales.SyncSignInTitle()).FontSize(15).FontWeight(600).TextColor(p.text)
-						ui.Text(c, locales.SyncSignInLead()).FontSize(12).TextColor(p.muted)
+					ui.Column().Style(style.Gap(3), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+						ui.Text(locales.SyncSignInTitle()).Style(style.FontSize(15), style.FontWeight(600), style.TextColor(p.text))
+						ui.Text(locales.SyncSignInLead()).Style(style.FontSize(12), style.TextColor(p.muted))
 					})
 				})
 				// How.
-				ui.Column(c).Padding(14, 16).Gap(12).Radius(10).Background(p.hover).BorderWidth(1, 1, 1, 1).BorderColor(p.border).Children(func() {
-					a.signinStep(c, 1, locales.SyncStepSignIn(host))
-					a.signinStep(c, 2, locales.SyncStepCheck())
-					ui.Row(c.Key("signin:code")).Justify(ui.Center).Padding(2, 0, 4, 0).Gap(5).AlignItems(ui.Center).MinHeight(40).Children(func() {
+				ui.Column().Style(style.Padding(14, 16), style.Gap(12), style.Radius(10), style.Background(p.hover), style.BorderColor(p.border), style.BorderWidth(1, 1, 1, 1)).Children(func() {
+					a.signinStep(1, locales.SyncStepSignIn(host))
+					a.signinStep(2, locales.SyncStepCheck())
+					ui.Row().Key("signin:code").Style(style.Justify(style.Center), style.Padding(2, 0, 4, 0), style.Gap(5), style.Align(style.Center), style.MinHeight(40)).Children(func() {
 						if si.code == "" {
-							ui.Spinner(c).Size(14, 14)
-							ui.Text(c, locales.SyncGettingCode()).FontSize(12).TextColor(p.muted)
+							ui.Spinner().Style(style.Width(14), style.Height(14))
+							ui.Text(locales.SyncGettingCode()).Style(style.FontSize(12), style.TextColor(p.muted))
 							return
 						}
-						a.codeTiles(c, si.code)
+						a.codeTiles(si.code)
 					})
-					a.signinStep(c, 3, locales.SyncStepApprove())
+					a.signinStep(3, locales.SyncStepApprove())
 				})
 				// How long the code lasts.
 				if si.code != "" {
-					ui.Row(c).Gap(8).Margin(-6, 0, 0, 2).AlignItems(ui.Center).Children(func() {
-						ui.Spinner(c).Size(11, 11)
+					ui.Row().Style(style.Gap(8), style.Margin(-6, 0, 0, 2), style.Align(style.Center)).Children(func() {
+						ui.Spinner().Style(style.Width(11), style.Height(11))
 						wait := locales.SyncWaiting()
 						if !si.expires.IsZero() {
 							wait = locales.SyncWaitingExpires(countdown(time.Until(si.expires)))
 						}
-						ui.Text(c, wait).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(1)
+						ui.Text(wait).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1))
 					})
 				}
-				ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					if ui.Button(c, locales.ButtonCancel()).Clicked() {
+				ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Align(style.Center)).Children(func() {
+					ui.Button(locales.ButtonCancel()).OnClick(func() {
 						cancel()
-					}
-					if ui.Button(c, locales.SyncCopyCode()).Disabled(si.code == "").Clicked() {
+					})
+					ui.Button(locales.SyncCopyCode()).Disabled(si.code == "").OnClick(func() {
 						a.services.WriteClipboard(si.code)
 						a.tell(note{message: locales.SyncCodeCopied()})
-					}
-					if ui.PrimaryButton(c, locales.SyncOpenBrowser()).Disabled(si.url == "").AutoFocus().Clicked() {
+					})
+					ui.PrimaryButton(locales.SyncOpenBrowser()).Disabled(si.url == "").AutoFocus().OnClick(func() {
 						a.services.OpenURL(si.url)
-					}
+					})
 				})
 			})
-			if back.OverlayShortcut(0, ui.KeyEscape) {
+			back.OverlayShortcut(0, ui.KeyEscape, func() {
 				cancel()
-			}
+			})
 		})
 	})
 }
 
 // signinStep is a numbered step of the sign-in.
-func (a *app) signinStep(c *ui.Context, n int, text string) {
+func (a *app) signinStep(n int, text string) {
 	p := a.pal
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Width(20).Height(20).Radius(10).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-			Background(p.accent.Alpha(0.16)).Children(func() {
-			ui.Text(c, fmt.Sprint(n)).FontSize(11).FontWeight(600).TextColor(p.accent)
+	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.Width(20), style.Height(20), style.Radius(10), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Background(p.accent.Alpha(0.16))).Children(func() {
+			ui.Text(fmt.Sprint(n)).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(p.accent))
 		})
-		ui.Text(c, text).FontSize(12.5).TextColor(p.text).Grow(1).Shrink(1)
+		ui.Text(text).Style(style.FontSize(12.5), style.TextColor(p.text), style.Grow(1), style.Shrink(1))
 	})
 }
 
 // codeTiles shows a sign-in code a character to a tile, as "ABCD-EFGH",
 // which one can select and copy whole.
-func (a *app) codeTiles(c *ui.Context, code string) {
+func (a *app) codeTiles(code string) {
 	p := a.pal
 	for i, r := range code {
 		if r == '-' {
-			ui.Row(c.Key(i)).Width(10).Height(2).Radius(1).Background(p.faint).Margin(0, 3)
+			ui.Row().Key(i).Style(style.Width(10), style.Height(2), style.Radius(1), style.Background(p.faint), style.Margin(0, 3))
 			continue
 		}
-		ui.Row(c.Key(i)).Width(30).Height(38).Radius(7).AlignItems(ui.Center).Justify(ui.Center).
-			Background(c.Theme().Surface).BorderWidth(1, 1, 1, 1).BorderColor(p.border).Children(func() {
-			ui.Text(c, string(r)).Font(a.font.family).FontSize(19).FontWeight(600).TextColor(p.text)
+		ui.Row().Key(i).Style(style.Width(30), style.Height(38), style.Radius(7), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.
+			Surface), style.BorderColor(p.border), style.BorderWidth(1, 1, 1, 1)).Children(func() {
+			ui.Text(string(r)).Style(style.Font(a.font.family), style.FontSize(19), style.FontWeight(600), style.TextColor(p.text))
 		})
 	}
 }

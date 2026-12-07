@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"mayoi/locales"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestWordHighlightsAfterScrollingSelectionAway(t *testing.T) {
@@ -20,8 +22,8 @@ func TestWordHighlightsAfterScrollingSelectionAway(t *testing.T) {
 	}
 	x := r.X + d.textX + a.textWidth("var draw")
 	y := r.Y + editorPadY + a.font.lineH/2
-	tt.ClickAt(x, y)
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	snap := d.buf.Snapshot()
 	if got := snap.Slice(min(d.sel[0], d.sel[1]), max(d.sel[0], d.sel[1])); got != "drawStartsAt" {

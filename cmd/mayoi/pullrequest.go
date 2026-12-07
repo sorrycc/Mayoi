@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
@@ -165,7 +166,7 @@ func (a *gitContext) currentPR() *git.PR {
 // click on the icon of the checks lists them. In the status bar, it is in
 // the bar's color, and short says only the number. It returns the badge,
 // nil without a pull request, for a row to measure.
-func (a *gitContext) prBadge(c *ui.Context, inStatus, short bool) *ui.Element {
+func (a *gitContext) prBadge(inStatus, short bool) *ui.Element {
 	pr := a.currentPR()
 	if pr == nil {
 		return nil
@@ -179,14 +180,13 @@ func (a *gitContext) prBadge(c *ui.Context, inStatus, short bool) *ui.Element {
 	if inStatus {
 		col = fg
 	}
-	b := ui.ButtonBase(c.Key(key)).Height(h).Padding(0, 6).Gap(4).Radius(4).AlignItems(ui.Center).
-		Shrink(0).Label(prTip(pr)).Tooltip(prTip(pr))
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
-	b.Transition(hoverFade)
+	b := ui.ButtonBase().Key(key).Style(style.Height(h), style.Padding(0, 6), style.Gap(4), style.Radius(4), style.Align(style.Center), style.NoShrink(true)).Label(prTip(pr)).Tooltip(prTip(pr))
+	b.Style(style.Hover(style.Background(p.hover)))
+	b.Style(hoverFade)
 	b.Children(func() {
-		text := func(s string) { ui.Text(c, s).FontSize(size).TextColor(fg).SingleLine() }
+		text := func(s string) {
+			ui.Text(s).Style(style.FontSize(size), style.TextColor(fg), style.SingleLine(true))
+		}
 		text("#" + strconv.Itoa(pr.Number))
 		if short {
 			return
@@ -194,15 +194,15 @@ func (a *gitContext) prBadge(c *ui.Context, inStatus, short bool) *ui.Element {
 		if icon != nil {
 			text("·")
 			// The icon of the checks lists them.
-			ib := ui.ButtonBase(c.Key(key+":checks")).Height(h-4).Padding(0, 2).Radius(3).AlignItems(ui.Center).
+			ib := ui.ButtonBase().Key(key+":checks").Style(style.Height(h-4), style.Padding(0, 2), style.Radius(3), style.Align(style.Center)).
 				Label(locales.PrShowChecks()).Tooltip(locales.PrShowChecks())
-			if ib.Hovered() {
-				ib.Background(p.hover)
-			}
-			ib.Children(func() { ui.Icon(c, icon).FontSize(11).TextColor(col) })
-			if ib.Clicked() {
+			ib.Style(style.Hover(style.Background(p.hover)))
+			ib.Children(func() {
+				ui.Icon(icon).Style(style.FontSize(11), style.TextColor(col))
+			})
+			ib.OnClick(func() {
 				a.app.post(a.openChecks)
-			}
+			})
 		}
 		if review := prReviewLabel(pr.Review); review != "" {
 			text("·")
@@ -210,19 +210,19 @@ func (a *gitContext) prBadge(c *ui.Context, inStatus, short bool) *ui.Element {
 		}
 	})
 	b.ContextMenu(func(m *ui.Menu) {
-		if m.Item(locales.PrOpenChanges()).Chosen() {
+		m.Item(locales.PrOpenChanges()).OnClick(func() {
 			a.app.post(func() { a.openPullRequest(pr.Number, prChanges) })
-		}
-		if m.Item(locales.PrShowChecks()).Disabled(pr.Checks == git.ChecksNone).Chosen() {
+		})
+		m.Item(locales.PrShowChecks()).Disabled(pr.Checks == git.ChecksNone).OnClick(func() {
 			a.app.post(a.openChecks)
-		}
-		if m.Item(locales.PrOpenOnGitHub()).Disabled(pr.URL == "").Chosen() {
+		})
+		m.Item(locales.PrOpenOnGitHub()).Disabled(pr.URL == "").OnClick(func() {
 			a.app.post(func() { a.app.services.OpenURL(pr.URL) })
-		}
+		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.app.post(func() { a.openPullRequest(pr.Number, prChanges) })
-	}
+	})
 	return &b
 }
 
@@ -238,7 +238,7 @@ func prBadgeLabel(pr *git.PR) string {
 	return s
 }
 
-func prChecksIcon(p *palette, checks git.Checks) (*ui.SVG, ui.Color) {
+func prChecksIcon(p *palette, checks git.Checks) (*ui.SVG, style.Color) {
 	switch checks {
 	case git.ChecksPass:
 		return iconCheck, p.addedFg
@@ -290,34 +290,29 @@ func prTip(pr *git.PR) string {
 // prHeadChip shows a pull request open whose head is a commit of the
 // history, in its lane's color, a draft's in the plain colors; a click
 // opens its changes in a tab.
-func (a *gitContext) prHeadChip(c *ui.Context, hash string, pr git.PRHead, lane ui.Color, maxW float32, action *func()) {
+func (a *gitContext) prHeadChip(hash string, pr git.PRHead, lane style.Color, maxW float32, action *func()) {
 	p := a.app.pal
 	fg, bg := lane, lane.Alpha(0.16)
 	if pr.Draft {
 		fg, bg = p.muted, p.hover
 	}
 	tip := prHeadTip(pr)
-	b := ui.ButtonBase(c.Key("prhead:"+hash+":"+strconv.Itoa(pr.Number))).Height(16).Padding(0, 5, 0, 4).Gap(3).
-		Radius(4).AlignItems(ui.Center).MaxWidth(maxW).Shrink(0).Label(tip).Tooltip(tip)
-	if b.Hovered() {
-		bg = mix(bg, p.hover, 0.5)
-	}
-	b.Background(bg)
+	b := ui.ButtonBase().Key("prhead:"+hash+":"+strconv.Itoa(pr.Number)).Style(style.Height(16), style.Padding(0, 5, 0, 4), style.Gap(3), style.Radius(4), style.Align(style.Center), style.MaxWidth(maxW), style.NoShrink(true), style.Background(bg), style.Hover(style.Background(mix(bg, p.hover, 0.5)))).Label(tip).Tooltip(tip)
 	b.Children(func() {
-		ui.Icon(c, iconPullRequest).FontSize(10).TextColor(fg).Shrink(0)
-		ui.Text(c, "#"+strconv.Itoa(pr.Number)).FontSize(11).FontWeight(600).TextColor(fg).SingleLine().Shrink(1)
+		ui.Icon(iconPullRequest).Style(style.FontSize(10), style.TextColor(fg), style.NoShrink(true))
+		ui.Text("#"+strconv.Itoa(pr.Number)).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true), style.Shrink(1))
 	})
 	b.ContextMenu(func(m *ui.Menu) {
-		if m.Item(locales.PrOpenChanges()).Chosen() {
-			*action = func() { a.openPullRequest(pr.Number, prChanges) }
-		}
-		if m.Item(locales.PrOpenOnGitHub()).Disabled(pr.URL == "").Chosen() {
-			*action = func() { a.app.services.OpenURL(pr.URL) }
-		}
+		m.Item(locales.PrOpenChanges()).OnClick(func() {
+			a.post(func() { a.openPullRequest(pr.Number, prChanges) })
+		})
+		m.Item(locales.PrOpenOnGitHub()).Disabled(pr.URL == "").OnClick(func() {
+			a.post(func() { a.app.services.OpenURL(pr.URL) })
+		})
 	})
-	if b.Clicked() {
-		*action = func() { a.openPullRequest(pr.Number, prChanges) }
-	}
+	b.OnClick(func() {
+		a.post(func() { a.openPullRequest(pr.Number, prChanges) })
+	})
 }
 
 // prHeadTip says which pull request a commit is the head of, and its title.

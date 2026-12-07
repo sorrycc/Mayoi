@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	gitpkg "mayoi/internal/git"
@@ -332,7 +333,7 @@ func TestGutterHunkActions(t *testing.T) {
 	// A click on the mark of line 7 shows what it was.
 	x := a.window.SidebarWidth + d.gutterW - 5
 	y := titleBarH + tabStripH + crumbsH + editorPadY + 6.5*a.font.lineH
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if h, k := d.peekedHunk(); k != 0 || h.B != 6 {
 		t.Fatalf("peeked %v %d (peek %d)", h, k, d.peek)
@@ -549,7 +550,7 @@ func TestBlameTipShowsCutText(t *testing.T) {
 	}
 	// The pointer rests on the part of the blame the view shows, which is
 	// not all of it.
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	hs.tt.Advance(500 * time.Millisecond)
 	if hs.tt.HasText(d.blame.text) {
 		t.Fatal("the tip shows before the pointer rested")
@@ -562,15 +563,15 @@ func TestBlameTipShowsCutText(t *testing.T) {
 	hs.shot("blame-tip")
 	// The tip takes no pointer: the text area keeps the I-beam, and a
 	// drag that starts on the blame selects the lines it passes.
-	if cur := hs.tt.Cursor(); cur != ui.CursorText {
+	if cur := hs.tt.Cursor(); cur != style.CursorText {
 		t.Errorf("cursor over the blame = %v, want the I-beam", cur)
 	}
 	ex, ey := area.X+d.textX+2*a.font.charW, area.Y+editorPadY+a.font.lineH*1.5
-	hs.tt.Press(x, y)
+	hs.tt.Press(ui.Point{X: x, Y: y}, 0)
 	hs.tt.Frame()
-	hs.tt.Move(ex, ey)
+	hs.tt.MoveTo(ui.Point{X: ex, Y: ey})
 	hs.tt.Frame()
-	hs.tt.Release(ex, ey)
+	hs.tt.Release(ui.Point{X: ex, Y: ey})
 	hs.settle()
 	snap := d.buf.Snapshot()
 	from, to := snap.LineAt(d.sel[0]), snap.LineAt(d.sel[1])
@@ -633,7 +634,7 @@ func TestBlameTipWraps(t *testing.T) {
 		x = area.X + area.W - 2
 	}
 	y := area.Y + editorPadY + float32(line+len(rows)-1)*a.font.lineH + a.font.lineH/2
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	hs.tt.Advance(700 * time.Millisecond)
 	hs.tt.Frame()
 	if !hs.tt.HasText(d.blame.text) {
@@ -676,14 +677,14 @@ func TestBlameTipCutOnTheLeft(t *testing.T) {
 	hs.tt.Frame()
 	y := area.Y + editorPadY + line*a.font.lineH + a.font.lineH/2
 	// Over the gutter, where the blame's start is hidden, nothing.
-	hs.tt.Move(area.X+d.textX/2, y)
+	hs.tt.MoveTo(ui.Point{X: area.X + d.textX/2, Y: y})
 	hs.tt.Frame()
 	hs.tt.Advance(700 * time.Millisecond)
 	hs.tt.Frame()
 	if hs.tt.HasText(d.blame.text) {
 		t.Fatal("the tip shows over the gutter")
 	}
-	hs.tt.Move(area.X+d.textX+2*a.font.charW, y)
+	hs.tt.MoveTo(ui.Point{X: area.X + d.textX + 2*a.font.charW, Y: y})
 	hs.tt.Frame()
 	hs.tt.Advance(700 * time.Millisecond)
 	hs.tt.Frame()
@@ -1086,7 +1087,7 @@ func TestDiffFolds(t *testing.T) {
 	if pane, ok := hs.tt.Find("Diff of the Changes"); ok {
 		v.scroll.Y = 0
 		hs.settle()
-		hs.tt.ClickAt(pane.X+60, pane.Y+editorPadY+(float32(v.tops[2])+0.5)*a.font.lineH)
+		hs.tt.ClickAt(ui.Point{X: pane.X + 60, Y: pane.Y + editorPadY + (float32(v.tops[2])+0.5)*a.font.lineH})
 		hs.settle()
 	}
 	if got := kinds(v); v.cursor < 0 || v.rows[v.cursor].gap != 0 || got != "SFH"+strings.Repeat("L", 58)+"G" {
@@ -1229,7 +1230,7 @@ func TestDiffOfEveryFile(t *testing.T) {
 		t.Fatal("no diff pane")
 	}
 	click := func(i int) {
-		hs.tt.ClickAt(pane.X+60, pane.Y+editorPadY+(float32(v.tops[i])+0.5)*a.font.lineH-v.scroll.Y)
+		hs.tt.ClickAt(ui.Point{X: pane.X + 60, Y: pane.Y + editorPadY + (float32(v.tops[i])+0.5)*a.font.lineH - v.scroll.Y})
 		hs.settle()
 	}
 	v.scroll.Y = 0
@@ -1466,7 +1467,7 @@ func TestDiffStickyHeader(t *testing.T) {
 	hs.settle()
 	x := a.window.SidebarWidth + 200
 	y := titleBarH + tabStripH + crumbsH + lineH/2
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if !file.folded {
 		t.Fatalf("not folded by its sticky header")
@@ -2163,13 +2164,13 @@ func TestScmMenuChosenAway(t *testing.T) {
 			t.Fatalf("no menu button: %q", tt.Texts())
 		}
 		x, y := r.X+r.W/2, r.Y+r.H/2
-		tt.Move(x, y)
+		tt.MoveTo(ui.Point{X: x, Y: y})
 		hs.settle()
-		tt.Press(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
 		hs.settle()
-		tt.Release(x, y)
+		tt.Release(ui.Point{X: x, Y: y})
 		hs.settle()
-		tt.Move(600, 300)
+		tt.MoveTo(ui.Point{X: 600, Y: 300})
 		hs.settle()
 		if err := tt.ChooseMenuItem(item); err != nil {
 			t.Fatalf("%v: %q", err, tt.Menu())
@@ -2217,7 +2218,7 @@ func TestCommitCardWraps(t *testing.T) {
 		t.Errorf("a long body does not fold: %q", tt.Texts())
 	}
 	// Narrower, the subject and the body wrap to more lines.
-	tt.SetSize(800, 760)
+	tt.Resize(800, 760)
 	hs.settle()
 	if v.rows[0].h <= wide {
 		t.Errorf("the card is %d lines narrow, %d wide", v.rows[0].h, wide)
@@ -2253,8 +2254,8 @@ func (hs *harness) chooseButtonMenu(button string, item string) error {
 	if !ok {
 		return fmt.Errorf("no button %q", button)
 	}
-	hs.tt.Press(r.X+r.W/2, r.Y+r.H/2)
-	hs.tt.Release(r.X+r.W/2, r.Y+r.H/2)
+	hs.tt.Press(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
+	hs.tt.Release(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	hs.settle()
 	return hs.tt.ChooseMenuItem(item)
 }
@@ -2422,7 +2423,7 @@ func TestDiffSyncScroll(t *testing.T) {
 		t.Fatal("no diff pane")
 	}
 	// A wheel over the right half scrolls it alone.
-	hs.tt.Scroll(pane.X+pane.W*3/4, pane.Y+pane.H/2, 0, 4*lineH)
+	hs.tt.Scroll(ui.Point{X: pane.X + pane.W*3/4, Y: pane.Y + pane.H/2}, 0, 4*lineH)
 	hs.settle()
 	if v.sideY == scrollY {
 		t.Errorf("the right side does not scroll on its own")
@@ -2431,7 +2432,7 @@ func TestDiffSyncScroll(t *testing.T) {
 		t.Errorf("the left side moved with it: %v", v.scroll.Y)
 	}
 	// A wheel over the left half scrolls what they share.
-	hs.tt.Scroll(pane.X+pane.W/4, pane.Y+pane.H/2, 0, 4*lineH)
+	hs.tt.Scroll(ui.Point{X: pane.X + pane.W/4, Y: pane.Y + pane.H/2}, 0, 4*lineH)
 	hs.settle()
 	if v.scroll.Y == scrollY {
 		t.Errorf("the left side does not scroll")
@@ -2550,7 +2551,7 @@ func TestDiffKeepsItsPlace(t *testing.T) {
 	}
 	// Narrower, the rows lay out again; the line stays at the top, and
 	// the layout chosen stays chosen.
-	hs.tt.SetSize(800, 760)
+	hs.tt.Resize(800, 760)
 	hs.settle()
 	if got := at(); got != was {
 		t.Errorf("narrower: %+v → %+v", was, got)
@@ -2558,7 +2559,7 @@ func TestDiffKeepsItsPlace(t *testing.T) {
 	if !v.split {
 		t.Errorf("the layout chosen gave way to the width")
 	}
-	hs.tt.SetSize(1200, 760)
+	hs.tt.Resize(1200, 760)
 	a.toggleDiffWrap(v)
 	hs.settle()
 	// A gap above the view folds and opens, and the line stays put.
@@ -3047,7 +3048,7 @@ func TestRevertArrowsOfTheDiff(t *testing.T) {
 		a.errors = nil
 		a.confirm = nil
 		x, y := arrowAt(k)
-		hs.tt.ClickAt(x, y)
+		hs.tt.ClickAt(ui.Point{X: x, Y: y})
 		hs.settle()
 		if len(a.errors) > 0 {
 			t.Fatalf("the arrow of the %s failed: %v", what, a.errors)
@@ -3123,9 +3124,9 @@ func TestRevertArrowsOfTheDiff(t *testing.T) {
 	x, y := arrowAt(0)
 	x1, y1 := arrowAt(1)
 	a.errors = nil
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
-	hs.tt.ClickAt(x1, y1)
+	hs.tt.ClickAt(ui.Point{X: x1, Y: y1})
 	hs.settleDiff(a.changesTabAndShow())
 	switch d.buf.String() {
 	case orig:
@@ -3285,14 +3286,14 @@ func TestGutterHunkActionsWithAgentContext(t *testing.T) {
 			}
 			x := area.X + d.gutterW - 7
 			y := area.Y + editorPadY + 999.5*a.font.lineH - d.vscroll.Y
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			hs.settle()
 			button, ok := tt.Find(locales.AgentContextComment())
 			numberX := area.X + d.gutterW - 14 - 4*a.font.charW
 			if !ok || button.X+button.W > numberX || button.X < area.X {
 				t.Fatalf("action overlaps four-digit number: %+v; number x %v", button, numberX)
 			}
-			tt.ClickAt(x, y)
+			tt.ClickAt(ui.Point{X: x, Y: y})
 			hs.settle()
 			if _, k := d.peekedHunk(); k != 0 || a.review.draft != nil {
 				t.Fatal("action intercepted the Git mark")

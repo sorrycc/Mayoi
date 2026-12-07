@@ -200,7 +200,7 @@ func TestReviewDiff(t *testing.T) {
 		t.Errorf("dragged %d-%d, want %d-%d", lo, hi, first, first+3)
 	}
 	// A click chooses one row again, as Escape does.
-	tt.ClickAt(pane.X+120, rowY(first+1))
+	tt.ClickAt(ui.Point{X: pane.X + 120, Y: rowY(first + 1)})
 	hs.settle()
 	if lo, hi := v.selection(); lo != first+1 || hi != first+1 {
 		t.Errorf("clicked %d-%d", lo, hi)
@@ -292,7 +292,7 @@ func TestShotReview(t *testing.T) {
 			return pane.Y + editorPadY + (float32(v.tops[i])+0.5)*a.font.lineH - v.scroll.Y
 		}
 		added := slices.IndexFunc(v.rows, func(r diffRow) bool { return r.kind == rowLine && r.new == 2 && r.old < 0 })
-		tt.Move(pane.X+200, rowY(added))
+		tt.MoveTo(ui.Point{X: pane.X + 200, Y: rowY(added)})
 		hs.settle()
 		hs.shot(name + "-hover")
 		v.pane.Focus()
@@ -309,7 +309,7 @@ func TestShotReview(t *testing.T) {
 		hs.settle()
 		tt.Type("Same here.")
 		hs.key(ui.Cmd, ui.KeyEnter)
-		tt.Move(pane.X+200, pane.Y+pane.H-10)
+		tt.MoveTo(ui.Point{X: pane.X + 200, Y: pane.Y + pane.H - 10})
 		hs.settle()
 		hs.shot(name + "-saved")
 		a.setDiffLayout(v, layoutSplit)
@@ -340,7 +340,7 @@ func TestShotReview(t *testing.T) {
 		hs.settle()
 		hs.shot(name + "-editor")
 		if b, ok := tt.Find("Edit Comment"); ok {
-			tt.Move(b.X+b.W/2, b.Y+b.H/2)
+			tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			hs.settle()
 			hs.shot(name + "-editor-hover")
 		}
@@ -373,13 +373,13 @@ func TestReviewLineButton(t *testing.T) {
 	hs.settle()
 	pane, _ := tt.Find("Diff of the Changes")
 	added := slices.IndexFunc(v.rows, func(r diffRow) bool { return r.kind == rowLine && r.new == 2 && r.old < 0 })
-	tt.Move(pane.X+200, pane.Y+editorPadY+(float32(v.tops[added])+0.5)*a.font.lineH)
+	tt.MoveTo(ui.Point{X: pane.X + 200, Y: pane.Y + editorPadY + (float32(v.tops[added])+0.5)*a.font.lineH})
 	hs.settle()
 	b, ok := tt.Find("Add Comment (C)")
 	if !ok {
 		t.Fatal("no button by the line")
 	}
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	hs.settle()
 	n := a.review.draft
 	if n == nil || n.from != 2 || n.to != 3 || n.oldSide {
@@ -423,7 +423,7 @@ func TestReviewLineButton(t *testing.T) {
 	cardH := float32(v.rows[card].h)*a.font.lineH - 2*noteInset
 	inside := a.noteHeight(a.review.notes[1], false, "", noteTextW(noteW)) - 2*notePadY
 	y := pane.Y + editorPadY + float32(v.tops[card])*a.font.lineH - v.scroll.Y + noteInset + (cardH-inside)/2 + noteHeadH/2
-	tt.ClickAt(pane.X+noteX+noteW-notePadX-10, y)
+	tt.ClickAt(ui.Point{X: pane.X + noteX + noteW - notePadX - 10, Y: y})
 	hs.settle()
 	if len(a.review.notes) != 1 || a.review.notes[0] != first {
 		t.Errorf("deleted the wrong one: %d left", len(a.review.notes))
@@ -466,7 +466,7 @@ func TestReviewEditorHint(t *testing.T) {
 	if !ok {
 		t.Fatal("no button over the hint")
 	}
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	hs.settle()
 	if a.review.draft != n || a.review.ed != d || a.review.text != "Say why\nand how" {
 		t.Fatalf("editing %v %q", a.review.draft == n, a.review.text)

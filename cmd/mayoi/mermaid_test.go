@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/locales"
@@ -151,13 +152,13 @@ func TestMermaidStyledFillLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	colors := map[string]ui.Color{}
+	colors := map[string]mygostyle.Color{}
 	for _, x := range texts {
 		for _, r := range x.runs {
 			colors[r.text] = r.color
 		}
 	}
-	for text, want := range map[string]ui.Color{"sub": st.bg, "aa": st.fg, "bb": st.bg, "cc": ui.Hex("#ff0000"), "dd": st.fg} {
+	for text, want := range map[string]mygostyle.Color{"sub": st.bg, "aa": st.fg, "bb": st.bg, "cc": mygostyle.Hex("#ff0000"), "dd": st.fg} {
 		if got := colors[text]; got != want {
 			t.Errorf("%s in %+v, want %+v", text, got, want)
 		}
@@ -345,7 +346,7 @@ func TestMermaidOverlay(t *testing.T) {
 		t.Fatal("no diagram shows")
 	}
 	x, y := box.X+box.W/2, box.Y+box.H/2
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	hs.settle()
 	if err := hs.tt.Click(locales.OpenDiagram()); err != nil {
 		t.Fatal(err)
@@ -379,8 +380,8 @@ func TestMermaidOverlay(t *testing.T) {
 		t.Fatal("Escape left the diagram open")
 	}
 
-	hs.tt.ClickAt(x, y)
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if a.diagram == nil {
 		t.Fatal("a double click did not open the diagram")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,11 +27,11 @@ var coronaArt = []string{
 }
 
 var (
-	coronaAmethyst = ui.Hex("#a659dc")
-	coronaRuby     = ui.Hex("#f2667a")
-	coronaMouth    = ui.Hex("#5a1a6e")
-	coronaEyes     = ui.Hex("#2a0a38")
-	coronaFlash    = ui.Hex("#fff6cf")
+	coronaAmethyst = s.Hex("#a659dc")
+	coronaRuby     = s.Hex("#f2667a")
+	coronaMouth    = s.Hex("#5a1a6e")
+	coronaEyes     = s.Hex("#2a0a38")
+	coronaFlash    = s.Hex("#fff6cf")
 )
 
 const coronaCols, coronaRows = 14, 10
@@ -42,7 +43,7 @@ func coronaSize(cell float32) (w, h float32) {
 // drawCorona paints Corona in r, centered, in cells of a width, in a
 // pose: a crown in the accent, gilt on its left, whose top jewels flash
 // at the second step of the hop.
-func drawCorona(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ ui.Color, p mascotPose) {
+func drawCorona(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ s.Color, p mascotPose) {
 	x0, y0 := halloweenOrigin(r, coronaCols, coronaRows, cell, p)
 	gilt := pal.gilt
 	if gilt.A == 0 {

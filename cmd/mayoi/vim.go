@@ -417,7 +417,7 @@ func vimRune(ev ui.InputEvent, allCtrl bool) (rune, bool) {
 	if k == ui.KeyUnknown {
 		// A layout of another script, as Cyrillic: the key where a US
 		// keyboard has it, as vim's commands are learnt.
-		k = ev.PhysicalKey
+		k = ev.Physical
 	}
 	if m&(ui.Alt|ui.Super) != 0 {
 		return 0, false
@@ -502,9 +502,9 @@ var vimPunct = map[ui.Key]string{
 // vimTakesKeys reports whether the editor with the keyboard takes its
 // keys as vim's commands, rather than as typing: Control's keys go to it
 // before the view's shortcuts.
-func (a *app) vimTakesKeys(c *ui.Context) bool {
+func (a *app) vimTakesKeys() bool {
 	d := a.activeEditor()
-	return a.prefs().Vim && d != nil && d.preview == nil && d.vim.mode != vimInsert && d.vscroll.Focused(c)
+	return a.prefs().Vim && d != nil && d.preview == nil && d.vim.mode != vimInsert && d.vscroll.Focused()
 }
 
 // vimKey takes the keys of an editor in vim mode, reporting whether it

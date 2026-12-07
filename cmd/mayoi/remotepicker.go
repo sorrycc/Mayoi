@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/remote"
@@ -25,7 +26,12 @@ import (
 // on it: first the hosts, of ~/.ssh/config and those connected to before,
 // then, once connected, the folders of the host.
 type remotePicker struct {
-	open bool
+	// keys are what the keys of its field do, input the field, and title
+	// what the box is named, as the frame shows them.
+	keys  func(ui.KeyEvent) bool
+	input *ui.TextInputElement
+	title string
+	open  bool
 	// wsl lists distributions, not SSH hosts. The folder stage is the same.
 	wsl   bool
 	stage pickStage
@@ -523,11 +529,34 @@ const pickRowH = 30
 
 // remotePickerView shows the box of the hosts, or of the folders of the
 // host chosen, while it is open.
-func (a *app) remotePickerView(c *ui.Context) {
+func (a *app) remotePickerView() {
 	r := &a.remotePick
-	if !r.open {
-		return
-	}
+	ui.Show(follow(func() bool { return r.open }), func() {
+		ui.Overlay(func() {
+			back := a.dialogBack()
+			back.Children(func() {
+				box := a.floating(ui.Column().Style(style.Width(600), style.MaxWidth(style.Percent(92)), style.Margin(titleBarH+8, 0, 0, 0), style.Radius(10)), true).Style(style.Overflow(style.Clip)).
+					Role(ui.RoleDialog).Label(follow(func() string { return r.title }))
+				box.Children(func() { live(a.remotePickBody) })
+				box.OnPressOutside(func() {
+					a.closeRemotePicker()
+				})
+				back.OverlayShortcut(0, ui.KeyEscape, func() {
+					if r.stage == pickConnecting {
+						a.cancelConnect()
+					} else {
+						a.closeRemotePicker()
+					}
+				})
+			})
+		})
+	})
+}
+
+// remotePickBody is what the box of the remote hosts and folders shows,
+// as the frame has it.
+func (a *app) remotePickBody() {
+	r := &a.remotePick
 	p := a.pal
 	typed := strings.TrimSpace(r.query)
 	if r.stage == pickHost && (r.stale || r.shown != r.query) {
@@ -584,141 +613,129 @@ func (a *app) remotePickerView(c *ui.Context) {
 	if r.stage != pickHost && r.conn != nil {
 		title, placeholder = locales.PickFolderTitle(r.conn.Host), locales.PickFolderPlaceholder()
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(600).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip().
-				Role(ui.RoleDialog).Label(title)
-			box.Children(func() {
-				a.pickHeader(c, title, placeholder, rows, count, choose)
-				if r.err != "" {
-					ui.Row(c).Margin(8, 8, 0).Padding(8, 10).Gap(8).Radius(6).AlignItems(ui.Start).Background(p.danger.Alpha(0.10)).Children(func() {
-						ui.Icon(c, iconX).FontSize(13).TextColor(p.danger).Margin(1, 0, 0)
-						ui.Text(c, r.err).FontSize(12.5).TextColor(p.text).Shrink(1).Grow(1)
-					})
-				}
-				switch r.stage {
-				case pickHost:
-					a.pickHostRows(c, extra, typed, choose)
-				case pickConnecting:
-					a.pickConnecting(c)
-				case pickFolder:
-					a.pickFolderRows(c, rows, choose)
-				}
-				r.moved = false
-				switch r.stage {
-				case pickFolder:
-					a.quickFooter(c, false, locales.QuickOpenOrGoIn(), locales.PickTabGoesIn(), false, false)
-				case pickConnecting:
-					a.connectingFooter(c)
-				case pickHost:
-					action, signs := locales.QuickConnectAction(), locales.PickSignsIn()
-					if r.wsl {
-						action, signs = locales.PickWSLOpen(), locales.PickWSLOpens()
-					}
-					a.quickFooter(c, false, action, signs, false, false)
-				}
-			})
-			if box.PressedOutside() {
-				a.closeRemotePicker()
-			}
-			if back.OverlayShortcut(0, ui.KeyEscape) {
-				if r.stage == pickConnecting {
-					a.cancelConnect()
-				} else {
-					a.closeRemotePicker()
-				}
-			}
+	r.title = title
+	a.pickHeader(title, placeholder, rows, count, choose)
+	if r.err != "" {
+		ui.Row().Style(style.Margin(8, 8, 0), style.Padding(8, 10), style.Gap(8), style.Radius(6), style.Align(style.Start), style.Background(p.danger.Alpha(0.10))).Children(func() {
+			ui.Icon(iconX).Style(style.FontSize(13), style.TextColor(p.danger), style.Margin(1, 0, 0))
+			ui.Text(r.err).Style(style.FontSize(12.5), style.TextColor(p.text), style.Shrink(1), style.Grow(1))
 		})
-	})
+	}
+	switch r.stage {
+	case pickHost:
+		a.pickHostRows(extra, typed, choose)
+	case pickConnecting:
+		a.pickConnecting()
+	case pickFolder:
+		a.pickFolderRows(rows, choose)
+	}
+	if r.stage == pickConnecting {
+		r.moved = false
+	}
+	switch r.stage {
+	case pickFolder:
+		a.quickFooter(false, locales.QuickOpenOrGoIn(), locales.PickTabGoesIn(), false, false)
+	case pickConnecting:
+		a.connectingFooter()
+	case pickHost:
+		action, signs := locales.QuickConnectAction(), locales.PickSignsIn()
+		if r.wsl {
+			action, signs = locales.PickWSLOpen(), locales.PickWSLOpens()
+		}
+		a.quickFooter(false, action, signs, false, false)
+	}
 }
 
 // pickHeader is the top of the box: what it lists, the input, and, for
 // the folders, the host they are on.
-func (a *app) pickHeader(c *ui.Context, title, placeholder string, rows []string, count int, choose func(int)) {
+func (a *app) pickHeader(title, placeholder string, rows []string, count int, choose func(int)) {
 	r := &a.remotePick
 	p := a.pal
-	connecting := readingShown(c, &r.connectAt, r.stage == pickConnecting)
-	ui.Row(c).Height(46).Padding(0, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
+	connecting := readingShown(&r.connectAt, r.stage == pickConnecting)
+	ui.Row().Style(style.Height(46), style.Padding(0, 14), style.Gap(10), style.Align(style.Center), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		icon := iconServer
 		if r.stage == pickFolder {
 			icon = iconFolderOpen
 		}
-		ui.Icon(c, icon).FontSize(16).TextColor(p.muted)
+		ui.Icon(icon).Style(style.FontSize(16), style.TextColor(p.muted))
 		if r.stage == pickConnecting {
 			label := locales.RemoteConnectingTo(r.conn.Host)
 			if r.wsl {
 				label = locales.PickWSLStarting(r.conn.Host)
 			}
-			ui.Text(c, label).FontSize(14).TextColor(p.text).Grow(1).SingleLine()
-			pickWait(c, 13, connecting)
+			ui.Text(label).Style(style.FontSize(14), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
+			pickWait(13, connecting)
 			return
 		}
-		in := a.textKeys(ui.TextInputBase(c.Key(fmt.Sprintf("remote-input-%d", r.stage)), &r.query)).Grow(1).FontSize(14).AutoFocus().
-			Placeholder(placeholder).Label(title)
-		// The input takes a query the box changed in the next frame.
-		if r.toEnd {
-			n := utf8.RuneCountInString(r.query)
-			in.SetTextSelection(n, n)
-			r.toEnd = false
-		}
-		if in.Changed() {
-			r.err = ""
-			if r.stage == pickFolder && r.conn != nil {
-				q := expandHome(r.query, r.conn.Info().Home)
-				if r.conn.Windows() {
-					q = windowsQuery(q)
-				}
-				if q != r.query {
-					r.query, r.toEnd = q, true
-					a.invalidate()
-				}
-			}
-		}
-		if in.Shortcut(0, ui.KeyDown) {
-			r.sel, r.moved = min(r.sel+1, count-1), true
-		}
-		if in.Shortcut(0, ui.KeyUp) {
-			r.sel, r.moved = max(r.sel-1, 0), true
-		}
-		sel := r.sel
-		if r.stage == pickFolder && in.Shortcut(0, ui.KeyTab) {
-			// Into the folder chosen, or the only one that matches.
-			if sel == 0 {
-				var dirs []int
-				for i, name := range rows {
-					if name != rowOpen && name != rowParent {
-						dirs = append(dirs, i)
+		r.keys = func(ev ui.KeyEvent) bool {
+			sel := r.sel
+			switch {
+			case ev.Mods == 0 && ev.Key == ui.KeyDown:
+				r.sel, r.moved = min(r.sel+1, count-1), true
+			case ev.Mods == 0 && ev.Key == ui.KeyUp:
+				r.sel, r.moved = max(r.sel-1, 0), true
+			case ev.Mods == 0 && ev.Key == ui.KeyTab && r.stage == pickFolder:
+				// Into the folder chosen, or the only one that matches.
+				if sel == 0 {
+					var dirs []int
+					for i, name := range rows {
+						if name != rowOpen && name != rowParent {
+							dirs = append(dirs, i)
+						}
+					}
+					if len(dirs) == 1 {
+						sel = dirs[0]
 					}
 				}
-				if len(dirs) == 1 {
-					sel = dirs[0]
+				if sel > 0 {
+					a.post(func() { a.pickFolderRow(sel) })
 				}
+			case ev.Mods == 0 && ev.Key == ui.KeyEnter:
+				a.post(func() { choose(sel) })
+			default:
+				return false
 			}
-			if sel > 0 {
-				a.post(func() { a.pickFolderRow(sel) })
-			}
+			return true
 		}
-		if in.Submitted() {
-			a.post(func() { choose(sel) })
+		ui.Keep(fmt.Sprintf("remote-input-%p-%d", r, r.stage), func() ui.Element {
+			in := a.pickerField(fmt.Sprintf("remote-input-%d", r.stage), &r.query, placeholder, title, &r.keys, func() {
+				r.err = ""
+				if r.stage == pickFolder && r.conn != nil {
+					q := expandHome(r.query, r.conn.Info().Home)
+					if r.conn.Windows() {
+						q = windowsQuery(q)
+					}
+					if q != r.query {
+						r.query, r.toEnd = q, true
+					}
+				}
+			})
+			r.input = in
+			return in.Element
+		})
+		// The input takes a query the box changed in the next frame.
+		if r.toEnd && r.input != nil {
+			n := utf8.RuneCountInString(r.query)
+			in := r.input
+			ui.Current().Post(func() { in.SetTextSelection(n, n) })
+			r.toEnd = false
 		}
 		// The folders that load show their shapes below; the folder to
 		// open, which shows nothing until it opens, says so here.
 		if r.stage == pickFolder {
-			pickWait(c, 12, readingShown(c, &r.checkAt, r.checking))
+			pickWait(12, readingShown(&r.checkAt, r.checking))
 		}
 		if r.stage == pickHost && !r.wsl {
-			if a.barButton(c, "remote-config", locales.PickSshConfig()).Shrink(0).
-				Label(locales.CmdRemoteOpenConfig()).Tooltip("~/.ssh/config").Clicked() {
+			a.barButton("remote-config", locales.PickSshConfig()).Style(style.NoShrink(true)).
+				Label(locales.CmdRemoteOpenConfig()).Tooltip("~/.ssh/config").OnClick(func() {
 				a.post(a.openSSHConfig)
-			}
+			})
 		}
 		if r.stage == pickFolder && r.conn != nil {
 			// The host the folders are on.
-			ui.Row(c).Height(22).Padding(0, 8).Gap(5).Radius(11).AlignItems(ui.Center).Shrink(0).
-				Background(p.accent.Alpha(0.12)).Children(func() {
-				ui.Icon(c, iconServer).FontSize(11).TextColor(p.accent)
-				ui.Text(c, r.conn.Host).FontSize(11.5).FontWeight(500).TextColor(p.accent).SingleLine()
+			ui.Row().Style(style.Height(22), style.Padding(0, 8), style.Gap(5), style.Radius(11), style.Align(style.Center), style.NoShrink(true), style.Background(p.accent.Alpha(0.12))).Children(func() {
+				ui.Icon(iconServer).Style(style.FontSize(11), style.TextColor(p.accent))
+				ui.Text(r.conn.Host).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.accent), style.SingleLine(true))
 			})
 		}
 	})
@@ -726,28 +743,27 @@ func (a *app) pickHeader(c *ui.Context, title, placeholder string, rows []string
 
 // pickWait is the place of a spinner of size in the top of the box, which
 // shows once shown: the place stays, so that what is beside it holds still.
-func pickWait(c *ui.Context, size float32, shown bool) {
+func pickWait(size float32, shown bool) {
 	if shown {
-		ui.Spinner(c).Size(size, size).Shrink(0)
+		ui.Spinner().Style(style.Width(size), style.Height(size)).Style(style.NoShrink(true))
 	} else {
-		ui.Box(c).Size(size, size).Shrink(0)
+		ui.Box().Style(style.Width(size), style.Height(size)).Style(style.NoShrink(true))
 	}
 }
 
 // pickSection is the title of a group of rows of the box.
-func (a *app) pickSection(c *ui.Context, title string) {
-	ui.Text(c, strings.ToUpper(title)).FontSize(10.5).FontWeight(600).LetterSpacing(0.7).TextColor(a.pal.faint).
-		Padding(10, 10, 4)
+func (a *app) pickSection(title string) {
+	ui.Text(strings.ToUpper(title)).Style(style.FontSize(10.5), style.FontWeight(600), style.LetterSpacing(0.7), style.TextColor(a.pal.faint), style.Padding(10, 10, 4))
 }
 
 // pickHostRows are the rows of the hosts of the box: the host typed, then
 // those the query matches, with no query the recent ones, then those of
 // ssh's config.
-func (a *app) pickHostRows(c *ui.Context, extra bool, typed string, choose func(int)) {
+func (a *app) pickHostRows(extra bool, typed string, choose func(int)) {
 	r := &a.remotePick
 	p := a.pal
 	if !extra && len(r.results) == 0 {
-		ui.Column(c).Padding(22, 16).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Column().Style(style.Padding(22, 16), style.Gap(6), style.Align(style.Center)).Children(func() {
 			msg, tip := locales.PickNoHosts(), locales.PickNoHostsTip()
 			if r.wsl {
 				msg, tip = locales.WslNoDistro(), ""
@@ -757,18 +773,18 @@ func (a *app) pickHostRows(c *ui.Context, extra bool, typed string, choose func(
 			} else if typed != "" {
 				msg, tip = locales.PickNoHostsMatch(typed), locales.PickConnectAnyway()
 			}
-			ui.Icon(c, iconServer).FontSize(22).TextColor(p.faint)
-			ui.Text(c, msg).FontSize(13).FontWeight(500).TextColor(p.text)
+			ui.Icon(iconServer).Style(style.FontSize(22), style.TextColor(p.faint))
+			ui.Text(msg).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(p.text))
 			if tip != "" {
-				ui.Text(c, tip).FontSize(12).TextColor(p.muted).TextAlign(ui.Center)
+				ui.Text(tip).Style(style.FontSize(12), style.TextColor(p.muted), style.TextAlign(style.Center))
 			}
 		})
 		return
 	}
-	ui.Scroll(c.Key("remote-hosts")).MaxHeight(400).Padding(4, 6, 6).Children(func() {
+	keptScroll(fmt.Sprintf("remote-hosts-%p", r), style.Of(style.MaxHeight(400), style.Padding(4, 6, 6)), func() {
 		i := 0
 		if extra {
-			a.pickRow(c, 0, "remote-typed", iconPlus, []ui.Span{{Text: locales.PickConnectToPrefix(), Color: p.muted}, {Text: typed, Color: p.text, Weight: 600}}, "", "", choose)
+			a.pickRow(0, "remote-typed", iconPlus, []ui.Span{{Text: locales.PickConnectToPrefix(), Style: style.TextColor(p.muted)}, {Text: typed, Style: style.Of(style.TextColor(p.text), style.FontWeight(600))}}, "", "", choose)
 			i++
 		}
 		grouped := typed == ""
@@ -786,7 +802,7 @@ func (a *app) pickHostRows(c *ui.Context, extra bool, typed string, choose func(
 				}
 				if s != section {
 					section = s
-					a.pickSection(c, s)
+					a.pickSection(s)
 				}
 			}
 			icon := iconServer
@@ -797,9 +813,10 @@ func (a *app) pickHostRows(c *ui.Context, extra bool, typed string, choose func(
 			if recent {
 				trail = a.homeShort(h, last)
 			}
-			a.pickRow(c, i, "remote-host:"+h, icon, a.matchSpans(h, 0, m.Positions, p.text), r.resolved[h], trail, choose)
+			a.pickRow(i, "remote-host:"+h, icon, a.matchSpans(h, 0, m.Positions, p.text), r.resolved[h], trail, choose)
 			i++
 		}
+		r.moved = false
 	})
 }
 
@@ -823,29 +840,29 @@ func (a *app) homeShort(host, p string) string {
 
 // pickConnecting shows how the connection of the box goes while it
 // connects: who it signs in as, and, once it takes a while, for how long.
-func (a *app) pickConnecting(c *ui.Context) {
+func (a *app) pickConnecting() {
 	r := &a.remotePick
 	p := a.pal
 	if r.conn == nil {
 		return
 	}
 	host := r.conn.Host
-	ui.Column(c).Padding(26, 20, 24).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column().Style(style.Padding(26, 20, 24), style.Gap(8), style.Align(style.Center)).Children(func() {
 		if r.wsl {
-			ui.Text(c, locales.PickWSLStarting(host)).FontSize(13.5).FontWeight(500).TextColor(p.text)
-			ui.Text(c, locales.PickWSLOpening()).FontSize(12).TextColor(p.muted).SingleLine()
+			ui.Text(locales.PickWSLStarting(host)).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(p.text))
+			ui.Text(locales.PickWSLOpening()).Style(style.FontSize(12), style.TextColor(p.muted), style.SingleLine(true))
 		} else {
-			ui.Text(c, locales.PickSigningIn(host)).FontSize(13.5).FontWeight(500).TextColor(p.text)
+			ui.Text(locales.PickSigningIn(host)).Style(style.FontSize(13.5), style.FontWeight(500), style.TextColor(p.text))
 			detail := r.resolved[host]
 			if detail == "" || detail == host {
 				detail = locales.PickWithKeys()
 			} else {
 				detail = locales.PickAs(detail)
 			}
-			ui.Text(c, detail).FontSize(12).TextColor(p.muted).SingleLine()
+			ui.Text(detail).Style(style.FontSize(12), style.TextColor(p.muted), style.SingleLine(true))
 		}
 		if took := time.Since(r.since); took >= 3*time.Second {
-			ui.Text(c, locales.PickWaiting(int(took.Seconds()))).FontSize(12).TextColor(p.faint)
+			ui.Text(locales.PickWaiting(int(took.Seconds()))).Style(style.FontSize(12), style.TextColor(p.faint))
 		}
 		time.AfterFunc(time.Second-time.Since(r.since)%time.Second, a.invalidate)
 	})
@@ -853,7 +870,7 @@ func (a *app) pickConnecting(c *ui.Context) {
 
 // pickFolderRows are the rows of the folders of the box, or why it has
 // none.
-func (a *app) pickFolderRows(c *ui.Context, rows []string, choose func(int)) {
+func (a *app) pickFolderRows(rows []string, choose func(int)) {
 	r := &a.remotePick
 	p := a.pal
 	dir, prefix := pickDir(r.query)
@@ -865,33 +882,33 @@ func (a *app) pickFolderRows(c *ui.Context, rows []string, choose func(int)) {
 	// The folders of the folder typed are not read yet: the box reads
 	// them, or will once the read of the one before ends.
 	reading := r.dir != dir && r.conn != nil && strings.HasPrefix(dir, "/")
-	shown := readingShown(c, &r.listAt, reading)
-	ui.Scroll(c.Key("remote-folders")).MaxHeight(400).Padding(6).Children(func() {
+	shown := readingShown(&r.listAt, reading)
+	keptScroll(fmt.Sprintf("remote-folders-%p", r), style.Of(style.MaxHeight(400), style.Padding(6)), func() {
 		dirs := 0
 		for i, name := range rows {
 			switch name {
 			case rowOpen:
-				label := []ui.Span{{Text: locales.PickOpenPrefix(), Color: p.muted}, {Text: path.Base(target), Color: p.text, Weight: 600}}
-				a.pickRow(c, i, "remote-open", iconFolderOpen, label, a.homeShort(host, target), "", choose)
+				label := []ui.Span{{Text: locales.PickOpenPrefix(), Style: style.TextColor(p.muted)}, {Text: path.Base(target), Style: style.Of(style.TextColor(p.text), style.FontWeight(600))}}
+				a.pickRow(i, "remote-open", iconFolderOpen, label, a.homeShort(host, target), "", choose)
 			case rowParent:
-				a.pickRow(c, i, "remote-parent", iconParent, []ui.Span{{Text: "..", Color: p.text}}, a.homeShort(host, path.Dir(dir)), "", choose)
+				a.pickRow(i, "remote-parent", iconParent, []ui.Span{{Text: "..", Style: style.TextColor(p.text)}}, a.homeShort(host, path.Dir(dir)), "", choose)
 			default:
 				if dirs == 0 {
-					a.pickSection(c, locales.PickFoldersIn(path.Base(dir)))
+					a.pickSection(locales.PickFoldersIn(path.Base(dir)))
 				}
 				dirs++
-				spans := []ui.Span{{Text: name, Color: p.text}}
+				spans := []ui.Span{{Text: name, Style: style.TextColor(p.text)}}
 				if n := len(prefix); n > 0 && n <= len(name) {
-					spans = []ui.Span{{Text: name[:n], Color: p.accent, Weight: 650}, {Text: name[n:], Color: p.text}}
+					spans = []ui.Span{{Text: name[:n], Style: style.Of(style.TextColor(p.accent), style.FontWeight(650))}, {Text: name[n:], Style: style.TextColor(p.text)}}
 				}
-				a.pickRow(c, i, "remote-dir:"+name, iconFolder, spans, "", "", choose)
+				a.pickRow(i, "remote-dir:"+name, iconFolder, spans, "", "", choose)
 			}
 		}
 		if dirs > 0 {
 			return
 		}
 		if reading {
-			a.folderShapes(c, locales.PickReading(dir), shown)
+			a.folderShapes(locales.PickReading(dir), shown)
 			return
 		}
 		msg := ""
@@ -905,7 +922,8 @@ func (a *app) pickFolderRows(c *ui.Context, rows []string, choose func(int)) {
 		default:
 			msg = locales.PickNoFolders(path.Base(dir))
 		}
-		ui.Text(c, msg).FontSize(12.5).TextColor(p.muted).Padding(10, 10, 6)
+		ui.Text(msg).Style(style.FontSize(12.5), style.TextColor(p.muted), style.Padding(10, 10, 6))
+		r.moved = false
 	})
 }
 
@@ -918,18 +936,19 @@ const folderShapesN = 5
 // the row that comes in its place, blank until shown. label says what it
 // reads, for those who do not see them. The pickers' shapeRow has a detail
 // after the name, which a folder's row has not.
-func (a *app) folderShapes(c *ui.Context, label string, shown bool) {
+func (a *app) folderShapes(label string, shown bool) {
+	c := ui.Current()
 	reduce := c.Preferences().ReduceMotion
-	ui.Column(c.Key("remote-folder-shapes")).Label(label).Children(func() {
+	ui.Column().Key("remote-folder-shapes").Label(label).Children(func() {
 		// The title's place, as pickSection pads it.
-		a.shapeLine(c, 10.5, 100, 6, 0, shown).Width(110).Padding(10, 10, 4)
+		a.shapeLine(10.5, 100, 6, 0, shown).Style(style.Width(110), style.Padding(10, 10, 4))
 		for k := range folderShapesN {
-			ui.Row(c.Key(k)).Height(pickRowH).Padding(0, 10).Gap(10).AlignItems(ui.Center).Children(func() {
-				icon := ui.Box(c).Size(15, 13).Shrink(0)
+			ui.Row().Key(k).Style(style.Height(pickRowH), style.Padding(0, 10), style.Gap(10), style.Align(style.Center)).Children(func() {
+				icon := ui.Box().Style(style.Width(15), style.Height(13)).Style(style.NoShrink(true))
 				if shown {
 					pulseShape(icon, a.pal.text.Alpha(0.07), 3, k+1, reduce)
 				}
-				a.shapeLine(c, 13, 100, 8, k+1, shown).Width(4 * shapeWidths[k%len(shapeWidths)]).Shrink(1).MinWidth(0)
+				a.shapeLine(13, 100, 8, k+1, shown).Style(style.Width(4*shapeWidths[k%len(shapeWidths)]), style.Shrink(1), style.MinWidth(0))
 			})
 		}
 	})
@@ -937,50 +956,49 @@ func (a *app) folderShapes(c *ui.Context, label string, shown bool) {
 
 // pickRow is a row of the box, chosen by click or Enter: an icon, its
 // label, a detail after it, and trail at its end.
-func (a *app) pickRow(c *ui.Context, i int, key string, icon *ui.SVG, label []ui.Span, detail, trail string, choose func(int)) {
+func (a *app) pickRow(i int, key string, icon *ui.SVG, label []ui.Span, detail, trail string, choose func(int)) {
 	r := &a.remotePick
 	p := a.pal
 	text := ""
 	for _, s := range label {
 		text += s.Text
 	}
-	row := ui.ButtonBase(c.Key(key)).Height(pickRowH).Padding(0, 10).Gap(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).Label(text)
+	row := ui.ButtonBase().Key(key).Style(style.Height(pickRowH), style.Padding(0, 10), style.Gap(10), style.Radius(6), style.Justify(style.Start), style.Align(style.Center)).Label(text)
 	sel := i == r.sel
-	if !sel && row.Hovered() {
-		row.Background(p.hover)
+	if !sel {
+		row.Style(style.Hover(style.Background(p.hover)))
 	}
 	if sel && r.moved {
-		row.ScrollIntoView()
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.post(func() { choose(i) })
-	}
-	row.Transition(hoverFade)
+	})
+	row.Style(hoverFade)
 	row.Children(func() {
-		a.pickMark(c, sel)
+		a.pickMark(sel)
 		col := p.muted
 		if sel {
 			col = p.accent
 		}
-		ui.Icon(c, icon).FontSize(15).TextColor(col)
-		ui.RichText(c, label...).FontSize(13).SingleLine().Shrink(0)
+		ui.Icon(icon).Style(style.FontSize(15), style.TextColor(col))
+		ui.Spans(label).Style(style.FontSize(13), style.SingleLine(true), style.NoShrink(true))
 		if detail != "" {
-			ui.Text(c, detail).FontSize(12).TextColor(p.faint).SingleLine().Shrink(1)
+			ui.Text(detail).Style(style.FontSize(12), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1))
 		}
 		if trail != "" {
-			ui.Spacer(c)
-			ui.Text(c, trail).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(1)
+			ui.Spacer()
+			ui.Text(trail).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1))
 		}
 	})
 }
 
 // connectingFooter is the footer of the box while it connects: Escape
 // goes back to the hosts.
-func (a *app) connectingFooter(c *ui.Context) {
+func (a *app) connectingFooter() {
 	p := a.pal
-	ui.Row(c).Height(30).Padding(0, 14).Gap(6).AlignItems(ui.Center).Background(p.hover).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {
-		a.keycaps(c, "esc")
-		ui.Text(c, locales.QuickCancel()).FontSize(11.5).TextColor(p.muted).SingleLine()
+	ui.Row().Style(style.Height(30), style.Padding(0, 14), style.Gap(6), style.Align(style.Center), style.Background(p.hover), style.BorderColor(p.border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		a.keycaps("esc")
+		ui.Text(locales.QuickCancel()).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
 	})
 }

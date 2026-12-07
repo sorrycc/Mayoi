@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"mayoi/internal/plugin"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The log keeps its last maxPluginLog lines in a ring, numbered on as
@@ -253,7 +255,7 @@ func TestShotPluginTools(t *testing.T) {
 			suffix = "-dark"
 		}
 		hs := newHarness(t, dark)
-		hs.tt.SetSize(1180, 680)
+		hs.tt.Resize(1180, 680)
 		h := withBundled(hs)
 		a := hs.a
 		for _, pl := range h.reg.Plugins() {
@@ -274,7 +276,7 @@ func TestShotPluginTools(t *testing.T) {
 		hs.tt.Advance(time.Second)
 		hs.settle()
 		if r, ok := hs.tt.Find("Word Count"); ok {
-			hs.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			hs.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		}
 		hs.settle()
 		hs.shot("plugin-running" + suffix)

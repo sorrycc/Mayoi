@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -71,7 +72,7 @@ func (a *app) drawRain(pt *ui.Painter, r ui.Rect, still bool) {
 	rs := &a.rain
 	if rs.moving = !still; rs.moving {
 		rs.step = pt.Now().UnixMilli() / rainStep.Milliseconds()
-		pt.After(rainStep)
+		pt.RepaintAfter(rainStep)
 	}
 	p := a.pal
 	head := p.accent.Mix(white, 0.85)
@@ -88,7 +89,7 @@ func (a *app) drawRain(pt *ui.Painter, r ui.Rect, still bool) {
 			at := int(float64(rs.step)*speed+float64(hash3(ci, 4, 0)%997)) % cycle
 			x := r.X + float32(i)*cw
 			// The column is mirrored about its middle, as the film's glyphs are.
-			pt.Transform(ui.Scaling(-1, 1), x+cw/2, 0, func() {
+			pt.Transform(ui.Scaling(-1, 1).Around(x+cw/2, 0), func() {
 				for k := range trail {
 					row := at - k
 					if row < 0 || row >= rows {
@@ -104,7 +105,7 @@ func (a *app) drawRain(pt *ui.Painter, r ui.Rect, still bool) {
 					if k > 0 {
 						col = p.accent.Alpha(0.42 * l.alpha * (1 - float32(k)/float32(trail)))
 					}
-					pt.Text(x, r.Y+float32(row)*ch, g, rainSize*l.scale, col)
+					pt.RichText(x, r.Y+float32(row)*ch, 0, ui.Span{Text: g, Style: style.Of(style.FontSize(rainSize*l.scale), style.TextColor(col))})
 				}
 			})
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,7 +13,7 @@ import (
 
 // fillCells paints the cells of art that are ch in col, a run of them at
 // a time, so that a body has no seams, its top left at x0, y0.
-func fillCells(pt *ui.Painter, art []string, ch byte, col ui.Color, x0, y0, cell float32) {
+func fillCells(pt *ui.Painter, art []string, ch byte, col s.Color, x0, y0, cell float32) {
 	for row, line := range art {
 		for i := 0; i < len(line); {
 			if line[i] != ch {
@@ -32,7 +33,7 @@ func fillCells(pt *ui.Painter, art []string, ch byte, col ui.Color, x0, y0, cell
 // eyeCells paints a pair of eyes a cell wide and rows tall, at their
 // columns in a row, moved a cell to the side of a glance: shut, a slit at
 // their foot.
-func eyeCells(pt *ui.Painter, cols [2]int, row, rows int, col ui.Color, x0, y0, cell float32, p mascotPose) {
+func eyeCells(pt *ui.Painter, cols [2]int, row, rows int, col s.Color, x0, y0, cell float32, p mascotPose) {
 	eh, ey := float32(rows)*cell, y0+float32(row)*cell
 	if p.blink {
 		eh, ey = cell*0.4, ey+float32(rows)*cell-cell*0.4
@@ -67,8 +68,8 @@ var (
 		".oooodooodooo.",
 		"..oooooooooo..",
 	}
-	jackStemColor = ui.Hex("#6f9a3a")
-	jackGlow      = ui.Hex("#ffe08a")
+	jackStemColor = s.Hex("#6f9a3a")
+	jackGlow      = s.Hex("#ffe08a")
 )
 
 const jackCols, jackRows = 14, 11
@@ -79,7 +80,7 @@ func jackSize(cell float32) (w, h float32) {
 
 // drawJack paints Jack in r, centered, in cells of a width, in a pose: a
 // pumpkin in the accent, with a face that glows in candlelight.
-func drawJack(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ ui.Color, p mascotPose) {
+func drawJack(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ s.Color, p mascotPose) {
 	x0, y0 := halloweenOrigin(r, jackCols, jackRows, cell, p)
 	fillCells(pt, jackStem[p.step], 'g', jackStemColor, x0, y0, cell)
 	by := y0 + 2*cell
@@ -112,8 +113,8 @@ var (
 		"..pppppppppp..",
 		"..p........p..",
 	}
-	cauldronIron = ui.Hex("#5a4a72")
-	cauldronRim  = ui.Hex("#7a6896")
+	cauldronIron = s.Hex("#5a4a72")
+	cauldronRim  = s.Hex("#7a6896")
 )
 
 const cauldronCols, cauldronRows = 14, 11
@@ -125,7 +126,7 @@ func cauldronSize(cell float32) (w, h float32) {
 // drawCauldron paints the cauldron in r, centered, in cells of a width, in
 // a pose: an iron pot of brew in the accent, with eyes that glow as the
 // brew does.
-func drawCauldron(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ ui.Color, p mascotPose) {
+func drawCauldron(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ s.Color, p mascotPose) {
 	x0, y0 := halloweenOrigin(r, cauldronCols, cauldronRows, cell, p)
 	v := p.step
 	if p.blink {
@@ -164,7 +165,7 @@ var batWings = [2][]string{
 	},
 }
 
-var batEyes = ui.Hex("#ffe3e8")
+var batEyes = s.Hex("#ffe3e8")
 
 const batCols, batRows = 16, 8
 
@@ -174,7 +175,7 @@ func batSize(cell float32) (w, h float32) {
 
 // drawBat paints the bat in r, centered, in cells of a width, in a pose:
 // a bat in the accent, with pale eyes.
-func drawBat(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ ui.Color, p mascotPose) {
+func drawBat(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ s.Color, p mascotPose) {
 	x0, y0 := halloweenOrigin(r, batCols, batRows, cell, p)
 	fillCells(pt, batWings[p.step], 'b', pal.accent, x0, y0, cell)
 	eyeCells(pt, [2]int{6, 9}, 3, 1, batEyes, x0, y0, cell, p)

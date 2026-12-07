@@ -53,7 +53,7 @@ func TestQuickSelectionVisibleAfterFiltering(t *testing.T) {
 			}
 			// An unchanged frame must not force the list back after a
 			// deliberate pointer scroll.
-			tt.Scroll(after.X+20, after.Y+10, 0, 200)
+			tt.Scroll(ui.Point{X: after.X + 20, Y: after.Y + 10}, 0, 200)
 			hs.settle()
 			scrolled, visible := tt.Find(label)
 			if visible && scrolled.H > 0 && scrolled.Y >= after.Y {

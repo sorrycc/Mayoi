@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
@@ -266,7 +267,7 @@ func inverted(hs []linediff.Hunk) []linediff.Hunk {
 
 // hunkPeekView is the box under a hunk of an editor that shows the lines
 // it removed, with buttons to revert or stage it, and to go to the next.
-func (a *app) hunkPeekView(c *ui.Context, d *editor) {
+func (a *app) hunkPeekView(d *editor) {
 	h, k := d.peekedHunk()
 	if k < 0 {
 		return
@@ -279,16 +280,16 @@ func (a *app) hunkPeekView(c *ui.Context, d *editor) {
 	if h.BLen == 0 && h.B >= n {
 		y = editorPadY + g.height() - d.vscroll.Y
 	}
-	view := d.hscroll.Bounds(c)
+	view := d.hscroll.Bounds()
 	if y < 0 || y > view.H-24 {
 		return
 	}
 	base := d.git.Base()
 	const most = 12
-	box := a.floating(c, ui.Column(c.Key("hunk-peek")).Absolute().Top(y+1).Left(d.gutterW-4).Right(14).Radius(6).Clip(), false).Transition(popIn).
+	box := a.floating(ui.Column().Key("hunk-peek").Style(style.Position(style.Absolute), style.Top(y+1), style.Left(d.gutterW-4), style.Right(14), style.Radius(6), style.Overflow(style.Clip)), false).Style(popIn).
 		Role(ui.RoleToolbar).Label(locales.HunkPeekLabel())
 	box.Children(func() {
-		ui.Row(c).Height(26).Padding(0, 4, 0, 10).Gap(2).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
+		ui.Row().Style(style.Height(26), style.Padding(0, 4, 0, 10), style.Gap(2), style.Align(style.Center), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 			what := locales.HunkChanged()
 			switch {
 			case h.ALen == 0:
@@ -296,38 +297,39 @@ func (a *app) hunkPeekView(c *ui.Context, d *editor) {
 			case h.BLen == 0:
 				what = locales.HunkRemoved()
 			}
-			ui.Text(c, locales.HunkPeekTitle(what, k+1, len(editorHunks(d)))).FontSize(11.5).
-				TextColor(p.muted).Grow(1).SingleLine()
-			if a.repositoryForPath(d.path).git.repo != nil && a.smallButton(c, iconPlus, locales.CmdGitStageChange()) {
-				a.post(func() { a.stageHunk(d, h) })
+			ui.Text(locales.HunkPeekTitle(what, k+1, len(editorHunks(d)))).Style(style.FontSize(11.5), style.TextColor(p.muted), style.Grow(1), style.SingleLine(true))
+			if a.repositoryForPath(d.path).git.repo != nil {
+				a.smallButton(iconPlus, locales.CmdGitStageChange(), func() {
+					a.post(func() { a.stageHunk(d, h) })
+				})
 			}
-			if a.smallButton(c, iconUndo, locales.CmdGitRevertChange()) {
+			a.smallButton(iconUndo, locales.CmdGitRevertChange(), func() {
 				a.queueEdit(d, func(d *editor) { a.revertHunk(d, h) })
-			}
-			if a.smallButton(c, iconArrowUp, a.withKey(locales.HunkPrevChange(), "git.prevChange")) {
+			})
+			a.smallButton(iconArrowUp, a.withKey(locales.HunkPrevChange(), "git.prevChange"), func() {
 				a.queueEdit(d, func(d *editor) { a.stepPeek(d, -1) })
-			}
-			if a.smallButton(c, iconArrowDown, a.withKey(locales.HunkNextChange(), "git.nextChange")) {
+			})
+			a.smallButton(iconArrowDown, a.withKey(locales.HunkNextChange(), "git.nextChange"), func() {
 				a.queueEdit(d, func(d *editor) { a.stepPeek(d, 1) })
-			}
-			if a.smallButton(c, iconX, locales.CloseEsc()) {
+			})
+			a.smallButton(iconX, locales.CloseEsc(), func() {
 				d.peek = -1
-			}
+			})
 		})
 		if h.ALen == 0 || base == nil {
 			return
 		}
-		ui.Column(c).Padding(3, 0).Background(p.removed.Alpha(0.10)).Children(func() {
+		ui.Column().Style(style.Padding(3, 0), style.Background(p.removed.Alpha(0.10))).Children(func() {
 			for i := h.A; i < h.A+min(h.ALen, most); i++ {
 				line, _ := expandTabs(base[i])
 				if len(line) > 400 {
 					line = line[:400]
 				}
-				ui.Text(c, line).Font(f.family).FontSize(f.size).FontWeight(f.weight).FontFeatures(f.featureList()...).Height(f.lineH).SingleLine().TextColor(p.text).
-					Padding(0, 10)
+				ui.Text(line).Style(style.Font(f.family), style.FontSize(f.size), style.FontWeight(style.Weight(f.weight)), style.FontFeatures(f.features), style.Height(f.lineH), style.SingleLine(true), style.TextColor(p.text), style.Padding(0, 10))
+
 			}
 			if h.ALen > most {
-				ui.Text(c, locales.MoreLines(h.ALen-most)).FontSize(11.5).TextColor(p.faint).Padding(2, 10)
+				ui.Text(locales.MoreLines(h.ALen-most)).Style(style.FontSize(11.5), style.TextColor(p.faint), style.Padding(2, 10))
 			}
 		})
 	})

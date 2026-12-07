@@ -134,8 +134,8 @@ func TestExplorerRenameKeptOnBlur(t *testing.T) {
 	a, tt := hs.a, hs.tt
 	// A double click keeps the file open and renames nothing.
 	r, _ := tt.Find("README.md")
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	hs.settle()
 	if tab := a.activeTab(); a.treeRename != nil || tab == nil || tab.transient {
 		t.Fatalf("a double click: renaming %+v", a.treeRename)

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"mayoi/locales"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestDiffSplitDividerDrags(t *testing.T) {
@@ -19,23 +21,23 @@ func TestDiffSplitDividerDrags(t *testing.T) {
 	start := geometry()
 	cursor, anchor := v.cursor, v.anchor
 	x, y := pane.X+start.half+1, pane.Y+pane.H/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	for _, delta := range []float32{100, 160, -80} {
-		tt.Move(x+delta, y)
+		tt.MoveTo(ui.Point{X: x + delta, Y: y})
 		hs.settle()
 		if got := geometry().half; math.Abs(float64(got-start.half-delta)) > 2 {
 			t.Fatalf("drag by %v moved divider from %v to %v", delta, start.half, got)
 		}
 	}
-	tt.Release(x-80, y)
+	tt.Release(ui.Point{X: x - 80, Y: y})
 	hs.settle()
 	if v.cursor != cursor || v.anchor != anchor || v.textSel != nil || v.editing != nil {
 		t.Fatal("resizing selected or edited diff content")
 	}
 	row := diffEditRow(v, path, 25)
 	x, y = at(row, 1, 6)
-	tt.ClickAt(x, y)
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if got := v.selectedText(); got != "twenty" {
 		t.Fatalf("right side after resizing selected %q, want twenty", got)
@@ -60,12 +62,12 @@ func TestDiffSplitDividerFollowsSlowDrags(t *testing.T) {
 			}
 			x, y := handle.X+handle.W/2, handle.Y+handle.H/2
 			start := hs.a.diffGeometry(v, true, v.viewW).half
-			hs.tt.Press(x, y)
+			hs.tt.Press(ui.Point{X: x, Y: y}, 0)
 			for i := 1; i <= 60; i++ {
-				hs.tt.Move(x+float32(i)*tc.step, y)
+				hs.tt.MoveTo(ui.Point{X: x + float32(i)*tc.step, Y: y})
 				hs.settle()
 			}
-			hs.tt.Release(x+60*tc.step, y)
+			hs.tt.Release(ui.Point{X: x + 60*tc.step, Y: y})
 			hs.settle()
 			if got := hs.a.diffGeometry(v, true, v.viewW).half - start; math.Abs(float64(got-60*tc.step)) > 1 {
 				t.Fatalf("step %v: pointer moved %v, divider moved %v", tc.step, 60*tc.step, got)
@@ -82,13 +84,13 @@ func TestDiffSplitDividerKeepsPosition(t *testing.T) {
 		t.Fatal("no diff resize handle")
 	}
 	x, y := handle.X+handle.W/2, handle.Y+handle.H/2
-	tt.Press(x, y)
-	tt.Move(x+100, y)
-	tt.Release(x+100, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 100, Y: y})
+	tt.Release(ui.Point{X: x + 100, Y: y})
 	hs.settle()
 	l := a.diffGeometry(v, true, v.viewW)
 	ratio := l.half / (v.viewW - l.mid)
-	tt.SetSize(1600, 760)
+	tt.Resize(1600, 760)
 	hs.settle()
 	l = a.diffGeometry(v, true, v.viewW)
 	if got := l.half / (v.viewW - l.mid); math.Abs(float64(got-ratio)) > 0.002 {
@@ -116,9 +118,9 @@ func TestDiffSplitDividerLimits(t *testing.T) {
 			t.Fatal("no diff resize handle")
 		}
 		x, y := handle.X+handle.W/2, handle.Y+handle.H/2
-		tt.Press(x, y)
-		tt.Move(x+delta, y)
-		tt.Release(x+delta, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
+		tt.MoveTo(ui.Point{X: x + delta, Y: y})
+		tt.Release(ui.Point{X: x + delta, Y: y})
 		hs.settle()
 		l := a.diffGeometry(v, true, v.viewW)
 		least := l.textX + 14 + 8*a.font.charW
@@ -126,7 +128,7 @@ func TestDiffSplitDividerLimits(t *testing.T) {
 			t.Fatalf("a side disappeared after dragging by %v: %+v", delta, l)
 		}
 	}
-	tt.SetSize(600, 760)
+	tt.Resize(600, 760)
 	hs.settle()
 	l := a.diffGeometry(v, true, v.viewW)
 	if l.half <= l.textX || v.viewW-l.right() <= l.textX {
@@ -151,9 +153,9 @@ func TestDiffSplitDividerWhileEditing(t *testing.T) {
 	l := a.diffGeometry(v, true, v.viewW)
 	y, _ := a.sideRowY(v, 0, row)
 	x, y := pane.X+l.half+1, pane.Y+y+a.font.lineH/2-v.scroll.Y
-	tt.Press(x, y)
-	tt.Move(x+100, y)
-	tt.Release(x+100, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 100, Y: y})
+	tt.Release(ui.Point{X: x + 100, Y: y})
 	hs.settle()
 	if got := a.diffGeometry(v, true, v.viewW).half; got < l.half+99 {
 		t.Fatalf("editing captured the divider drag: %v -> %v", l.half, got)
@@ -179,9 +181,9 @@ func TestDiffSplitDividerReflowsLines(t *testing.T) {
 		t.Fatal("no diff resize handle")
 	}
 	x, y := handle.X+handle.W/2, handle.Y+handle.H/2
-	tt.Press(x, y)
-	tt.Move(x+180, y)
-	tt.Release(x+180, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 180, Y: y})
+	tt.Release(ui.Point{X: x + 180, Y: y})
 	hs.settle()
 	next := a.diffGeometry(v, true, v.viewW)
 	if next.cols[0] <= l.cols[0] || next.cols[1] >= l.cols[1] || v.rows[row].h <= height {
@@ -200,13 +202,13 @@ func TestDiffSplitDividerStaysWhileScrolling(t *testing.T) {
 		t.Fatal("no diff resize handle")
 	}
 	x, y := handle.X+handle.W/2, handle.Y+handle.H/2
-	tt.Press(x, y)
-	tt.Move(x-180, y)
-	tt.Release(x-180, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x - 180, Y: y})
+	tt.Release(ui.Point{X: x - 180, Y: y})
 	hs.settle()
 	before, _ := tt.Find(locales.DiffResizeSides())
 	pane, _ := tt.Find(locales.DiffPaneLabel())
-	tt.Scroll(pane.X+50, pane.Y+50, 100000, 100000)
+	tt.Scroll(ui.Point{X: pane.X + 50, Y: pane.Y + 50}, 100000, 100000)
 	hs.settle()
 	after, ok := tt.Find(locales.DiffResizeSides())
 	if !ok || before != after || v.scroll.X <= 0 || v.scroll.Y <= 0 {
@@ -218,9 +220,9 @@ func TestDiffSplitDividerStaysWhileScrolling(t *testing.T) {
 		t.Fatal("horizontal scrolling cannot reach the end of the narrower left side")
 	}
 	x, y = after.X+after.W/2, after.Y+after.H/2
-	tt.Press(x, y)
-	tt.Move(x+80, y)
-	tt.Release(x+80, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 80, Y: y})
+	tt.Release(ui.Point{X: x + 80, Y: y})
 	hs.settle()
 	if got := a.diffGeometry(v, true, v.viewW).half; got < l.half+79 {
 		t.Fatalf("scrolled handle did not resize the diff: %v -> %v", l.half, got)

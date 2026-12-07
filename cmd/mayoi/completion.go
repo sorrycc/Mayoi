@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
 	"mayoi/internal/lsp"
@@ -26,7 +27,7 @@ type completionSuggest struct {
 	incomplete         bool
 	sel                int
 	moved              bool
-	list               ui.ListState
+	list               listState
 	cancel             context.CancelFunc
 	wait               *bg.Timer
 	due                time.Time
@@ -57,21 +58,21 @@ func (a *app) closeCompletion() {
 	s.snap = ui.TextSnapshot{}
 }
 
-func (a *app) completionFollow(c *ui.Context, d *editor) {
+func (a *app) completionFollow(d *editor) {
 	if a.activeEditor() != d {
 		return
 	}
 	s := &a.completion
 	typed := d.completionTyped
 	d.completionTyped = false
-	if s.ed != nil && (s.valid != nil && !s.valid() || !s.ed.vscroll.Focused(c)) {
+	if s.ed != nil && (s.valid != nil && !s.valid() || !s.ed.vscroll.Focused()) {
 		a.closeCompletion()
 	}
 	if !typed {
-		a.followCompletionRequest(c, d)
+		a.followCompletionRequest(d)
 		return
 	}
-	if !d.vscroll.Focused(c) || d.composing || d.locked() || d.sel[0] != d.sel[1] ||
+	if !d.vscroll.Focused() || d.composing || d.locked() || d.sel[0] != d.sel[1] ||
 		len(d.cursors) > 0 || a.wikiSug.open || a.prefs().Vim && d.vim.mode != vimInsert {
 		a.closeCompletion()
 		return
@@ -104,7 +105,8 @@ func (a *app) completionFollow(c *ui.Context, d *editor) {
 	a.askCompletion(d, server, from, trigger, false)
 }
 
-func (a *app) followCompletionRequest(c *ui.Context, d *editor) {
+func (a *app) followCompletionRequest(d *editor) {
+	c := ui.Current()
 	s := &a.completion
 	if s.ed != d {
 		return
@@ -170,7 +172,7 @@ func (a *app) askCompletion(d *editor, server *lspServer, from int, trigger lsp.
 	s := &a.completion
 	if s.ed != d || s.server != server || s.from != from || s.current == nil || !s.current() {
 		a.closeCompletion()
-		s.sel, s.moved, s.list = 0, false, ui.ListState{}
+		s.sel, s.moved, s.list = 0, false, listState{}
 	}
 	a.stopCompletionRequest()
 	s.ed, s.caret, s.from = d, d.sel[1], from
@@ -346,13 +348,13 @@ const (
 	completionRows = 8
 )
 
-func (a *app) completionView(c *ui.Context, d *editor) {
-	a.completionFollow(c, d)
+func (a *app) completionView(d *editor) {
+	a.completionFollow(d)
 	s := &a.completion
 	if s.ed != d || len(s.items) == 0 {
 		return
 	}
-	box := a.completionBox(c, d)
+	box := a.completionBox(d)
 	if box == nil {
 		return
 	}
@@ -361,13 +363,37 @@ func (a *app) completionView(c *ui.Context, d *editor) {
 			s.list.ScrollIntoView(s.sel)
 			s.moved = false
 		}
-		ui.List(c.Key("completion-items"), &s.list, len(s.items), func(i int) {
-			a.completionRow(c, i)
-		}).Height(float32(min(len(s.items), completionRows))*completionRowH + 8).Padding(4)
+		sel := ui.NewSignal(0)
+		ui.Effect(func() {
+			tick()
+			if s.sel != sel.Peek() {
+				sel.Set(s.sel)
+			}
+		})
+		ui.Watch(sel.Get, func(i, _ int) {
+			if i != s.sel {
+				s.sel = i
+				requestFrame()
+			}
+		})
+		items := follow(func() []int {
+			tick()
+			out := make([]int, len(s.items))
+			for i := range out {
+				out[i] = i
+			}
+			return out
+		})
+		list := ui.List(items, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+			live(func() { a.completionRow(i) })
+		}).Select(sel)
+		list.Key("completion-items").
+			Style(style.Height(float32(min(len(s.items), completionRows))*completionRowH+8), style.Padding(4))
+		s.list.bind(list, list.Element)
 	})
 }
 
-func (a *app) completionBox(c *ui.Context, d *editor) *ui.Element {
+func (a *app) completionBox(d *editor) *ui.Element {
 	s, f, view := &a.completion, a.font, d.lastView
 	snap := d.buf.Snapshot()
 	g := a.geometry(d, snap.LineCount())
@@ -387,33 +413,32 @@ func (a *app) completionBox(c *ui.Context, d *editor) *ui.Element {
 	w := min(float32(480), max(view.W-16, 160))
 	h := float32(min(len(s.items), completionRows))*completionRowH + 8
 	x = max(8, min(x, view.W-w-8))
-	box := ui.Column(c.Key("completion")).Absolute().Left(x).Width(w).Radius(8).Clip()
+	box := ui.Column().Key("completion").Style(style.Position(style.Absolute), style.Left(x), style.Width(w), style.Radius(8), style.Overflow(style.Clip))
 	if bottom+4+h > view.H && top-4-h >= 0 {
-		box.Top(top - 4 - h)
+		box.Style(style.Top(top - 4 - h))
 	} else {
-		box.Top(bottom + 4)
+		box.Style(style.Top(bottom + 4))
 	}
-	box = a.floating(c, box, false).KeepFocus().Role(ui.RoleList).Label(locales.CompletionPlaceholder())
+	box = a.floating(box, false).KeepFocus().Role(ui.RoleList).Label(locales.CompletionPlaceholder())
 	return &box
 }
 
-func (a *app) completionRow(c *ui.Context, i int) {
+func (a *app) completionRow(i int) {
 	s, p := &a.completion, a.pal
 	it := s.items[i]
-	row := ui.ButtonBase(c.Key(i)).Height(completionRowH).Padding(0, 10).Gap(8).Radius(6).
-		Justify(ui.Start).AlignItems(ui.Center).Label(it.Label)
-	if i != s.sel && row.Hovered() {
-		row.Background(p.hover)
+	row := ui.ButtonBase().Key(i).Style(style.Height(completionRowH), style.Padding(0, 10), style.Gap(8), style.Radius(6), style.Justify(style.Start), style.Align(style.Center)).Label(it.Label)
+	if i != s.sel {
+		row.Style(style.Hover(style.Background(p.hover)))
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.chooseCompletion(i)
-	}
+	})
 	row.Children(func() {
-		a.pickMark(c, i == s.sel)
-		ui.Icon(c, namedIcon(completionIcon(it.Kind))).FontSize(14).TextColor(p.muted)
-		ui.Text(c, it.Label).FontSize(13).SingleLine().Shrink(0)
+		a.pickMark(i == s.sel)
+		ui.Icon(namedIcon(completionIcon(it.Kind))).Style(style.FontSize(14), style.TextColor(p.muted))
+		ui.Text(it.Label).Style(style.FontSize(13), style.SingleLine(true), style.NoShrink(true))
 		if it.Detail != "" {
-			ui.Text(c, it.Detail).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(it.Detail).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 		}
 	})
 }

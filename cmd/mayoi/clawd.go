@@ -1,6 +1,7 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,7 +37,7 @@ func clawdSize(cell float32) (w, h float32) {
 
 // drawClawd paints Clawd in r, centered, in cells of a width, in a pose,
 // its eyes the color of bg.
-func drawClawd(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, bg ui.Color, p mascotPose) {
+func drawClawd(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, bg s.Color, p mascotPose) {
 	body := pal.accent
 	w, h := clawdSize(cell)
 	ch := 2 * cell

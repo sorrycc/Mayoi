@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/plugin"
@@ -126,24 +127,24 @@ func (a *app) codeLensGaps(d *editor, g geometry) {
 	}
 }
 
-func (a *app) drawCodeLenses(c *ui.Context, d *editor, g geometry, textX, height float32) {
+func (a *app) drawCodeLenses(d *editor, g geometry, textX, height float32) {
 	if len(g.gaps) == 0 {
 		return
 	}
-	ui.Box(c.Key("code-lenses")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().PassThrough().Children(func() {
+	ui.Box().Key("code-lenses").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Overflow(s.Clip)).PassThrough(true).Children(func() {
 		for line := range g.gaps {
 			y := editorPadY + g.top(line) - g.gaps[line] - d.vscroll.Y
 			if y < float32(len(d.sticky))*a.font.lineH || y >= height {
 				continue
 			}
-			ui.Row(c.Key(fmt.Sprint("lens-line:", line))).Absolute().Left(textX).Top(y).Height(a.font.lineH).Gap(8).Children(func() {
-				a.codeLensButtons(c, d, line)
+			ui.Row().Key(fmt.Sprint("lens-line:", line)).Style(s.Position(s.Absolute), s.Left(textX), s.Top(y), s.Height(a.font.lineH), s.Gap(8)).Children(func() {
+				a.codeLensButtons(d, line)
 			})
 		}
 	})
 }
 
-func (a *app) codeLensButtons(c *ui.Context, d *editor, line int) {
+func (a *app) codeLensButtons(d *editor, line int) {
 	for _, batch := range d.currentLenses() {
 		for _, item := range batch.items {
 			if item.Line != line {
@@ -151,11 +152,13 @@ func (a *app) codeLensButtons(c *ui.Context, d *editor, line int) {
 			}
 			// A press must expire when its document, runtime, or command changes.
 			key := fmt.Sprintf("%p:%d:%d:%s:%s:%s", batch.owner, batch.generation, batch.version, item.ID, item.Command, item.Arg)
-			button := ui.ButtonBase(c.Key(key)).Height(a.font.lineH).Label(item.Title).Cursor(ui.CursorPointer)
-			button.Children(func() { ui.Text(c, item.Title).FontSize(a.font.size * 0.85).TextColor(a.pal.muted) })
-			if button.Clicked() {
+			button := ui.ButtonBase().Key(key).Style(s.Height(a.font.lineH), s.Cursor(s.CursorPointer)).Label(item.Title)
+			button.Children(func() {
+				ui.Text(item.Title).Style(s.FontSize(a.font.size*0.85), s.TextColor(a.pal.muted))
+			})
+			button.OnClick(func() {
 				a.runCodeLens(d.document, batch, item)
-			}
+			})
 		}
 	}
 }

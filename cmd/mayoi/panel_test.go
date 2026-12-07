@@ -47,11 +47,11 @@ func TestPanelTerminalChipsStayClickable(t *testing.T) {
 				// Render the real panel with the app's scroll bar width, with
 				// no shell output or sidebar affecting the fixture's size.
 				var terminalBox ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.pal = a.applyTheme(c)
-					a.panel(c)
-					terminalBox = a.panelTerm.view.Bounds(c)
-				}, width, 280)
+				tt := ui.NewTester(func() {
+					a.pal = a.applyTheme()
+					a.panel()
+					terminalBox = a.panelTerm.view.Bounds()
+				}, float32(width), 280)
 				tt.SetDark(dark)
 				hs.tt = tt
 				for range 5 {
@@ -77,7 +77,7 @@ func TestPanelTerminalChipsStayClickable(t *testing.T) {
 					a.panelTerm = other
 					step(tt)
 					box := chip(s)
-					tt.ClickAt(box.X+box.W/2, box.Y+box.H*fraction)
+					tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H*fraction})
 					step(tt)
 					if a.panelTerm != s {
 						t.Errorf("click at %.0f%% of chip height did not select %q", fraction*100, s.title)
@@ -89,8 +89,8 @@ func TestPanelTerminalChipsStayClickable(t *testing.T) {
 				before := chip(first)
 				secondX := chip(second).X
 				x, y := before.X+before.W/2, before.Y+before.H/2
-				tt.Move(x, y)
-				tt.Scroll(x, y, 120, 0)
+				tt.MoveTo(ui.Point{X: x, Y: y})
+				tt.Scroll(ui.Point{X: x, Y: y}, 120, 0)
 				step(tt)
 				after := chip(first)
 				hs.shot(fmt.Sprintf("terminal-chips-%v-%d", dark, width))
@@ -100,14 +100,14 @@ func TestPanelTerminalChipsStayClickable(t *testing.T) {
 					}
 					click(second, first, 0.9)
 					// The separate bottom lane still takes scroll bar drags.
-					tt.Scroll(x, y, -1000, 0)
+					tt.Scroll(ui.Point{X: x, Y: y}, -1000, 0)
 					step(tt)
 					before = chip(first)
 					secondX = chip(second).X
 					barY := float32(panelHeadH) + 7
-					tt.Press(before.X+30, barY)
-					tt.Move(before.X+90, barY)
-					tt.Release(before.X+90, barY)
+					tt.Press(ui.Point{X: before.X + 30, Y: barY}, 0)
+					tt.MoveTo(ui.Point{X: before.X + 90, Y: barY})
+					tt.Release(ui.Point{X: before.X + 90, Y: barY})
 					step(tt)
 					if chip(second).X >= secondX {
 						t.Error("the scroll bar no longer drags the chips")
@@ -116,7 +116,7 @@ func TestPanelTerminalChipsStayClickable(t *testing.T) {
 				} else if after.X != before.X {
 					t.Error("chips scrolled when they fit in the header")
 				}
-				tt.SetSize(1000, 280)
+				tt.Resize(1000, 280)
 				for range 3 {
 					step(tt)
 				}
@@ -126,7 +126,7 @@ func TestPanelTerminalChipsStayClickable(t *testing.T) {
 				}
 				// Narrowing it again restores the lane before a click; titles
 				// becoming shorter remove it without another window resize.
-				tt.SetSize(640, 280)
+				tt.Resize(640, 280)
 				for range 3 {
 					step(tt)
 				}

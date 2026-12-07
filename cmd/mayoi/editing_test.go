@@ -610,7 +610,7 @@ func TestCaretMovesKeepTheView(t *testing.T) {
 		}
 	}
 	for _, k := range []int{3, 10, 1, 20} {
-		hs.tt.ClickAt(r.X+40, r.Y+float32(k)*lineH+lineH/2)
+		hs.tt.ClickAt(ui.Point{X: r.X + 40, Y: r.Y + float32(k)*lineH + lineH/2})
 		hs.settle()
 		if top, line := viewTop(hs, d), lineOf(d); top != 0 || line != k {
 			t.Fatalf("click on row %d: caret on line %d, scrolled to line %d", k, line, top)
@@ -665,17 +665,17 @@ func TestSwipeSidewaysAlongItsAxis(t *testing.T) {
 		text.WriteString(strings.Repeat("long line ", 40) + "\n")
 	}
 	hs, d := editHarness(t, "long.txt", text.String())
-	hs.tt.Move(400, 300)
+	hs.tt.MoveTo(ui.Point{X: 400, Y: 300})
 	for i := range 30 {
 		x, y := d.hscroll.X, d.vscroll.Y
-		hs.tt.Scroll(400, 300, 6, float32(i%2))
+		hs.tt.Scroll(ui.Point{X: 400, Y: 300}, 6, float32(i%2))
 		step(hs.tt)
 		if d.hscroll.X != x+6 || d.vscroll.Y != y {
 			t.Fatalf("swipe %d: at %v, %v from %v, %v", i, d.hscroll.X, d.vscroll.Y, x, y)
 		}
 	}
 	// Mostly down, it scrolls down.
-	hs.tt.Scroll(400, 300, 1, 20)
+	hs.tt.Scroll(ui.Point{X: 400, Y: 300}, 1, 20)
 	step(hs.tt)
 	if d.vscroll.Y == 0 {
 		t.Fatal("did not scroll down")
@@ -1033,26 +1033,26 @@ func TestClickAtTheRightEdgeLeavesTheText(t *testing.T) {
 		t.Fatal("no editor")
 	}
 	x, y := box.X+box.W-10, box.Y+editorPadY+hs.a.font.lineH/2
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	hs.settle()
 	if d.hscroll.X != 0 {
 		t.Errorf("pressed: scrolled sideways to %v", d.hscroll.X)
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	hs.settle()
 	if d.hscroll.X != 0 {
 		t.Errorf("released: scrolled sideways to %v", d.hscroll.X)
 	}
-	tt.Press(x-40, y)
+	tt.Press(ui.Point{X: x - 40, Y: y}, 0)
 	hs.settle()
-	tt.Move(x+30, y)
+	tt.MoveTo(ui.Point{X: x + 30, Y: y})
 	for range 10 {
 		step(tt)
 	}
 	if d.hscroll.X == 0 {
 		t.Error("a drag past the right edge did not scroll sideways")
 	}
-	tt.Release(x+30, y)
+	tt.Release(ui.Point{X: x + 30, Y: y})
 	hs.settle()
 }
 

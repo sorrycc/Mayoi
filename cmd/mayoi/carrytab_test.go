@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestTakeTabFromAnotherProject(t *testing.T) {
@@ -105,11 +107,11 @@ func carryTabOverRail(t *testing.T, held bool) {
 	// The tab, in the strip at the top of the column, above the editor.
 	x0, y0 := ed.X+30, ed.Y-tabStripH
 	x1, y1 := square.X+square.W/2, square.Y+square.H/2
-	tt.Press(x0, y0)
+	tt.Press(ui.Point{X: x0, Y: y0}, 0)
 	step(tt)
 	for i := 1; i <= 4; i++ {
 		k := float32(i) / 4
-		tt.Move(x0+(x1-x0)*k, y0+(y1-y0)*k)
+		tt.MoveTo(ui.Point{X: x0 + (x1-x0)*k, Y: y0 + (y1-y0)*k})
 		step(tt)
 	}
 	deadline := time.Now().Add(settleTimeout)
@@ -124,7 +126,7 @@ func carryTabOverRail(t *testing.T, held bool) {
 	// carried in.
 	(&harness{t: t, a: a, tt: tt}).settle()
 	x2, y2 := float32(150), float32(600)
-	tt.Move(x2, y2)
+	tt.MoveTo(ui.Point{X: x2, Y: y2})
 	for range 2 {
 		step(tt)
 	}
@@ -135,13 +137,13 @@ func carryTabOverRail(t *testing.T, held bool) {
 	x3, y3 := float32(700), float32(400)
 	for i := 1; i <= 4; i++ {
 		k := float32(i) / 4
-		tt.Move(x2+(x3-x2)*k, y2+(y3-y2)*k)
+		tt.MoveTo(ui.Point{X: x2 + (x3-x2)*k, Y: y2 + (y3-y2)*k})
 		step(tt)
 	}
 	if a.carried != tab {
 		t.Fatal("the project shown does not see the tab carried in")
 	}
-	tt.Release(x3, y3)
+	tt.Release(ui.Point{X: x3, Y: y3})
 	for range 3 {
 		step(tt)
 	}

@@ -54,7 +54,7 @@ func TestRailDropOpensFilesInProject(t *testing.T) {
 	if !ok {
 		t.Fatal("no square")
 	}
-	if !tt.DropFiles(r.X+r.W/2, r.Y+r.H/2, filepath.Join(other, "go.mod"), outside, pic) {
+	if !tt.DropFiles(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, filepath.Join(other, "go.mod"), outside, pic) {
 		t.Fatal("the square did not take the files")
 	}
 	b := hs[1].a
@@ -78,7 +78,7 @@ func TestRailDropOpensFilesInProject(t *testing.T) {
 func TestRailDropOnBackground(t *testing.T) {
 	shown, other := workspaceFixture(t), workspaceFixture(t)
 	f, hs, tt := railFixture(t, shown, other)
-	if !tt.DropFiles(railW/2, 700, filepath.Join(shown, "go.mod")) {
+	if !tt.DropFiles(ui.Point{X: railW / 2, Y: 700}, filepath.Join(shown, "go.mod")) {
 		t.Fatal("the rail did not take the file")
 	}
 	a := hs[0].a
@@ -96,12 +96,12 @@ func TestRailDropFolders(t *testing.T) {
 	host := hs[0].a.host.(*fakeHost)
 	r, _ := tt.Find(filepath.Base(other))
 	folder := filepath.Join(other, "web")
-	tt.DropFiles(r.X+r.W/2, r.Y+r.H/2, folder)
+	tt.DropFiles(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, folder)
 	railSettle(t, tt, func() bool { return len(host.folders) == 1 })
 	if f.active != hs[0] || host.folders[0] != folder {
 		t.Fatalf("a folder alone: shown %v, folders %q", f.active == hs[0], host.folders)
 	}
-	tt.DropFiles(r.X+r.W/2, r.Y+r.H/2, folder, filepath.Join(other, "go.mod"))
+	tt.DropFiles(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, folder, filepath.Join(other, "go.mod"))
 	railSettle(t, tt, func() bool { return len(allTabs(hs[1].a)) > 0 })
 	if f.active != hs[1] || len(host.folders) != 2 || !slices.Equal(allTabs(hs[1].a), []string{"go.mod"}) {
 		t.Errorf("mixed: shown %v, folders %q, tabs %q", f.active == hs[1], host.folders, allTabs(hs[1].a))

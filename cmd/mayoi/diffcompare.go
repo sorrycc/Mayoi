@@ -185,16 +185,16 @@ func (a *app) compareWithDisk(d *document) {
 func (a *app) compareMenu(m *ui.Menu, d *editor) {
 	m.Separator()
 	m.Submenu(locales.DiffCompareWithMenu(), func(m *ui.Menu) {
-		if m.Item(locales.DiffClipboardName()).Chosen() {
+		m.Item(locales.DiffClipboardName()).OnClick(func() {
 			a.post(a.compareWithClipboard)
-		}
+		})
 		inRepo := d.path != "" && a.repositoryForPath(d.path).git.repo != nil
-		if m.Item(locales.DiffBranchEllipsis()).Disabled(!inRepo).Chosen() {
+		m.Item(locales.DiffBranchEllipsis()).Disabled(!inRepo).OnClick(func() {
 			a.post(a.compareWithBranch)
-		}
-		if m.Item(locales.DiffRevisionEllipsis()).Disabled(!inRepo).Chosen() {
+		})
+		m.Item(locales.DiffRevisionEllipsis()).Disabled(!inRepo).OnClick(func() {
 			a.post(a.compareWithRevision)
-		}
+		})
 	})
 }
 
@@ -202,26 +202,26 @@ func (a *app) compareMenu(m *ui.Menu, d *editor) {
 // of the row of path, of paths chosen, and reports whether it did: two
 // files chosen compare with each other, one is chosen to compare, and
 // one compares with the one chosen.
-func (a *app) compareItems(m *ui.Menu, path string, paths []string, action *func()) bool {
+func (a *app) compareItems(m *ui.Menu, path string, paths []string) bool {
 	if len(paths) == 2 {
 		if a.isDir(paths[0]) || a.isDir(paths[1]) {
 			return false
 		}
-		if m.Item(locales.ExplorerCompareFiles()).Chosen() {
-			*action = func() { a.compareFiles(paths[0], paths[1]) }
-		}
+		m.Item(locales.ExplorerCompareFiles()).OnClick(func() {
+			a.post(func() { a.compareFiles(paths[0], paths[1]) })
+		})
 		return true
 	}
 	if len(paths) > 1 {
 		return false
 	}
-	if m.Item(locales.CommitSelectForCompare()).Chosen() {
-		*action = func() { a.compareSelected = path }
-	}
+	m.Item(locales.CommitSelectForCompare()).OnClick(func() {
+		a.post(func() { a.compareSelected = path })
+	})
 	if sel := a.compareSelected; sel != "" && sel != path {
-		if m.Item(locales.ExplorerCompareWithSelected(filepath.Base(sel))).Chosen() {
-			*action = func() { a.compareFiles(sel, path) }
-		}
+		m.Item(locales.ExplorerCompareWithSelected(filepath.Base(sel))).OnClick(func() {
+			a.post(func() { a.compareFiles(sel, path) })
+		})
 	}
 	return true
 }

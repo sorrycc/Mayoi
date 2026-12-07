@@ -169,7 +169,7 @@ func TestPluginDetail(t *testing.T) {
 		t.Fatalf("Remove opened the details of %s", pg.detail)
 	}
 	pg.confirm = ""
-	ph.pt.SetSize(940, 520)
+	ph.pt.Resize(940, 520)
 	ph.frames()
 	pg.listScroll.Y = 160
 	ph.frames()
@@ -248,11 +248,11 @@ func TestShotPluginsPage(t *testing.T) {
 		}
 		ph, h := withPluginsPage(t)
 		ph.pt.SetDark(dark)
-		ph.pt.SetSize(940, 1500)
+		ph.pt.Resize(940, 1500)
 		ph.frames()
 		ph.shot("plugins" + suffix)
 		if r, ok := ph.pt.Find(locales.PluginsRemove()); ok {
-			ph.pt.Move(r.X+r.W/2, r.Y+r.H/2)
+			ph.pt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		}
 		ph.frames()
 		ph.shot("plugins-hover" + suffix)
@@ -263,7 +263,7 @@ func TestShotPluginsPage(t *testing.T) {
 		pg.confirm = ""
 		pg.err, pg.errFor = "git clone failed: repository not found", ""
 		pg.reading = true
-		ph.pt.SetSize(940, 1100)
+		ph.pt.Resize(940, 1100)
 		ph.frames()
 		ph.shot("plugins-reading" + suffix)
 		pg.reading, pg.indexErr = false, locales.PluginsIndexFailed("dial tcp: no such host")
@@ -278,7 +278,7 @@ func TestShotPluginsPage(t *testing.T) {
 		pl.Log("warn", "no .prettierrc found, using the defaults")
 		pl.Log("error", "could not parse src/app.ts: Unexpected token (12:4)")
 		ph.w.openDetail("prettier")
-		ph.pt.SetSize(940, 1500)
+		ph.pt.Resize(940, 1500)
 		ph.frames()
 		ph.shot("plugin-detail" + suffix)
 		ph.w.openDetail("word-count")

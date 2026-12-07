@@ -273,7 +273,7 @@ func TestRepositoryDialogCannotCommitInNewWorkspace(t *testing.T) {
 func TestSubmoduleUIAndStatusRepositoryPicker(t *testing.T) {
 	hs, sub, parent := submoduleHarness(t)
 	a := hs.a
-	hs.tt.SetSize(1200, 1000)
+	hs.tt.Resize(1200, 1000)
 	a.window.SidebarWidth = 340
 	path := filepath.Join(sub.git.repo.Root, "module.txt")
 	os.WriteFile(path, []byte("staged via UI\n"), 0o644)
@@ -297,7 +297,7 @@ func TestSubmoduleUIAndStatusRepositoryPicker(t *testing.T) {
 	if !ok || button.Y < 970 {
 		t.Fatalf("missing bottom repository picker: %v %v", button, ok)
 	}
-	hs.tt.ClickAt(button.X+button.W/2, button.Y+button.H/2)
+	hs.tt.ClickAt(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2})
 	hs.settle()
 	if !a.repositories.picker.open {
 		t.Fatal("bottom repository button did not open picker")
@@ -336,7 +336,7 @@ func TestSubmoduleUIAndStatusRepositoryPicker(t *testing.T) {
 	}
 	a.selectRepository(sub.git.repo.Root)
 	hs.settle()
-	hs.tt.Move(1100, 800)
+	hs.tt.MoveTo(ui.Point{X: 1100, Y: 800})
 	hs.settle()
 	hs.shot("submodule-history")
 }
@@ -349,7 +349,7 @@ func TestSubmoduleChangesPaneScroll(t *testing.T) {
 	settleRepositories(t, hs, 2)
 	// At normal window height the lower module section is below the fold.
 	// Its rows must become visible and remain actionable after scrolling.
-	hs.tt.Scroll(150, 300, 0, 400)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 300}, 0, 400)
 	hs.settle()
 	if b, ok := hs.tt.Find("module.txt"); !ok || b.W <= 0 || b.H <= 0 {
 		t.Fatalf("scrolled module row has no bounds: %v %v", b, ok)

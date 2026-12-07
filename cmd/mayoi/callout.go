@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -75,7 +76,7 @@ func calloutTurn(doc *document, key string, folded bool, now time.Time) (float32
 
 // drawChevron draws a chevron in box, turned from pointing right by
 // turn, 0 to 1, to pointing down.
-func drawChevron(pt *ui.Painter, box ui.Rect, turn float32, c ui.Color) {
+func drawChevron(pt *ui.Painter, box ui.Rect, turn float32, c style.Color) {
 	cx, cy := box.X+box.W/2, box.Y+box.H/2
 	h := box.W * 0.22
 	// The points of a chevron pointing right, about its middle, turned

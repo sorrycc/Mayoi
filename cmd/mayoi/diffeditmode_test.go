@@ -29,7 +29,7 @@ func clickDiffText(t *testing.T, hs *harness, v *diffView, row, side int, col fl
 	if v.split && side == 1 {
 		x += l.right()
 	}
-	hs.tt.ClickAt(origin.X+x-v.scroll.X, origin.Y+y-v.scroll.Y+a.font.lineH/2)
+	hs.tt.ClickAt(ui.Point{X: origin.X + x - v.scroll.X, Y: origin.Y + y - v.scroll.Y + a.font.lineH/2})
 	hs.settle()
 }
 
@@ -66,7 +66,7 @@ func TestDiffEditModeWorkingTree(t *testing.T) {
 				if active, _ := hs.tt.TextInputActive(); !active {
 					t.Fatal("the native window does not accept typed characters")
 				}
-				hs.tt.TypeKey(ui.Shift, ui.KeyX, "X")
+				hs.tt.Key(ui.Shift, ui.KeyX)
 				hs.settleDiff(v)
 				if got := v.editing.doc.buf.String(); got != "nXew\n" {
 					t.Fatalf("typing at the clicked character left %q", got)
@@ -210,7 +210,7 @@ func assertDiffNativeTyping(t *testing.T, hs *harness, v *diffView) {
 	}
 	doc := v.editing.doc
 	before := doc.buf.String()
-	hs.tt.TypeKey(0, ui.KeyX, "x")
+	hs.tt.Key(0, ui.KeyX)
 	hs.tt.Compose("ni", 2)
 	hs.tt.Type("你")
 	hs.settleShown(v)
@@ -289,7 +289,7 @@ func TestDiffEditModeButtonIsLocalToTheBuffer(t *testing.T) {
 				t.Fatal("returning to the buffer lost its manual choice")
 			}
 			clickDiffText(t, hs, v, diffEditRow(v, first.path, 0), 1, 0)
-			hs.tt.TypeKey(0, ui.KeyX, "x")
+			hs.tt.Key(0, ui.KeyX)
 			hs.settleShown(v)
 			doc := a.diffDoc(first)
 			if enabled {
@@ -333,7 +333,7 @@ func TestDiffEditModeDoesNotTransferBetweenBuffers(t *testing.T) {
 			target := v.shownFile()
 			before := target.new.text
 			clickDiffText(t, hs, v, diffEditRow(v, target.path, 0), 1, 0)
-			hs.tt.TypeKey(0, ui.KeyX, "x")
+			hs.tt.Key(0, ui.KeyX)
 			hs.settleShown(v)
 			doc := a.diffDoc(target)
 			if v.editing != nil || doc != nil && doc.buf.String() != before {
@@ -369,7 +369,7 @@ func TestDiffEditModeNavigationDoesNotEditHiddenFile(t *testing.T) {
 					a.showChanges(diffTarget{path: hs.path("b.txt"), base: diffIndex}, true)
 				}
 				hs.settleDiff(v)
-				hs.tt.TypeKey(0, ui.KeyX, "x")
+				hs.tt.Key(0, ui.KeyX)
 				a.services.WriteClipboard("wrong file")
 				hs.tt.Command("paste")
 				hs.settleDiff(v)
@@ -420,12 +420,12 @@ func TestDiffEditModeShortcutDoesNotType(t *testing.T) {
 	doc, before := v.editing.doc, v.editing.doc.buf.String()
 	hs.tt.Key(ui.Ctrl, ui.KeyPeriod)
 	hs.settle()
-	hs.tt.TypeKey(0, ui.KeyX, "x")
+	hs.tt.Key(0, ui.KeyX)
 	hs.settleDiff(v)
 	if doc.buf.String() != before {
 		t.Fatal("a shortcut chord also inserted its final letter")
 	}
-	hs.tt.TypeKey(0, ui.KeyY, "y")
+	hs.tt.Key(0, ui.KeyY)
 	hs.settleDiff(v)
 	if got := doc.buf.String(); got != strings.Replace(before, "line two", "yline two", 1) {
 		t.Fatal("typing did not resume after the shortcut")
@@ -444,7 +444,7 @@ func TestDiffEditModeMultipleClicksSelectText(t *testing.T) {
 				hs.a.settings.AutoSave, hs.a.settings.DiffEditMode = false, true
 				x, y := at(diffEditRow(v, path, 25), 1, 7.3)
 				for range clicks {
-					hs.tt.ClickAt(x, y)
+					hs.tt.ClickAt(ui.Point{X: x, Y: y})
 				}
 				hs.settleDiff(v)
 				if v.editing == nil || v.editing.diffEditedText() != want {
@@ -477,12 +477,12 @@ func TestDiffEditModeDragExtendsWordsAndLines(t *testing.T) {
 				hs.a.settings.AutoSave, hs.a.settings.DiffEditMode = false, true
 				x, y := at(diffEditRow(v, path, 25), 1, 7.3)
 				for range tc.clicks - 1 {
-					hs.tt.ClickAt(x, y)
+					hs.tt.ClickAt(ui.Point{X: x, Y: y})
 				}
-				hs.tt.Press(x, y)
+				hs.tt.Press(ui.Point{X: x, Y: y}, 0)
 				x, y = at(diffEditRow(v, path, tc.row), 1, tc.col)
-				hs.tt.Move(x, y)
-				hs.tt.Release(x, y)
+				hs.tt.MoveTo(ui.Point{X: x, Y: y})
+				hs.tt.Release(ui.Point{X: x, Y: y})
 				hs.settleDiff(v)
 				if v.editing == nil {
 					t.Fatal("the drag did not leave an editing selection")
@@ -518,7 +518,7 @@ func TestDiffEditModeSelectAllKeepsNativeInput(t *testing.T) {
 				if active, _ := hs.tt.TextInputActive(); !active {
 					t.Fatal("selecting or deleting all disabled native typing")
 				}
-				hs.tt.TypeKey(0, ui.KeyX, "x")
+				hs.tt.Key(0, ui.KeyX)
 				hs.settleDiff(v)
 				if got := doc.buf.String(); got != "x" {
 					t.Fatalf("typing after selecting or deleting all left %q", got)

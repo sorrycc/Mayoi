@@ -114,8 +114,8 @@ func TestVimNormalModeTypesNothing(t *testing.T) {
 	}
 	// A key that types text, as a keyboard sends it: j moves down a line,
 	// but not onto the empty one after the last.
-	hs.tt.TypeKey(0, ui.KeyL, "l")
-	hs.tt.TypeKey(0, ui.KeyJ, "j")
+	hs.tt.Key(0, ui.KeyL)
+	hs.tt.Key(0, ui.KeyJ)
 	hs.frames()
 	expectText(t, d, "hello\n")
 	expectCursor(t, d, 1)
@@ -531,7 +531,7 @@ func luma(c color.RGBA) float32 {
 // them.
 func TestVimOtherLayout(t *testing.T) {
 	hs, d := vimHarness(t, "a.txt", "one two\n")
-	hs.tt.KeyAt(0, ui.KeyW)
+	hs.tt.Key(0, ui.KeyW)
 	hs.frames()
 	expectCursor(t, d, 4)
 }

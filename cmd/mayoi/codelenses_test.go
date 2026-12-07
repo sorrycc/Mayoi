@@ -11,6 +11,8 @@ import (
 
 	"mayoi/internal/highlight"
 	"mayoi/internal/plugin"
+
+	"github.com/egoist/mygo/ui"
 )
 
 const lensProbe = `import {commands, editor, languages, workspace, window} from "mayoi";
@@ -290,11 +292,11 @@ func TestPluginCodeLensPointerExpiresOnEdit(t *testing.T) {
 		t.Fatal("no button")
 	}
 	x, y := r.X+r.W/2, r.Y+r.H/2
-	hs.tt.Press(x, y)
+	hs.tt.Press(ui.Point{X: x, Y: y}, 0)
 	d.buf.Set("new document\nanalyze new\n")
 	d.lenses[0].version = d.buf.Version()
 	hs.settle()
-	hs.tt.Release(x, y)
+	hs.tt.Release(ui.Point{X: x, Y: y})
 	hs.settle()
 	for range 10 {
 		if got := pluginRun(t, hs, h, "lens.seen", nil, nil); string(got) != "null" {

@@ -9,3 +9,4 @@ mygo_windows_*.syso
 /.qoder/worktrees/
 
 /.lavish/
+build.txt

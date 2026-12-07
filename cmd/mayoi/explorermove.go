@@ -19,16 +19,18 @@ import (
 // folder of its name, nor into itself, and its open documents follow it
 // as they follow a rename.
 
-// treeRootDrop makes e move a file or a folder of the explorer dropped on
-// it into the workspace's folder, setting action to, and reports whether
-// one that would is over it.
-func (a *app) treeRootDrop(e ui.Element, action *func()) bool {
-	if v, ok := ui.Drop[treeTake](e); ok {
-		if s := treeSource(v); s != nil {
-			*action = func() { a.dropInTree(s, a.root) }
-		}
+// treeRootDrop makes e, the element of key, move a file or a folder of
+// the explorer dropped on it into the workspace's folder, and reports
+// whether one that would is over it.
+func (a *app) treeRootDrop(e ui.Element, key string) bool {
+	if ptrStateOf(key).first("rootdrop", e) {
+		e.OnDrop(func(v treeTake, _ ui.Point) {
+			if s := treeSource(v); s != nil {
+				a.post(func() { a.dropInTree(s, a.root) })
+			}
+		})
 	}
-	v, ok := a.treeDragOver(e)
+	v, ok := a.treeDragOver(e, key)
 	return ok && a.canMove(treeSource(v), a.root)
 }
 

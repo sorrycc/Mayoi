@@ -18,6 +18,7 @@ import (
 	"log"
 	"os"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -54,14 +55,14 @@ const amberRadius = 224
 
 // grid places bitmap on the macOS icon grid, an 824 DIP square on a 1024
 // canvas, its corners clipped to radius.
-func grid(bitmap *ui.Bitmap, radius float32) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		c.Root().Background(ui.Transparent)
-		ui.Column(c).Fill().Center().Children(func() {
-			ui.Column(c).Size(824, 824).Radius(radius).Clip().
-				Shadow(0, 18, 40, 0, ui.RGBA(0, 0, 0, 0.35)).
+func grid(bitmap *ui.Bitmap, radius float32) func() {
+	return func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(s.Transparent))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Column().Style(s.Width(824), s.Height(824)).Style(s.Radius(radius), s.Overflow(s.Clip), s.Shadow(s.BoxShadow{X: 0, Y: 18, Blur: 40, Spread: 0, Color: s.RGBA(0, 0, 0, 0.35)})).
 				Children(func() {
-					ui.Image(c, bitmap).Size(824, 824)
+					ui.Image(bitmap).Style(s.Width(824), s.Height(824))
 				})
 		})
 	}

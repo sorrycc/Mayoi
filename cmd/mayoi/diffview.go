@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -353,6 +354,10 @@ func (f *diffFile) counts() (add, del int) {
 // lines removed and added interleaved, or side by side, and those
 // unchanged away from them folded.
 type diffView struct {
+	// geo and contentH are the geometry and the height of the rows as
+	// the frame before laid them out, which the pane's keys go by.
+	geo      diffGeometry
+	contentH float32
 	stopped  bool
 	repoRoot string // work tree that owns this view, fixed when opened
 	layout   diffLayout
@@ -416,8 +421,8 @@ type diffView struct {
 	// it, to go back to when the file unfolds.
 	place *diffAnchor
 
-	scroll ui.ScrollState
-	pane   ui.Handle
+	scroll scrollState
+	pane   ui.Element
 	// sideY is how far the right side of a split diff whose sides do not
 	// scroll together is scrolled, in its own.
 	sideY float32
@@ -2675,7 +2680,6 @@ func (a *app) diffInput(v *diffView, ev ui.InputEvent) bool {
 		// pager pages on, and the keys with cmd go on to the shortcuts.
 		if ev.Kind == ui.InputKeyDown && ev.Mods == ev.Mods&ui.Shift &&
 			ev.Key != ui.KeyPageDown && ev.Key != ui.KeyPageUp {
-
 			return true
 		}
 	}
@@ -2877,36 +2881,34 @@ func (v *diffView) summarize() string {
 
 // diffButtons are the buttons at the end of a diff's breadcrumbs: going
 // from hunk to hunk, folding, wrapping, the layout, and opening the file.
-func (a *app) diffButtons(c *ui.Context, t *colTab) {
+func (a *app) diffButtons(t *colTab) {
 	p := a.pal
 	v := t.diff
 	button := func(icon *ui.SVG, label string, on bool) ui.Element {
-		b := ui.ButtonBase(c.Key(label)).Height(crumbsH-4).Padding(0, 6).Radius(4).Shrink(0).
-			AlignItems(ui.Center).Label(label).Tooltip(label)
-		switch {
-		case on:
-			b.Background(p.active)
-		case b.Hovered():
-			b.Background(p.hover)
+		bg := style.Hover(style.Background(p.hover))
+		if on {
+			bg = style.Background(p.active)
 		}
-		b.Transition(hoverFade)
+		b := ui.ButtonBase().Key(label).Style(style.Height(crumbsH-4), style.Padding(0, 6), style.Radius(4), style.NoShrink(true), style.Align(style.Center), bg, hoverFade).Label(label).Tooltip(label)
 		pressPose(b)
-		b.Children(func() { ui.Icon(c, icon).FontSize(13).TextColor(p.muted) })
+		b.Children(func() {
+			ui.Icon(icon).Style(style.FontSize(13), style.TextColor(p.muted))
+		})
 		return b
 	}
 	act := func(icon *ui.SVG, label string, fn func()) {
-		if button(icon, label, false).Clicked() {
+		button(icon, label, false).OnClick(func() {
 			a.post(func() { a.diffAction(v, fn) })
-		}
+		})
 	}
-	a.reviewSendButton(c)
+	a.reviewSendButton()
 	if v.commit != nil {
 		// The panel of the files of a commit is off while the diff shows
 		// some of them alone: the buttons after it keep their place.
 		if !v.only {
-			if button(iconListTree, a.withKey(locales.DiffToggleCommitFiles(), "git.toggleCommitFiles"), a.window.CommitFilesOpen).Clicked() {
+			button(iconListTree, a.withKey(locales.DiffToggleCommitFiles(), "git.toggleCommitFiles"), a.window.CommitFilesOpen).OnClick(func() {
 				a.post(a.toggleCommitFiles)
-			}
+			})
 		}
 		if len(v.paths) > 0 || v.only {
 			icon := iconFile
@@ -2916,21 +2918,21 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 			case v.folder:
 				icon = iconFolder
 			}
-			if button(icon, a.withKey(locales.DiffOnlySelectedPaths(), "git.onlyPaths"), v.only).Clicked() {
+			button(icon, a.withKey(locales.DiffOnlySelectedPaths(), "git.onlyPaths"), v.only).OnClick(func() {
 				a.post(func() { a.toggleDiffOnly(v) })
-			}
+			})
 		}
 	}
 	act(iconArrowUp, locales.DiffPrevChange(), func() { v.stepHunk(-1, a.crossesDiff()) })
 	act(iconArrowDown, locales.DiffNextChange(), func() { v.stepHunk(1, a.crossesDiff()) })
 	act(iconChevronLeft, locales.DiffPrevFile(), func() { v.stepFile(-1) })
 	act(iconChevronRight, locales.DiffNextFile(), func() { v.stepFile(1) })
-	if button(iconUnfold, locales.DiffShowFullFiles(), v.full).Clicked() {
+	button(iconUnfold, locales.DiffShowFullFiles(), v.full).OnClick(func() {
 		a.post(func() { a.setDiffFull(v, !v.full) })
-	}
-	if button(iconWrap, a.withKey(locales.DiffToggleWrap(), "view.wordWrapTab"), a.wrapsDiff(v)).Clicked() {
+	})
+	button(iconWrap, a.withKey(locales.DiffToggleWrap(), "view.wordWrapTab"), a.wrapsDiff(v)).OnClick(func() {
 		a.post(func() { a.toggleDiffWrap(v) })
-	}
+	})
 	// The menus of how the diff reads. Where the tab is wide, each names
 	// its choice, as wide as the widest of its choices, so that the
 	// buttons after it stay put as the choice changes; narrow, its icon
@@ -2942,21 +2944,18 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 		}
 		w := float32(0)
 		for _, s := range choices {
-			tw, _ := c.MeasureText(0, ui.Span{Text: s, Size: diffToolbarSize})
+			tw, _ := spanSize(ui.Span{Text: s, Style: style.FontSize(diffToolbarSize)})
 			w = max(w, tw)
 		}
 		w = min(w, diffToolbarLabelW)
-		b := ui.ButtonBase(c.Key(label)).Height(crumbsH-4).Padding(0, 6).Gap(5).Radius(4).Shrink(0).
-			AlignItems(ui.Center).Label(label).Tooltip(label)
-		if b.Hovered() {
-			b.Background(p.hover)
-		}
-		b.Transition(hoverFade)
+		b := ui.ButtonBase().Key(label).Style(style.Height(crumbsH-4), style.Padding(0, 6), style.Gap(5), style.Radius(4), style.NoShrink(true), style.Align(style.Center)).Label(label).Tooltip(label)
+		b.Style(style.Hover(style.Background(p.hover)))
+		b.Style(hoverFade)
 		pressPose(b)
 		b.Children(func() {
-			ui.Icon(c, icon).FontSize(13).TextColor(p.muted)
-			ui.Text(c, chosen).FontSize(diffToolbarSize).TextColor(p.text).SingleLine().Ellipsis("…").Width(float32(math.Ceil(float64(w))))
-			ui.Icon(c, iconChevronDown).FontSize(11).TextColor(p.faint)
+			ui.Icon(icon).Style(style.FontSize(13), style.TextColor(p.muted))
+			ui.Text(chosen).Style(style.FontSize(diffToolbarSize), style.TextColor(p.text), style.SingleLine(true), style.Ellipsis("…"), style.Width(float32(math.Ceil(float64(w)))))
+			ui.Icon(iconChevronDown).Style(style.FontSize(11), style.TextColor(p.faint))
 		})
 		return b
 	}
@@ -2981,16 +2980,16 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 	b := pick(icon, locales.DiffLayout(), chosen, names)
 	b.Menu(func(m *ui.Menu) {
 		for _, l := range layouts {
-			if m.Item(l.label).Checked(v.layout == l.layout).Chosen() {
+			m.Item(l.label).Checked(v.layout == l.layout).OnClick(func() {
 				a.post(func() { a.setDiffLayout(v, l.layout) })
-			}
+			})
 		}
-		if m.Item(locales.DiffSyncScrollMenu()).Checked(a.settings.DiffSyncScroll).Chosen() {
+		m.Item(locales.DiffSyncScrollMenu()).Checked(a.settings.DiffSyncScroll).OnClick(func() {
 			a.post(func() { a.setDiffSync(v, !a.settings.DiffSyncScroll) })
-		}
-		if m.Item(locales.DiffAlignRowsMenu()).Checked(a.settings.DiffAlignedRows).Chosen() {
+		})
+		m.Item(locales.DiffAlignRowsMenu()).Checked(a.settings.DiffAlignedRows).OnClick(func() {
 			a.post(func() { a.setDiffAligned(!a.settings.DiffAlignedRows) })
-		}
+		})
 		if !oneFileFits(v) {
 			return
 		}
@@ -2999,9 +2998,9 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 			one   bool
 			label string
 		}{{false, locales.DiffFilesAll()}, {true, locales.DiffFilesOne()}} {
-			if m.Item(o.label).Checked(a.oneFile() == o.one).Chosen() {
+			m.Item(o.label).Checked(a.oneFile() == o.one).OnClick(func() {
 				a.post(func() { a.setDiffFiles(v, o.one) })
-			}
+			})
 		}
 	})
 	// Whitespace filtering changes comparison and navigation only; the
@@ -3020,9 +3019,9 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 	b = pick(iconWhitespace, locales.DiffWhitespaceMenu(), chosen, names)
 	b.Menu(func(m *ui.Menu) {
 		for _, w := range spaces {
-			if m.Item(w.label).Checked(a.diffWhitespaceOf() == w.mode).Chosen() {
+			m.Item(w.label).Checked(a.diffWhitespaceOf() == w.mode).OnClick(func() {
 				a.post(func() { a.setDiffWhitespace(w.mode) })
-			}
+			})
 		}
 	})
 	// What a line that changed shows of itself: the words, the characters
@@ -3041,9 +3040,9 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 	b = pick(iconHighlight, locales.DiffHighlightMenu(), chosen, names)
 	b.Menu(func(m *ui.Menu) {
 		for _, h := range marks {
-			if m.Item(h.label).Checked(a.diffHighlightOf() == h.mode).Chosen() {
+			m.Item(h.label).Checked(a.diffHighlightOf() == h.mode).OnClick(func() {
 				a.post(func() { a.setDiffHighlight(h.mode) })
-			}
+			})
 		}
 	})
 	// The unchanged lines around a change, which the rest folds down to.
@@ -3054,9 +3053,9 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 			if n > 0 {
 				label = locales.DiffContextLines(n)
 			}
-			if m.Item(label).Checked(a.diffContextOf() == n).Chosen() {
+			m.Item(label).Checked(a.diffContextOf() == n).OnClick(func() {
 				a.post(func() { a.setDiffContext(n) })
-			}
+			})
 		}
 	})
 	// How the versions of a picture show, while the diff has any.
@@ -3075,26 +3074,26 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 		b = pick(iconOnion, locales.DiffImagesMenu(), chosen, names)
 		b.Menu(func(m *ui.Menu) {
 			for _, o := range modes {
-				if m.Item(o.label).Checked(v.imageMode == o.mode).Chosen() {
+				m.Item(o.label).Checked(v.imageMode == o.mode).OnClick(func() {
 					a.post(func() {
 						v.imageMode = o.mode
 						a.invalidate()
 					})
-				}
+				})
 			}
 		})
 	}
 	// The sides scroll together, or each on its own, while they stand
 	// side by side.
 	if v.split && a.settings.DiffAlignedRows {
-		if button(iconSyncScroll, locales.DiffSyncScrollMenu(), a.settings.DiffSyncScroll).Clicked() {
+		button(iconSyncScroll, locales.DiffSyncScrollMenu(), a.settings.DiffSyncScroll).OnClick(func() {
 			a.post(func() { a.setDiffSync(v, !a.settings.DiffSyncScroll) })
-		}
+		})
 	}
 	if v.swappable() {
-		if button(iconSwap, locales.DiffSwapSides(), false).Clicked() {
+		button(iconSwap, locales.DiffSwapSides(), false).OnClick(func() {
 			a.post(func() { a.swapSides(v) })
-		}
+		})
 	}
 	// Editing the working tree side of the file of the chosen row, which
 	// the I key does too.
@@ -3113,7 +3112,7 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 		} else {
 			b.Tooltip(locales.DiffEditTip())
 		}
-		if b.Clicked() {
+		b.OnClick(func() {
 			a.post(func() {
 				a.diffAction(v, func() {
 					if a.diffEditEnabled(v, f) {
@@ -3128,11 +3127,11 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 					a.beginDiffEdit(v, v.focusRow())
 				})
 			})
-		}
+		})
 	}
 	act(iconOpenFile, locales.DiffOpenFile(), func() { a.openDiffFile(v) })
 	if v.viewW >= diffCountWide {
-		a.diffCount(c, v)
+		a.diffCount(v)
 	}
 }
 
@@ -3151,7 +3150,7 @@ const (
 // diffCount shows how many differences a diff has, at the end of its
 // toolbar, once every file of it is read: as wide as the count of the
 // most, in tabular digits, so that nothing moves as it changes.
-func (a *app) diffCount(c *ui.Context, v *diffView) {
+func (a *app) diffCount(v *diffView) {
 	n, all := 0, true
 	for _, f := range v.files {
 		all = all && f.loaded
@@ -3161,9 +3160,8 @@ func (a *app) diffCount(c *ui.Context, v *diffView) {
 	if all && len(v.files) > 0 {
 		text = locales.DiffCount(n)
 	}
-	w, _ := c.MeasureText(0, ui.Span{Text: locales.DiffCount(9999), Size: diffToolbarSize, Features: "tnum"})
-	ui.Text(c, text).FontSize(diffToolbarSize).FontFeatures("tnum").TextColor(a.pal.muted).SingleLine().
-		Width(float32(math.Ceil(float64(w)))).TextAlign(ui.End).Margin(0, 4, 0, 6).Shrink(0)
+	w, _ := spanSize(ui.Span{Text: locales.DiffCount(9999), Style: style.Of(style.FontSize(diffToolbarSize), style.FontFeatures("tnum"))})
+	ui.Text(text).Style(style.FontSize(diffToolbarSize), style.FontFeatures("tnum"), style.TextColor(a.pal.muted), style.SingleLine(true), style.Width(float32(math.Ceil(float64(w)))), style.TextAlign(style.End), style.Margin(0, 4, 0, 6), style.NoShrink(true))
 }
 
 // swappable reports whether a diff's sides can trade places: those of

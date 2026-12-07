@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	mygostyle "github.com/egoist/mygo/style"
 	east "github.com/yuin/goldmark/extension/ast"
 )
 
@@ -249,17 +249,17 @@ var markdownHTMLBlocks = map[string]bool{
 
 // markdownAligned is how a block of HTML aligns its text, by its align,
 // or else as the block it is in does.
-func markdownAligned(t markdownTag, outer ui.Align) ui.Align {
+func markdownAligned(t markdownTag, outer mygostyle.Alignment) mygostyle.Alignment {
 	if t.name == "center" {
-		return ui.Center
+		return mygostyle.Center
 	}
 	switch strings.ToLower(strings.TrimSpace(t.attrs["align"])) {
 	case "center", "middle":
-		return ui.Center
+		return mygostyle.Center
 	case "right":
-		return ui.End
+		return mygostyle.End
 	case "left", "justify":
-		return ui.Start
+		return mygostyle.Start
 	}
 	return outer
 }
@@ -267,7 +267,7 @@ func markdownAligned(t markdownTag, outer ui.Align) ui.Align {
 // markdownBox is a block of HTML open, and how it aligns its text.
 type markdownBox struct {
 	name  string
-	align ui.Align
+	align mygostyle.Alignment
 }
 
 // markdownHTMLList is a list of HTML open, <ul> or <ol>: the number of
@@ -340,9 +340,9 @@ type markdownHTML struct {
 	rows   func([]markdownBlock)
 }
 
-func (h *markdownHTML) align() ui.Align {
+func (h *markdownHTML) align() mygostyle.Alignment {
 	if len(h.boxes) == 0 {
-		return ui.Start
+		return mygostyle.Start
 	}
 	return h.boxes[len(h.boxes)-1].align
 }
@@ -762,7 +762,7 @@ func (h *markdownHTML) endTable() {
 	h.table = nil
 	if len(t.caption) > 0 {
 		c := t.base
-		c.kind, c.align, c.runs = markdownParagraph, ui.Center, t.caption
+		c.kind, c.align, c.runs = markdownParagraph, mygostyle.Center, t.caption
 		h.emit(c)
 	}
 	cols := 0

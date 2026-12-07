@@ -48,7 +48,7 @@ func wheelTo(hs *harness, d *editor, x, y float32, down bool, each func()) {
 	}
 	for range 400 {
 		was := d.vscroll.Y
-		hs.tt.Scroll(x, y, 0, dy)
+		hs.tt.Scroll(ui.Point{X: x, Y: y}, 0, dy)
 		step(hs.tt)
 		step(hs.tt)
 		if each != nil {
@@ -84,7 +84,7 @@ func wheelToShow(t *testing.T, hs *harness, x float32, view ui.Rect, table *live
 		default:
 			dy = -120
 		}
-		hs.tt.Scroll(x, view.Y+view.H/2, 0, dy)
+		hs.tt.Scroll(ui.Point{X: x, Y: view.Y + view.H/2}, 0, dy)
 		hs.settle()
 	}
 	t.Fatalf("the wheel does not bring %q into view %v: last at %v, the table at %v", s, view, r, table.at)
@@ -156,7 +156,7 @@ func TestLiveTableLong(t *testing.T) {
 	}
 	// Back to the last row: it edits, and Return there adds a row that
 	// shows, which undo takes back.
-	hs.tt.Scroll(x, y, 0, -400)
+	hs.tt.Scroll(ui.Point{X: x, Y: y}, 0, -400)
 	hs.settle()
 	if err := hs.tt.Click("item 399"); err != nil {
 		t.Fatal(err)
@@ -179,7 +179,7 @@ func TestLiveTableLong(t *testing.T) {
 	// Back to the top: the first row edits, and the cell the keys move
 	// to, past the view, shows.
 	wheelTo(hs, d, x, y, false, nil)
-	hs.tt.Scroll(x, y, 0, lv.at.Y-view.Y-view.H/2)
+	hs.tt.Scroll(ui.Point{X: x, Y: y}, 0, lv.at.Y-view.Y-view.H/2)
 	hs.settle()
 	if err := hs.tt.Click("item 0"); err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestLiveTableLong(t *testing.T) {
 	}
 	// Narrower, the rows wrap anew: the table is as high as they are,
 	// and the cell still edited.
-	hs.tt.SetSize(760, 700)
+	hs.tt.Resize(760, 700)
 	hs.settle()
 	hs.settle()
 	sum = 0
@@ -222,7 +222,7 @@ func TestLiveTableLong(t *testing.T) {
 	// Split: the right column at the end of the table, the left at its
 	// top, each builds its own rows and edits its own cell. Narrow, the
 	// rows wrap, higher than a row is taken to be before it is built.
-	hs.tt.SetSize(1000, 800)
+	hs.tt.Resize(1000, 800)
 	hs.settle()
 	a.splitRight()
 	right := a.activeEditor()
@@ -270,7 +270,7 @@ func TestLiveTableLong(t *testing.T) {
 // over the input it scrolls the input, not the text.
 func TestLiveTableWheel(t *testing.T) {
 	hs := newHarness(t, true)
-	hs.tt.SetSize(1200, 800)
+	hs.tt.Resize(1200, 800)
 	var src strings.Builder
 	src.WriteString(strings.Repeat("A paragraph of text above the table.\n\n", 12))
 	src.WriteString("| Name | Site |\n| --- | --- |\n")
@@ -284,7 +284,7 @@ func TestLiveTableWheel(t *testing.T) {
 	wheel := func(what string, r ui.Rect, x, dx, dy float32, want float32) {
 		t.Helper()
 		was := d.vscroll.Y
-		hs.tt.Scroll(x, r.Y+r.H/2, dx, dy)
+		hs.tt.Scroll(ui.Point{X: x, Y: r.Y + r.H/2}, dx, dy)
 		hs.settle()
 		if got := d.vscroll.Y - was; math.Abs(float64(got-want)) > 0.5 {
 			t.Fatalf("the wheel over %s at %v scrolled the text by %v, not %v", what, r, got, want)
@@ -307,7 +307,7 @@ func TestLiveTableWheel(t *testing.T) {
 	wheel("a link in a cell", r, r.X+r.W/2, 0, -40, -40)
 
 	r = find("row 11")
-	hs.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	hs.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	hs.settle()
 	cell := &d.liveCell
 	if !cell.on || cell.row != 12 || !cellFocused(hs, d) {

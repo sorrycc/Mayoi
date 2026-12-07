@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+
 	"io"
 	"mayoi/internal/agents"
 	"mayoi/internal/keymap"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	mtransfer "github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -32,8 +34,8 @@ type session struct {
 	// prompt is what goes to the agent once one starts in the terminal,
 	// as Work on Issue hands it, and promptOf what it is of, as "#12".
 	prompt, promptOf string
-	view             ui.Handle // its view, which takes the keyboard
-	tab              *colTab   // the tab that shows it, nil for one of the panel
+	view             ui.Element // its view, which takes the keyboard
+	tab              *colTab    // the tab that shows it, nil for one of the panel
 	// lost is set while a terminal of a host waits for the connection
 	// that ended it, to start again.
 	lost bool
@@ -72,8 +74,14 @@ type session struct {
 	findOpen  bool
 	findQuery string
 	found     terminal.SearchStatus
-	findInput ui.Handle
-	findShook time.Time
+	findInput ui.Element
+	// findField is the field of the find bar, findSelectAll asks for it
+	// to take the keyboard, its text chosen, and findNone tells the query
+	// found nothing.
+	findField     *ui.TextInputElement
+	findSelectAll bool
+	findNone      bool
+	findShook     time.Time
 	// status is what its programs say they do (OSC 7501), statusSince
 	// when the record most in need of the user last changed, and
 	// statusFrom the state that record was in before.
@@ -627,9 +635,9 @@ func (a *app) panelMenu(m *ui.Menu) {
 			{locales.PanelLeft(), "left", "left"},
 			{locales.PanelRight(), "right", "right"},
 		} {
-			if m.Item(pos.label).Checked(a.panelSide() == pos.side).Chosen() {
+			m.Item(pos.label).Checked(a.panelSide() == pos.side).OnClick(func() {
 				a.post(func() { a.setPanelPosition(pos.id) })
-			}
+			})
 		}
 	})
 	m.Separator()
@@ -637,29 +645,21 @@ func (a *app) panelMenu(m *ui.Menu) {
 	if a.panelMax {
 		label = locales.PanelRestore()
 	}
-	if m.Item(label).Chosen() {
+	m.Item(label).OnClick(func() {
 		a.post(func() { a.panelMax = !a.panelMax })
-	}
-	if m.Item(locales.PanelHide()).Chosen() {
+	})
+	m.Item(locales.PanelHide()).OnClick(func() {
 		a.post(a.hidePanel)
-	}
+	})
 }
 
 // panel is the terminal panel: a header of its terminals and its tools,
 // and the terminal shown. A terminal dragged from a tab is dropped on it,
 // and a file dragged from the sidebar types its path.
-func (a *app) panel(c *ui.Context) {
-	p := a.pal
-	terms := a.panelTerms()
-	// MyGo's scroll bar takes the thumb's width plus six DIPs for its
-	// track. Keep that whole hit area below overflowing chips; a strip
-	// that fits needs no extra space.
-	scrollbarH := float32(0)
-	if a.panelScroll.MaxX > 0.5 {
-		scrollbarH = c.Theme().ScrollbarWidth + 6
-	}
-	box := ui.Column(c).Fill().Background(p.panel)
-	if it, ok := ui.Drop[dragItem](box); ok {
+func (a *app) panel() {
+	key := fmt.Sprintf("panel-%p", a)
+	box := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(follow(func() style.Color { return a.pal.panel })))
+	box.OnDrop(func(it dragItem, _ ui.Point) {
 		switch s := a.panelTerm; {
 		case it.tab != nil && it.tab.term != nil && a.owns(it):
 			a.post(func() { a.terminalToPanel(it.tab.term) })
@@ -670,8 +670,53 @@ func (a *app) panel(c *ui.Context) {
 			// Issues and pull requests of the GitHub view type their links.
 			a.post(func() { a.pasteLinks(s, it.link) })
 		}
+	})
+	box.Children(func() {
+		live(func() { a.panelHead(box, key) })
+		term := ui.Box().Style(style.Grow(1))
+		// Files from another app type their paths into the terminal shown.
+		term.OnFileDrop(func(paths []string) {
+			if s := a.panelTerm; s != nil {
+				paths = slices.Clone(paths)
+				a.post(func() { a.pastePaths(s, paths) })
+			}
+		})
+		term.Children(func() {
+			liveOn(func() *session { return a.panelTerm }, func(s *session) {
+				if s == nil {
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Button(locales.CmdViewNewTerminal()).OnClick(func() {
+							a.newTerminal()
+						})
+					})
+					return
+				}
+				a.terminalView(s)
+			})
+			live(func() {
+				s := a.panelTerm
+				over, _ := a.dragOver(box, key)
+				if over.tab != nil && over.tab.term != nil || over.link != nil && s != nil && a.owns(over) || s != nil && filesOver(term, key+"-files") {
+					a.dropMark()
+				}
+			})
+		})
+	})
+}
+
+// panelHead is the head of the terminal panel of box, the element of key:
+// its title, its terminals as chips, and its tools.
+func (a *app) panelHead(box ui.Element, key string) {
+	c := ui.Current()
+	p := a.pal
+	terms := a.panelTerms()
+	// MyGo's scroll bar takes the thumb's width plus six DIPs for its
+	// track. Keep that whole hit area below overflowing chips; a strip
+	// that fits needs no extra space.
+	scrollbarH := float32(0)
+	if a.panelScroll.MaxX > 0.5 {
+		scrollbarH = c.Theme().ScrollbarWidth + 6
 	}
-	over, _ := a.dragOver(box)
 	// A panel at a side, dragged narrow, leaves out its title so that
 	// its terminals and its tools keep their room.
 	width := box.Bounds().W
@@ -680,122 +725,96 @@ func (a *app) panel(c *ui.Context) {
 		titles.WriteString(s.label())
 		titles.WriteByte(0)
 	}
-	windowWidth, _ := c.Size()
+	windowWidth := c.Size().Peek().Width
 	layout := panelHeaderLayout{windowWidth, width, a.panelSide(), titles.String(), c.Theme().Font}
 	if layout != a.panelLayout {
 		a.panelLayout = layout
-		c.AnimationFrame()
+		animationFrame()
 	}
 	titled := a.panelSide() == "bottom" || width == 0 || width >= panelTitleW
-	box.Children(func() {
-		head := ui.Row(c).Height(panelHeadH+scrollbarH).Padding(0, 8, 0, 14).Gap(4).AlignItems(ui.Center)
-		head.ContextMenu(a.panelMenu)
-		head.Children(func() {
-			if titled {
-				ui.Column(c).Height(panelHeadH).Margin(0, 0, scrollbarH, 0).Justify(ui.Center).Children(func() {
-					size, spacing := p.titleLook(11, 0.7)
-					ui.Text(c, p.title(locales.TabTerminal())).FontSize(size).FontWeight(600).LetterSpacing(spacing).TextColor(p.text)
-					ui.Box(c).Absolute().Bottom(0).Left(0).Right(0).Height(1.5).Background(p.accent)
-				})
-				ui.Box(c).Width(10)
-			}
-			// The terminals, as chips: a click shows one, and dragging one
-			// to a column makes a tab of it.
-			ui.ScrollHorizontal(c.Key("terms")).TrackScroll(&a.panelScroll).Grow(1).Height(panelHeadH+scrollbarH).Padding(0, 0, scrollbarH, 0).Children(func() {
-				ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-					for i, s := range terms {
-						chip := ui.ButtonBase(c.Key(s.id)).Padding(3, 8).Gap(6).Radius(5).AlignItems(ui.Center).Label(s.label()).
-							Drag(dragItem{term: s}).Transition(tabMotion)
-						if chip.Dragging() {
-							a.dragNow = true
-						}
-						on := s == a.panelTerm
-						under := p.panel
-						if on {
-							chip.Background(p.active)
-							under = p.active.Over(p.panel)
-						} else if chip.Hovered() {
-							chip.Background(p.hover)
-							under = p.hover.Over(p.panel)
-						}
-						chip.Children(func() {
-							a.termIcon(c, s, 12, p.muted, under)
-							col := p.muted
-							if on {
-								col = p.text
-							}
-							ui.Text(c, fmt.Sprintf("%d: %s", i+1, s.label())).FontSize(12).TextColor(col).SingleLine().MaxWidth(180)
-						})
-						if chip.Clicked() {
-							a.panelTerm = s
-							a.focusTerminal()
-						}
-						chip.ContextMenu(func(m *ui.Menu) {
-							if m.Item(locales.TermMoveLockedRight()).Chosen() {
-								a.post(func() { a.terminalToLockedRight(s) })
-							}
-							if m.Item(locales.TermMoveEditorArea()).Chosen() {
-								a.post(func() { a.terminalToColumn(s, a.column(), a.column().active+1) })
-							}
-							if m.Item(locales.TermRename()).Chosen() {
-								a.post(func() { a.askRenameTerminal(s) })
-							}
-							a.hcMenu(m, s)
-							if m.Item(locales.TermKill()).Chosen() {
-								a.post(func() { a.killTerminalAsking(s) })
-							}
-						})
-					}
-				})
+	head := ui.Row().Style(style.Height(panelHeadH+scrollbarH), style.Padding(0, 8, 0, 14), style.Gap(4), style.Align(style.Center), style.NoShrink(true))
+	head.ContextMenu(a.panelMenu)
+	head.Children(func() {
+		if titled {
+			ui.Column().Style(style.Height(panelHeadH), style.Margin(0, 0, scrollbarH, 0), style.Justify(style.Center)).Children(func() {
+				size, spacing := p.titleLook(11, 0.7)
+				ui.Text(p.title(locales.TabTerminal())).Style(style.FontSize(size), style.FontWeight(600), style.LetterSpacing(spacing), style.TextColor(p.text))
+				ui.Box().Style(style.Position(style.Absolute), style.Bottom(0), style.Left(0), style.Right(0), style.Height(1.5), style.Background(p.accent))
 			})
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(0, 0, scrollbarH, 0).Children(func() {
-				if a.iconButton(c, iconPlus, a.withKey(locales.CmdViewNewTerminal(), "view.newTerminal"), false).Clicked() {
-					a.newTerminal()
-				}
-				if s := a.panelTerm; s != nil {
-					if a.iconButton(c, iconToEditor, locales.TermMoveToEditor(), false).Clicked() {
-						a.post(func() { a.terminalToColumn(s, a.column(), a.column().active+1) })
+			ui.Box().Style(style.Width(10))
+		}
+		// The terminals, as chips: a click shows one, and dragging one to
+		// a column makes a tab of it.
+		ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Height(panelHeadH+scrollbarH), style.Padding(0, 0, scrollbarH, 0)).Key("terms").TrackScroll(a.panelScroll.bound()).Children(func() {
+			ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+				for i, s := range terms {
+					chip := ui.ButtonBase().Key(s.id).Style(style.Padding(3, 8), style.Gap(6), style.Radius(5), style.Align(style.Center)).Label(s.label()).
+						Drag(dragItem{term: s}).Style(tabMotion)
+					if dragging(chip, fmt.Sprintf("panel-chip-%p", s)) {
+						a.dragNow = true
 					}
-					if a.iconButton(c, iconTrash, locales.TermKill(), false).Clicked() {
-						a.post(func() { a.killTerminalAsking(s) })
+					on := s == a.panelTerm
+					under := p.panel
+					if on {
+						chip.Style(style.Background(p.active))
+						under = p.active.Over(p.panel)
+					} else if hovered(chip, fmt.Sprintf("panel-chip-%p", s)) {
+						chip.Style(style.Background(p.hover))
+						under = p.hover.Over(p.panel)
 					}
-				}
-				icon, label := iconMaximize, locales.PanelMaximize()
-				if a.panelMax {
-					icon, label = iconMinimize, locales.PanelRestore()
-				}
-				if a.iconButton(c, icon, label, false).Clicked() {
-					a.panelMax = !a.panelMax
-				}
-				if a.iconButton(c, iconX, locales.PanelHide(), false).Clicked() {
-					a.hidePanel()
+					chip.Children(func() {
+						a.termIcon(s, 12, p.muted, under)
+						col := p.muted
+						if on {
+							col = p.text
+						}
+						ui.Text(fmt.Sprintf("%d: %s", i+1, s.label())).Style(style.FontSize(12), style.TextColor(col), style.SingleLine(true), style.MaxWidth(180))
+					})
+					chip.OnClick(func() {
+						a.panelTerm = s
+						a.focusTerminal()
+					})
+					chip.ContextMenu(func(m *ui.Menu) {
+						m.Item(locales.TermMoveLockedRight()).OnClick(func() {
+							a.post(func() { a.terminalToLockedRight(s) })
+						})
+						m.Item(locales.TermMoveEditorArea()).OnClick(func() {
+							a.post(func() { a.terminalToColumn(s, a.column(), a.column().active+1) })
+						})
+						m.Item(locales.TermRename()).OnClick(func() {
+							a.post(func() { a.askRenameTerminal(s) })
+						})
+						a.hcMenu(m, s)
+						m.Item(locales.TermKill()).OnClick(func() {
+							a.post(func() { a.killTerminalAsking(s) })
+						})
+					})
 				}
 			})
 		})
-		term := ui.Box(c).Grow(1)
-		// Files from another app type their paths into the terminal shown.
-		filesOver := false
-		if s := a.panelTerm; s != nil {
-			if paths := term.DroppedFiles(); paths != nil {
-				paths = slices.Clone(paths)
-				a.post(func() { a.pastePaths(s, paths) })
-			}
-			filesOver = term.FileDragOver()
-		}
-		term.Children(func() {
-			s := a.panelTerm
-			if s == nil {
-				ui.Column(c).Fill().Center().Children(func() {
-					if ui.Button(c, locales.CmdViewNewTerminal()).Clicked() {
-						a.newTerminal()
-					}
+		ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Margin(0, 0, scrollbarH, 0)).Children(func() {
+			a.iconButton(iconPlus, a.withKey(locales.CmdViewNewTerminal(), "view.newTerminal"), false).OnClick(func() {
+				a.newTerminal()
+			})
+			if s := a.panelTerm; s != nil {
+				a.iconButton(iconToEditor, locales.TermMoveToEditor(), false).OnClick(func() {
+					a.post(func() { a.terminalToColumn(s, a.column(), a.column().active+1) })
 				})
-			} else {
-				a.terminalView(c, s)
+				a.iconButton(iconTrash, locales.TermKill(), false).OnClick(func() {
+					a.post(func() { a.killTerminalAsking(s) })
+				})
 			}
-			if over.tab != nil && over.tab.term != nil || over.link != nil && s != nil && a.owns(over) || filesOver {
-				a.dropMark(c)
+			icon, label := iconMaximize, locales.PanelMaximize()
+			if a.panelMax {
+				icon, label = iconMinimize, locales.PanelRestore()
 			}
+			a.iconButton(icon, label, false).OnClick(func() {
+				a.panelMax = !a.panelMax
+				a.invalidate()
+			})
+			a.iconButton(iconX, locales.PanelHide(), false).OnClick(func() {
+				a.hidePanel()
+			})
 		})
 	})
 }
@@ -803,19 +822,21 @@ func (a *app) panel(c *ui.Context) {
 // terminalView shows a terminal, in the panel or in a tab: faded while it
 // waits for its connection or its machine, as what it shows may be old,
 // or while its shell starts, which it shows once attached.
-func (a *app) terminalView(c *ui.Context, s *session) {
-	ui.Box(c).Fill().Padding(2, 4, 4, 14).Background(a.pal.panel).Children(func() {
-		v := terminal.View(c.Key(s.id), s.term).Fill().Bind(&s.view)
-		shown := float32(1)
-		if s.lost || s.hcStarting {
-			shown = 0.55
-		}
-		if o := v.Animate("shown", shown, 220*time.Millisecond); o < 1 {
-			v.Opacity(o)
-		}
-		a.waitPill(c, s)
-		a.terminalPrompt(c, s)
-		a.termFindView(c, s)
+func (a *app) terminalView(s *session) {
+	ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(2, 4, 4, 14), style.Background(follow(func() style.Color { return a.pal.panel }))).Children(func() {
+		shown := ui.AnimateTo(func() float32 {
+			tick()
+			if s.lost || s.hcStarting {
+				return 0.55
+			}
+			return 1
+		}, ui.Animation{Duration: motionShow, Ease: ui.EaseOut})
+		terminal.View(s.term).Key(s.id).Style(style.Width(style.Fill), style.Height(style.Fill), style.Opacity(shown.Get)).Ref(&s.view)
+		live(func() {
+			a.waitPill(s)
+			a.terminalPrompt(s)
+		})
+		a.termFindView(s)
 	})
 }
 

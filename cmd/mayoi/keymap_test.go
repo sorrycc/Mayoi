@@ -56,8 +56,8 @@ func TestKeymapChordInEditor(t *testing.T) {
 		t.Errorf("the status bar does not wait for the chord: %q", tt.Texts())
 	}
 	// The keys of the chord come with their text, which types nothing.
-	tt.TypeKey(0, ui.KeyE, "e")
-	tt.TypeKey(0, ui.KeyS, "s")
+	tt.Key(0, ui.KeyE)
+	tt.Key(0, ui.KeyS)
 	hs.settle()
 	if got := d.buf.String(); got != "apple\nfig\npear" {
 		t.Fatalf("sorted %q", got)
@@ -90,7 +90,7 @@ func TestKeymapInTextField(t *testing.T) {
 	hs.settle()
 	tt.Type("ma")
 	tt.Key(ui.Ctrl, ui.KeyPeriod)
-	tt.TypeKey(0, ui.KeyX, "x")
+	tt.Key(0, ui.KeyX)
 	hs.settle()
 	if a.quick.query != "ma" {
 		t.Errorf("the chord typed in quick open: %q", a.quick.query)
@@ -98,7 +98,7 @@ func TestKeymapInTextField(t *testing.T) {
 	// A chord there runs too.
 	a.window.SidebarView = "git"
 	tt.Key(ui.Ctrl, ui.KeyPeriod)
-	tt.TypeKey(0, ui.Key1, "1")
+	tt.Key(0, ui.Key1)
 	hs.settle()
 	if a.quick.query != "ma" || a.window.SidebarView != "" {
 		t.Errorf("ctrl+. 1 in quick open: query %q, sidebar %q", a.quick.query, a.window.SidebarView)
@@ -153,7 +153,7 @@ func TestKeymapExplorerKeys(t *testing.T) {
 	// d in the editor types.
 	a.focusColumn()
 	hs.settle()
-	tt.TypeKey(0, ui.KeyD, "d")
+	tt.Key(0, ui.KeyD)
 	hs.settle()
 	if _, err := os.Stat(hs.path("go.mod")); err != nil {
 		t.Fatal("d in the editor trashed the file")
@@ -163,7 +163,7 @@ func TestKeymapExplorerKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	hs.settle()
-	tt.TypeKey(0, ui.KeyD, "d")
+	tt.Key(0, ui.KeyD)
 	hs.settle()
 	if !slices.Contains(hs.h.trashed, hs.path("go.mod")) {
 		t.Errorf("d in the explorer: trashed %q", hs.h.trashed)
@@ -277,7 +277,7 @@ func TestKeymapChordTypesNothingAndLetsGo(t *testing.T) {
 	// ctrl+. 1 from the editor: the Explorer, and no 1 typed.
 	a.window.SidebarView = "git"
 	tt.Key(ui.Ctrl, ui.KeyPeriod)
-	tt.TypeKey(0, ui.Key1, "1")
+	tt.Key(0, ui.Key1)
 	hs.settle()
 	if d.buf.String() != before || a.window.SidebarView != "" {
 		t.Fatalf("ctrl+. 1: text %q, sidebar %q", d.buf.String(), a.window.SidebarView)
@@ -311,7 +311,7 @@ func TestKeymapCommandShortcutWithoutKeyUp(t *testing.T) {
 	expectSpans(t, d, [2]int{0, 3}, [2]int{4, 7}, [2]int{8, 11})
 
 	hs.tt.HoldModifiers(0)
-	hs.tt.TypeKey(0, ui.KeyX, "x")
+	hs.tt.Key(0, ui.KeyX)
 	hs.settle()
 	expectText(t, d, "x x x\nspare")
 }

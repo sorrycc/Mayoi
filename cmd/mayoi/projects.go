@@ -26,6 +26,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
@@ -49,15 +50,18 @@ type frame struct {
 	// one it shows.
 	tabs   []*desktop
 	active *desktop
-	// services are the window's, which the projects it does not show post
-	// to, once it has drawn.
-	services    ui.Services
-	hasServices bool
+	// ctx is the window's, which the projects it does not show use, once
+	// it has drawn.
+	ctx *ui.Context
 	// life is how far the window is along closing: closing once the
 	// changes of its projects are settled, or once they moved to another.
 	life lifecycle
-	// shown is the project the window built last.
-	shown *desktop
+	// shown is the project the window built last, and switched tells it
+	// was another the frame before; root is the element of the one it
+	// shows.
+	shown    *desktop
+	switched bool
+	root     ui.Element
 	// hoverOn is the project whose square a tab of another has been
 	// dragged over since hoverSince, which shows once it rests there for
 	// railHoverSwitch; hoverWake is set while a frame is asked for then.
@@ -195,15 +199,41 @@ func (f *frame) beforeClose() bool {
 	return false
 }
 
-// view builds the project the window shows. Those it does not show run
-// what was posted to them, as a terminal's new title, and are built
-// anew as they show again.
-func (f *frame) view(c *ui.Context) {
-	f.services, f.hasServices = c.Services(), true
+// view builds the project the window shows, made anew as the window
+// shows another. Those it does not show run what was posted to them, as a
+// terminal's new title, before each frame, and are built anew as they show
+// again.
+func (f *frame) view() {
+	c := ui.Current()
+	f.ctx = c
+	addFrameCtx(c)
+	ui.AfterInput(requestFrame)
+	onFrame(f, f.beforeFrame, f.afterFrame)
+	ui.OnCleanup(func() {
+		dropFrameCtx(c)
+		offFrame(f)
+	})
+	f.beforeFrame()
+	liveOn(func() *desktop { return f.active }, func(h *desktop) {
+		if h == nil {
+			return
+		}
+		// Each project's elements are its own, as its tabs are numbered as
+		// another's are.
+		a := h.a
+		root := ui.Column().Key(fmt.Sprintf("project-%d", a.window.ID)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
+		f.root = root
+		root.Children(func() { a.view() })
+	})
+}
+
+// beforeFrame parks the project shown before as another shows, and runs
+// what was posted to those the window does not show.
+func (f *frame) beforeFrame() {
 	// The project shown before goes out of sight now, rather than as
 	// another was chosen: the rest of its frame built it still.
-	switched := f.shown != f.active
-	if old := f.shown; switched {
+	f.switched = f.shown != f.active
+	if old := f.shown; f.switched {
 		if old != nil && slices.Contains(f.tabs, old) {
 			old.a.park()
 		}
@@ -211,7 +241,7 @@ func (f *frame) view(c *ui.Context) {
 	}
 	for _, h := range slices.Clone(f.tabs) {
 		if h != f.active && h.a.started {
-			h.a.setServices(f.services)
+			h.a.setServices(f.ctx)
 			h.a.drain()
 		}
 	}
@@ -219,22 +249,27 @@ func (f *frame) view(c *ui.Context) {
 	if h == nil {
 		return
 	}
-	// Each project's elements are its own, as its tabs are numbered as
-	// another's are.
 	a := h.a
 	a.dragSeen = false
-	root := ui.Column(c.Key(fmt.Sprintf("project-%d", a.window.ID))).Fill()
-	// A tab carried in from another project shows where it would drop
-	// until the drag ends, as nothing here sees it any more: from the
-	// frame after it shows, the first to have its elements under the
-	// pointer.
-	_, over := a.dragOver(root)
 	// What another project changed of the sidebar shows here, and what
 	// this one changes, there.
 	f.m.shareSidebar(a)
-	root.Children(func() { a.view(c) })
+}
+
+// afterFrame takes back the tab carried in from another project once
+// the drag has left, as nothing here sees it any more.
+func (f *frame) afterFrame() {
+	h := f.active
+	if h == nil {
+		return
+	}
+	a := h.a
 	f.m.shareSidebar(a)
-	if a.carried != nil && !over && !a.dragSeen && !switched {
+	// A tab carried in from another project shows where it would drop
+	// until the drag ends: from the frame after it shows, the first to
+	// have its elements under the pointer.
+	_, over := a.dragOver(f.root, fmt.Sprintf("project-%p", a))
+	if a.carried != nil && !over && !a.dragSeen && !f.switched {
 		a.carried = nil
 		a.invalidate()
 	}
@@ -244,9 +279,9 @@ func (f *frame) view(c *ui.Context) {
 func (f *frame) add(h *desktop) {
 	h.f = f
 	f.tabs = append(f.tabs, h)
-	h.a.rail = func(c *ui.Context) { f.railView(c, h.a) }
-	if f.hasServices {
-		h.a.setServices(f.services)
+	h.a.rail = func() { f.railView(h.a) }
+	if f.ctx != nil {
+		h.a.setServices(f.ctx)
 	}
 	f.keepRail()
 }
@@ -291,7 +326,7 @@ func (f *frame) activate(h *desktop) {
 			title = "Mayoi"
 		}
 		f.win.SetTitle(title)
-		f.win.Invalidate()
+		requestFrame()
 	}
 	f.m.refreshMenu()
 }
@@ -497,7 +532,7 @@ func (m *mayoi) dropProject(h *desktop) {
 		f.activate(f.tabs[min(i, len(f.tabs)-1)])
 	}
 	f.keepRail()
-	f.win.Invalidate()
+	requestFrame()
 }
 
 // projectTabsChanged gathers the windows into the one in front, as project
@@ -539,7 +574,7 @@ func (m *mayoi) projectTabsChanged() {
 				h.a.park()
 				m.newFrame(h)
 			}
-			f.win.Invalidate()
+			requestFrame()
 		}
 		// Once the new windows have come forward.
 		front.do(front.show)
@@ -556,16 +591,22 @@ func (m *mayoi) projectTabsChanged() {
 // project, files dropped on a square open in its project, and on the
 // rail around them in the one shown, and a picture dragged from the
 // sidebar onto a square shows in it.
-func (f *frame) railView(c *ui.Context, a *app) {
+func (f *frame) railView(a *app) {
+	live(func() { f.railNow(a) })
+}
+
+// railNow is the rail as the frame shows it.
+func (f *frame) railNow(a *app) {
 	if !f.m.s.ProjectTabs {
 		return
 	}
 	p := a.pal
-	rail := ui.Column(c.Key("rail")).Width(railW).Shrink(0).Background(railGround(p)).BorderWidth(0, 1, 0, 0).BorderColor(p.seam())
+	rail := ui.Column().Key("rail").Style(mygostyle.Width(railW), mygostyle.NoShrink(true), mygostyle.Background(railGround(p)), mygostyle.BorderColor(p.seam()), mygostyle.BorderWidth(0, 1, 0, 0))
 	// Past the last square: at the end.
 	f.railDrop(rail, a, nil)
-	_, atEnd := ui.DragOver[railDrag](rail)
-	folders := rail.FileDragOver()
+	key := fmt.Sprintf("rail-%p", f)
+	_, atEnd := dragOverAt[railDrag](rail, key)
+	folders := filesOver(rail, key+"-files")
 	f.railFiles = folders
 	tabs := slices.Clone(f.tabs)
 	names := make([]string, len(tabs))
@@ -574,16 +615,16 @@ func (f *frame) railView(c *ui.Context, a *app) {
 	}
 	labels := railLabels(names)
 	rail.Children(func() {
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Padding(8, 0, 10, 0).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.MinHeight(0)).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(8, 0, 10, 0), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
 				for i, h := range tabs {
-					f.railTab(c, a, h, i, labels[i])
+					f.railTab(a, h, i, labels[i])
 				}
 				if atEnd {
-					ui.Box(c).Size(24, 2).Radius(1).Background(p.accent)
+					ui.Box().Style(mygostyle.Width(24), mygostyle.Height(2)).Style(mygostyle.Radius(1), mygostyle.Background(p.accent))
 				}
-				ui.Box(c).Size(20, 1).Margin(4, 0, 2, 0).Background(p.border)
-				f.railAdd(c, a, folders)
+				ui.Box().Style(mygostyle.Width(20), mygostyle.Height(1)).Style(mygostyle.Margin(4, 0, 2, 0), mygostyle.Background(p.border))
+				f.railAdd(a, folders)
 			})
 		})
 	})
@@ -591,9 +632,9 @@ func (f *frame) railView(c *ui.Context, a *app) {
 
 // railGround is the rail's background: a shade off the sidebar's, as an
 // activity bar is.
-func railGround(p *palette) ui.Color {
+func railGround(p *palette) mygostyle.Color {
 	if p.dark {
-		return mix(p.chrome, ui.RGBA(0, 0, 0, 1), 0.18)
+		return mix(p.chrome, mygostyle.RGBA(0, 0, 0, 1), 0.18)
 	}
 	return mix(p.chrome, p.border, 0.22)
 }
@@ -614,29 +655,30 @@ func (dragItem) railTake() {}
 // the project of before, or the one shown for nil. A picture dragged
 // from the sidebar onto the square of before shows in it.
 func (f *frame) railDrop(e ui.Element, a *app, before *desktop) {
-	var dir string
 	if before == nil {
-		if it, ok := ui.Drop[railDrag](e); ok {
+		e.OnDrop(func(it railDrag, _ ui.Point) {
 			a.post(func() { f.move(it.h, nil) })
-		}
+		})
 	} else {
-		dir = before.a.folder()
-		switch it, _ := ui.Drop[railTake](e); it := it.(type) {
-		case railDrag:
-			a.post(func() { f.move(it.h, before) })
-		case dragItem:
-			switch {
-			case carriable(it.tab):
-				h, copy := before, a.copyDrop
-				a.post(func() { f.carryTab(it.tab, h, copy) })
-			case it.file != nil && isIconFile(it.file.path):
-				a.post(func() { f.setProjectIcon(a, dir, it.file.path) })
+		dir := before.a.folder()
+		e.OnDrop(func(it railTake, _ ui.Point) {
+			switch it := it.(type) {
+			case railDrag:
+				a.post(func() { f.move(it.h, before) })
+			case dragItem:
+				switch {
+				case carriable(it.tab):
+					h, copy := before, a.copyDrop
+					a.post(func() { f.carryTab(it.tab, h, copy) })
+				case it.file != nil && isIconFile(it.file.path):
+					a.post(func() { f.setProjectIcon(a, dir, it.file.path) })
+				}
 			}
-		}
+		})
 	}
-	if paths := e.DroppedFiles(); paths != nil {
+	e.OnFileDrop(func(paths []string) {
 		a.post(func() { f.dropOnRail(a, before, paths) })
-	}
+	})
 }
 
 // dropOnRail opens files dropped from another app on the rail: in the
@@ -708,7 +750,7 @@ func (f *frame) move(h, before *desktop) {
 	f.tabs = slices.Insert(f.tabs, at, h)
 	f.keepRail()
 	if f.win != nil {
-		f.win.Invalidate()
+		requestFrame()
 	}
 }
 
@@ -735,7 +777,8 @@ func railName(dir string) (name, where string) {
 // finished or failed while the project was out of sight, in the color of
 // its state, and, while a program works, a ring turning around it. label is what it shows without a logo,
 // unless the project has a label of its own.
-func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) {
+func (f *frame) railTab(a *app, h *desktop, i int, label string) {
+	c := ui.Current()
 	p := a.pal
 	dir := h.a.folder()
 	name, where := railName(dir)
@@ -750,7 +793,7 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 	// The connection of a remote folder: its badge's color, and what the
 	// tip says of it.
 	var conn string
-	var connCol ui.Color
+	var connCol mygostyle.Color
 	if host := remote.HostOf(dir); host != "" {
 		l := link{}
 		if h.a.conn != nil {
@@ -804,9 +847,10 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 	if dir != "" && h.needsLogoScan(dir, icon) {
 		f.scanProjectLogo(a, h, dir, icon)
 	}
-	b := ui.ButtonBase(c.Key(fmt.Sprintf("project-%d", h.a.window.ID))).Width(railW).Height(railSquare + 4).Shrink(0).
+	key := fmt.Sprintf("project-%p", h)
+	b := ui.ButtonBase().Key(fmt.Sprintf("project-%d", h.a.window.ID)).Style(mygostyle.Width(railW), mygostyle.Height(railSquare+4), mygostyle.NoShrink(true)).
 		Label(name).Description(railDescription(where, work)).Drag(railDrag{h})
-	f.railTip(c, a, b, name, where, keys, dirty, work, alert, h.a.alertState, alertCol, conn, connCol)
+	f.railTip(a, b, name, where, keys, dirty, work, alert, h.a.alertState, alertCol, conn, connCol)
 	f.railDrop(b, a, h)
 	// Another square, or a picture dragged from the sidebar: it would
 	// show on this square. Files from another app would open in this
@@ -814,11 +858,11 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 	// shown, which marks it half as much. A tab of another project would
 	// open in this one, which shows as the drag rests here.
 	over, carry := false, false
-	pic := unit(b.FileDragOver())
+	pic := unit(filesOver(b, key+"-files"))
 	if on && f.railFiles {
 		pic = 0.5
 	}
-	switch it, _ := ui.DragOver[railTake](b); it := it.(type) {
+	switch it, _ := dragOverAt[railTake](b, key); it := it.(type) {
 	case railDrag:
 		over = true
 	case dragItem:
@@ -833,7 +877,7 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 	if !carry && f.hoverOn == h {
 		f.hoverOn = nil
 	}
-	hovered, pressed, dragged := b.Hovered(), b.Pressed(), b.Dragging()
+	hovered, pressed, dragged := hovered(b, key), pressed(b, key), dragging(b, key)
 	pill, fill := float32(0), float32(0.14)
 	switch {
 	case on:
@@ -841,38 +885,38 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 	case hovered:
 		pill, fill = 8, 0.22
 	}
-	pill = b.Animate("pill", pill, 160*time.Millisecond)
-	fill = b.Animate("fill", fill, 120*time.Millisecond)
-	outline := b.Animate("ring", unit(on), 160*time.Millisecond)
+	pill = animate(key+"pill", pill, 160*time.Millisecond)
+	fill = animate(key+"fill", fill, 120*time.Millisecond)
+	outline := animate(key+"ring", unit(on), 160*time.Millisecond)
 	if carry {
 		pic = 1
 	}
-	drop := b.Animate("drop", pic, motionHover)
-	sink := b.Animate("sink", unit(pressed && !dragged), 80*time.Millisecond)
+	drop := animate(key+"drop", pic, motionHover)
+	sink := animate(key+"sink", unit(pressed && !dragged), 80*time.Millisecond)
 	// The ring grows in and out as work starts and stops, following how
 	// far along the work says it is; the dot pops in, fades out in the
 	// color it had, and turns from one state's color to another's.
 	// As it fades, it keeps what it last said, filled when the work
 	// finished; a ring it comes back as starts from what it says then.
 	working := len(work.working) > 0
-	busy := b.AnimateWith("work", unit(working), 240*time.Millisecond, ui.EaseInOut)
+	busy := moveTo(key+"work", unit(working), 240*time.Millisecond, ui.EaseInOut)
 	done := ringDone(h.a, work, time.Now())
 	if busy < 0.01 {
-		b.Jump("done", max(done, 0))
+		jump(key+"done", max(done, 0))
 	}
 	if done >= 0 {
-		done = b.Animate("done", done, progBar)
+		done = animate(key+"done", done, progBar)
 	}
 	// The dot of work that just finished or failed sends out a ring.
 	var flash time.Time
 	if !calm && mark && len(work.blocked) == 0 && (h.a.alertState == terminal.StatusDone || h.a.alertState == terminal.StatusError) {
 		flash = h.a.alertAt
 	}
-	shown := b.AnimateTo("mark", unit(mark), ui.Snappy)
+	shown := animateWith(key+"mark", unit(mark), ui.Snappy)
 	if !mark {
 		markCol = markCol.Alpha(0)
 	}
-	dotCol := b.AnimateColor("markCol", markCol, ui.Animation{Duration: motionMove})
+	dotCol := animateColor(key+"markCol", markCol, ui.Animation{Duration: motionMove})
 	ground := railGround(p)
 	b.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if over {
@@ -896,12 +940,12 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 		}
 		pt.Fill(sq, col.Alpha(fill*alpha), railRadius)
 		if outline > 0.01 {
-			pt.Stroke(sq, col.Alpha(0.75*outline*alpha), railRadius, 1.25)
+			pt.Border(sq, col.Alpha(0.75*outline*alpha), 1.25, railRadius)
 		}
 		if drop > 0.01 {
 			// A picture dropped here would show in it.
 			pt.Fill(sq, p.accent.Alpha(0.14*drop), railRadius)
-			pt.Stroke(ui.Rect{X: sq.X - 2, Y: sq.Y - 2, W: sq.W + 4, H: sq.H + 4}, p.accent.Alpha(drop), railRadius+2, 1.5)
+			pt.Border(ui.Rect{X: sq.X - 2, Y: sq.Y - 2, W: sq.W + 4, H: sq.H + 4}, p.accent.Alpha(drop), 1.5, railRadius+2)
 		}
 		ink := col
 		if !on && !hovered {
@@ -953,46 +997,46 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 		}
 	})
 	b.ContextMenu(func(mn *ui.Menu) {
-		if mn.Item(revealLabel()).Disabled(dir == "" || remote.Is(dir)).Chosen() {
+		mn.Item(revealLabel()).Disabled(dir == "" || remote.Is(dir)).OnClick(func() {
 			a.host.reveal(dir)
-		}
-		if mn.Item(locales.CopyPath()).Disabled(dir == "").Chosen() {
+		})
+		mn.Item(locales.CopyPath()).Disabled(dir == "").OnClick(func() {
 			a.services.WriteClipboard(hostPath(dir))
-		}
+		})
 		mn.Separator()
-		if mn.Item(locales.RailRename()).Disabled(dir == "").Chosen() {
+		mn.Item(locales.RailRename()).Disabled(dir == "").OnClick(func() {
 			a.post(func() { f.askRailLabel(a, dir, name) })
-		}
+		})
 		mn.Submenu(locales.RailColor(), func(mn *ui.Menu) {
-			if mn.Item(locales.RailColorAuto()).Checked(style.Color == "").Chosen() {
+			mn.Item(locales.RailColorAuto()).Checked(style.Color == "").OnClick(func() {
 				f.setTabStyle(dir, func(st *settings.TabStyle) { st.Color = "" })
-			}
+			})
 			mn.Separator()
 			for _, rc := range railColors {
-				if mn.Item(rc.label()).Checked(style.Color == rc.name).Chosen() {
+				mn.Item(rc.label()).Checked(style.Color == rc.name).OnClick(func() {
 					f.setTabStyle(dir, func(st *settings.TabStyle) { st.Color = rc.name })
-				}
+				})
 			}
 		}).Disabled(dir == "")
-		if mn.Item(locales.RailChooseIcon()).Disabled(!f.canSetIcon(dir) || f.active == nil).Chosen() {
+		mn.Item(locales.RailChooseIcon()).Disabled(!f.canSetIcon(dir) || f.active == nil).OnClick(func() {
 			// The project shown takes the answer, as a hidden one's posts
 			// wait for it to show.
 			f.active.chooseIcon(dir, func(path string) { f.setProjectIcon(f.active.a, dir, path) })
-		}
-		if mn.Item(locales.RailResetIcon()).Disabled(style.Icon == "").Chosen() {
+		})
+		mn.Item(locales.RailResetIcon()).Disabled(style.Icon == "").OnClick(func() {
 			f.setTabStyle(dir, func(st *settings.TabStyle) { st.Icon = "" })
-		}
+		})
 		mn.Separator()
-		if mn.Item(locales.CmdFileCloseProject()).Chosen() {
+		mn.Item(locales.CmdFileCloseProject()).OnClick(func() {
 			h.closeProject()
-		}
-		if mn.Item(locales.CloseOtherProjects()).Disabled(len(f.tabs) < 2).Chosen() {
+		})
+		mn.Item(locales.CloseOtherProjects()).Disabled(len(f.tabs) < 2).OnClick(func() {
 			a.post(func() { f.confirmCloseOthers(a, h) })
-		}
+		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		f.activate(h)
-	}
+	})
 }
 
 // ringDone is how much of the ring of a's square is filled, from 0 to 1,
@@ -1014,33 +1058,34 @@ func ringDone(a *app, work railWork, now time.Time) float32 {
 // the keys that show it, how a remote folder's host is connected, in the
 // color of its badge, what its programs that wait and work say, what was
 // asked attention for, and whether it has unsaved changes.
-func (f *frame) railTip(c *ui.Context, a *app, b ui.Element, name, where string, keys []string, dirty bool, work railWork, alert string, alertState terminal.StatusState, alertCol ui.Color, conn string, connCol ui.Color) {
+func (f *frame) railTip(a *app, b ui.Element, name, where string, keys []string, dirty bool, work railWork, alert string, alertState terminal.StatusState, alertCol mygostyle.Color, conn string, connCol mygostyle.Color) {
 	p := a.pal
-	ui.TooltipBase(c, b, func(tip ui.Element) {
-		tip.AttachTo(b, ui.AnchorRight, ui.AnchorLeft).Margin(0, 0, 0, 4)
-		fadeIn(a.floating(c, tip, false)).Padding(8, 10).Radius(8).Gap(3).MaxWidth(360)
+	ui.TooltipBase(b, name, func(tip ui.Element) {
+		fadeIn(a.floating(tip, false)).Style(mygostyle.Padding(8, 10), mygostyle.Radius(8), mygostyle.Gap(3), mygostyle.MaxWidth(360))
 		tip.Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, name).FontSize(12.5).FontWeight(600).TextColor(p.text).SingleLine().Grow(1).MinWidth(0)
+			ui.Row().Style(mygostyle.Gap(10), mygostyle.Align(mygostyle.Center)).Children(func() {
+				ui.Text(name).Style(mygostyle.FontSize(12.5), mygostyle.FontWeight(600), mygostyle.TextColor(p.text), mygostyle.SingleLine(true), mygostyle.Grow(1), mygostyle.MinWidth(0))
 				if keys != nil {
-					a.caps(c, keys)
+					a.caps(keys)
 				}
 			})
-			ui.Text(c, where).FontSize(11.5).TextColor(p.muted)
+			ui.Text(where).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(p.muted))
 			line := func(mark func(), s string, done int) {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
-					ui.Box(c).Size(10, 10).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(mark)
-					ui.Text(c, s).FontSize(11.5).TextColor(p.muted).Grow(1).MinWidth(0)
+				ui.Row().Style(mygostyle.Gap(6), mygostyle.Align(mygostyle.Center), mygostyle.Margin(2, 0, 0, 0)).Children(func() {
+					ui.Box().Style(mygostyle.Width(10), mygostyle.Height(10)).Style(mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(mark)
+					ui.Text(s).Style(mygostyle.FontSize(11.5), mygostyle.TextColor(p.muted), mygostyle.Grow(1), mygostyle.MinWidth(0))
 					if done >= 0 {
-						railTipBar(c, p.accent, float32(min(done, 100))/100)
+						railTipBar(p.accent, float32(min(done, 100))/100)
 					}
 				})
 			}
-			note := func(dot ui.Color, s string) {
-				line(func() { ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0) }, s, -1)
+			note := func(dot mygostyle.Color, s string) {
+				line(func() {
+					ui.Box().Style(mygostyle.Width(6), mygostyle.Height(6)).Style(mygostyle.Radius(3), mygostyle.Background(dot), mygostyle.NoShrink(true))
+				}, s, -1)
 			}
-			glyph := func(icon *ui.SVG, col ui.Color, s string) {
-				line(func() { ui.Icon(c, icon).FontSize(10).TextColor(col) }, s, -1)
+			glyph := func(icon *ui.SVG, col mygostyle.Color, s string) {
+				line(func() { ui.Icon(icon).Style(mygostyle.FontSize(10), mygostyle.TextColor(col)) }, s, -1)
 			}
 			if conn != "" {
 				note(connCol, conn)
@@ -1052,7 +1097,9 @@ func (f *frame) railTip(c *ui.Context, a *app, b ui.Element, name, where string,
 				}
 				switch {
 				case r.State == terminal.StatusWorking:
-					line(func() { ui.Spinner(c).Size(9, 9).TextColor(p.accent) }, railLine(r), r.Progress)
+					line(func() {
+						ui.Spinner().Style(mygostyle.Width(9), mygostyle.Height(9)).Style(mygostyle.TextColor(p.accent))
+					}, railLine(r), r.Progress)
 				case r.Kind == terminal.KindAuth:
 					glyph(iconLock, a.progColor(r.State), railLine(r))
 				default:
@@ -1077,9 +1124,8 @@ func (f *frame) railTip(c *ui.Context, a *app, b ui.Element, name, where string,
 
 // railTipBar is the bar of how far along work is, done of 1, at the end
 // of its line in the tip of a project's square.
-func railTipBar(c *ui.Context, col ui.Color, done float32) {
-	bar := ui.Box(c).Size(28, 3).Shrink(0)
-	done = bar.Animate("done", done, progBar)
+func railTipBar(col mygostyle.Color, done float32) {
+	bar := ui.Box().Style(mygostyle.Width(28), mygostyle.Height(3)).Style(mygostyle.NoShrink(true))
 	bar.Draw(func(pt *ui.Painter, r ui.Rect) {
 		pt.Fill(r, col.Alpha(0.18), r.H/2)
 		pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * done, H: r.H}, col, r.H/2)
@@ -1132,13 +1178,13 @@ var railColors = []railColorName{
 
 // railColor is the color of name in p, false for "" and names that are
 // none of railColors.
-func railColor(p *palette, name string) (ui.Color, bool) {
+func railColor(p *palette, name string) (mygostyle.Color, bool) {
 	for _, rc := range railColors {
 		if rc.name == name {
 			return p.ansi[rc.ansi], true
 		}
 	}
-	return ui.Color{}, false
+	return mygostyle.Color{}, false
 }
 
 // setTabStyle changes the look of the project of dir on the rail, in the
@@ -1156,7 +1202,7 @@ func (f *frame) setTabStyle(dir string, edit func(st *settings.TabStyle)) {
 		f.m.forgetIcon(old)
 	}
 	if f.win != nil {
-		f.win.Invalidate()
+		requestFrame()
 	}
 }
 
@@ -1252,12 +1298,13 @@ func railInitials(name string) (string, []rune) {
 // railAdd is the button after the squares that opens another folder: a
 // square drawn dashed, which fills under the pointer, or as folders are
 // dragged over the rail.
-func (f *frame) railAdd(c *ui.Context, a *app, folders bool) {
+func (f *frame) railAdd(a *app, folders bool) {
 	p := a.pal
-	b := ui.ButtonBase(c.Key("rail-add")).Size(railW, railSquare+4).Shrink(0).Label(locales.CmdFileOpenFolder()).
+	b := ui.ButtonBase().Key("rail-add").Style(mygostyle.Width(railW), mygostyle.Height(railSquare+4)).Style(mygostyle.NoShrink(true)).Label(locales.CmdFileOpenFolder()).
 		Tooltip(a.withKey(locales.CmdFileOpenFolder(), "file.openFolder"))
-	hot := b.Hovered() || folders
-	k := b.Animate("hot", unit(hot), 120*time.Millisecond)
+	key := fmt.Sprintf("rail-add-%p", f)
+	hot := hovered(b, key) || folders
+	k := animate(key, unit(hot), 120*time.Millisecond)
 	b.Draw(func(pt *ui.Painter, r ui.Rect) {
 		sq := ui.Rect{X: r.X + (r.W-railSquare)/2, Y: r.Y + (r.H-railSquare)/2, W: railSquare, H: railSquare}
 		if k > 0.01 {
@@ -1266,13 +1313,13 @@ func (f *frame) railAdd(c *ui.Context, a *app, folders bool) {
 		pt.StrokeDashed(sq, p.faint.Mix(p.accent, k), railRadius, 1)
 	})
 	b.Children(func() {
-		ui.Box(c).Absolute().Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconPlus).FontSize(16).TextColor(p.muted.Mix(p.accent, k))
+		ui.Box().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Justify(mygostyle.Center), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Icon(iconPlus).Style(mygostyle.FontSize(16), mygostyle.TextColor(p.muted.Mix(p.accent, k)))
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.chooseFolder()
-	}
+	})
 }
 
 // confirmCloseOthers asks in a, the app shown, before closing the

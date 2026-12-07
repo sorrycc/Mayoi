@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,7 +29,7 @@ func TestTabRevealsItsFileInTheExplorer(t *testing.T) {
 	a.showSourceControl()
 	a.files.Open.Clear()
 	a.fileRow = -1
-	a.files.List.ScrollTo(0, ui.Start)
+	a.files.List.ScrollTo(0, s.Start)
 	hs.settle()
 	rightClickTab(t, tt, "f79.txt")
 	if err := tt.ChooseMenuItem("Reveal in Explorer"); err != nil {
@@ -65,7 +66,7 @@ func rightClickTab(t *testing.T, tt *ui.Tester, name string) {
 	if !ok {
 		t.Fatalf("no tab %q", name)
 	}
-	tt.RightClickAt(r.X-12, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X - 12, Y: r.Y + r.H/2})
 }
 
 // Rename Active File renames the tab's file, whatever the explorer has

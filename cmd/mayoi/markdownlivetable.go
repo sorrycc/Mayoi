@@ -3,6 +3,7 @@ package main
 import (
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,7 +11,7 @@ import (
 // built, 0 before it was, and the box it was built in.
 type liveRow struct {
 	h   float32
-	box ui.Handle
+	box ui.Element
 }
 
 // liveRowsShown is how far beyond the view, in views, the rows of a table
@@ -25,7 +26,7 @@ const liveRowsShown = 0.5
 // rows, its columns as wide, wherever it is scrolled to. It returns how
 // far the view scrolls for the cell edited, if reveal, to show, and
 // whether its row shows whole.
-func (a *app) liveTableRows(c *ui.Context, lv *liveView, y, viewH, width float32, font ui.Font, cell int, reveal bool) (shift float32, shown bool) {
+func (a *app) liveTableRows(lv *liveView, y, viewH, width float32, font ui.Font, cell int, reveal bool) (shift float32, shown bool) {
 	m := lv.v.markdown
 	n := len(m.blocks)
 	size, lh := a.settings.FontSize, a.settings.LineHeight
@@ -37,7 +38,7 @@ func (a *app) liveTableRows(c *ui.Context, lv *liveView, y, viewH, width float32
 			// Not for less than a pixel, as a row laid out again at
 			// another place comes out a little more or less: its room in
 			// the text area would change, which lays its line out again.
-			if got := lv.rows[i].box.Bounds(c).H; got > 0 && max(got-lv.rows[i].h, lv.rows[i].h-got) >= 0.5 {
+			if got := lv.rows[i].box.Bounds().H; got > 0 && max(got-lv.rows[i].h, lv.rows[i].h-got) >= 0.5 {
 				lv.rows[i].h = got
 			}
 		}
@@ -97,16 +98,16 @@ func (a *app) liveTableRows(c *ui.Context, lv *liveView, y, viewH, width float32
 			continue
 		}
 		if room > 0 {
-			ui.Box(c).WidthPercent(100).Height(room)
+			ui.Box().Style(s.Width(s.Percent(100)), s.Height(room))
 			room = 0
 		}
 		lv.built = append(lv.built, i)
-		ui.Column(c.Key("live-row:" + strconv.Itoa(i))).WidthPercent(100).Bind(&lv.rows[i].box).Children(func() {
-			a.markdownRow(c, lv.v, i, width, font, nil)
+		ui.Column().Key("live-row:" + strconv.Itoa(i)).Style(s.Width(s.Percent(100))).Ref(&lv.rows[i].box).Children(func() {
+			a.markdownRow(lv.v, i, width, font, nil)
 		})
 	}
 	if room > 0 {
-		ui.Box(c).WidthPercent(100).Height(room)
+		ui.Box().Style(s.Width(s.Percent(100)), s.Height(room))
 	}
 	return shift, shown
 }

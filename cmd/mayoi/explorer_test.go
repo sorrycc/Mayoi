@@ -477,9 +477,9 @@ func TestExplorerMenuBelowTheFiles(t *testing.T) {
 	if !ok {
 		t.Fatalf("no folder row: %q", tt.Texts())
 	}
-	tt.RightClickAt(r.X+20, 680)
+	tt.RightClickAt(ui.Point{X: r.X + 20, Y: 680})
 	hs.settle()
-	tt.Move(r.X+600, r.Y)
+	tt.MoveTo(ui.Point{X: r.X + 600, Y: r.Y})
 	hs.settle()
 	if err := tt.ChooseMenuItem("New File…"); err != nil {
 		t.Fatal(err)

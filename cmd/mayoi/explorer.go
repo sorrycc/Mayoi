@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/remote"
@@ -194,8 +195,8 @@ func (a *app) chainLink(path, first string) bool {
 }
 
 // linkMark marks a symbolic link after its name.
-func linkMark(c *ui.Context, p *palette) {
-	ui.Icon(c, iconLink).FontSize(11).TextColor(p.faint).Shrink(0).Tooltip(locales.SymbolicLink())
+func linkMark(p *palette) {
+	ui.Icon(iconLink).Style(s.FontSize(11), s.TextColor(p.faint), s.NoShrink(true)).Tooltip(locales.SymbolicLink())
 }
 
 func (a *app) explorerDirVisible(dir string) bool {

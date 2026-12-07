@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/highlight"
@@ -73,7 +74,7 @@ func (a *app) goToSymbol(d *editor, sym symbols.Symbol) {
 }
 
 // symbolIcon is the mark of a kind of symbol, and its color.
-func (a *app) symbolIcon(kind string) (*ui.SVG, ui.Color) {
+func (a *app) symbolIcon(kind string) (*ui.SVG, style.Color) {
 	p := a.pal
 	switch kind {
 	case "function", "method":

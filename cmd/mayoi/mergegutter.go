@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/linediff"
@@ -113,7 +114,7 @@ type mergeBand struct {
 	h      linediff.Hunk
 	region int
 	own    bool
-	col    ui.Color
+	col    style.Color
 }
 
 // mergeBandKey is what the bands of a merge are worked out for: the
@@ -183,16 +184,13 @@ func (a *app) workOutBands(v *mergeView, side int) []mergeBand {
 	return out
 }
 
-// mergeGlow keys the glow of a band of a gutter of a merge.
-type mergeGlow struct{ side, i int }
-
 // mergeGutter is the gutter between two panes of a merge, left the
 // first of them: 0 joins ours to the result, 1 the result to theirs.
 // Each hunk between the side and the result is a band from the side's
 // lines to the result's, and a conflict not decided has the buttons that
 // take the side's lines or ignore them, by its lines on the side; a
 // change of the side's own that is no conflict has one that applies it.
-func (a *app) mergeGutter(c *ui.Context, v *mergeView, left int) {
+func (a *app) mergeGutter(v *mergeView, left int) {
 	p := a.pal
 	side := 0
 	if left == 1 {
@@ -205,9 +203,9 @@ func (a *app) mergeGutter(c *ui.Context, v *mergeView, left int) {
 	for k := range gs {
 		gs[k] = a.mergeGeometry(v, k)
 	}
-	ui.Column(c.Key(fmt.Sprintf("merge-gutter-%d", left))).Width(mergeMidW).Shrink(0).Children(func() {
-		ui.Box(c).Height(20).Background(p.chrome)
-		box := ui.Box(c.Key(fmt.Sprintf("merge-bands-%d", left))).Grow(1).MinHeight(0).Background(p.text.Alpha(0.02)).Clip()
+	ui.Column().Key(fmt.Sprintf("merge-gutter-%d", left)).Style(style.Width(mergeMidW), style.NoShrink(true)).Children(func() {
+		ui.Box().Style(style.Height(20), style.Background(p.chrome))
+		box := ui.Box().Key(fmt.Sprintf("merge-bands-%d", left)).Style(style.Grow(1), style.MinHeight(0), style.Background(p.text.Alpha(0.02)), style.Overflow(style.Clip))
 		viewH := v.panes[side].viewH
 		y := func(k int, line int) float32 { return editorPadY + gs[k].top(line) - v.panes[k].scroll.Y }
 		glow := map[int]float32{}
@@ -266,11 +264,10 @@ func (a *app) mergeGutter(c *ui.Context, v *mergeView, left int) {
 					if side == 2 {
 						x = mergeMidW - 3 - float32(len(bs)-j)*(mergeButtonW+2) + 2
 					}
-					btn := ui.ButtonBase(c.Key(fmt.Sprintf("merge-band:%d:%d:%d", side, i, j))).Absolute().Left(x).Top(sy-mergeButtonW/2).
-						Size(mergeButtonW, mergeButtonW).Radius(mergeButtonW/2).AlignItems(ui.Center).Justify(ui.Center).
-						Label(bt.label).Tooltip(bt.tip).Background(p.editor).Border(1, p.border)
+					btn := ui.ButtonBase().Key(fmt.Sprintf("merge-band:%d:%d:%d", side, i, j)).Style(style.Position(style.Absolute), style.Left(x), style.Top(sy-mergeButtonW/2), style.Radius(mergeButtonW/2), style.Align(style.Center), style.Justify(style.Center), style.Background(p.editor), style.BorderWidth(1), style.BorderColor(p.border)).Style(style.Width(mergeButtonW), style.Height(mergeButtonW)).
+						Label(bt.label).Tooltip(bt.tip)
 					col := p.muted
-					hover := btn.Hovered()
+					hover := hovered(btn, fmt.Sprintf("merge-band-%p-%d-%d-%d", v, side, i, j))
 					if hover {
 						hot = i
 						col = p.fillText
@@ -279,12 +276,14 @@ func (a *app) mergeGutter(c *ui.Context, v *mergeView, left int) {
 							bg = p.dangerFill
 							col = p.dangerText
 						}
-						btn.Background(bg).Border(1, bg).Shadow(0, 1, 4, 0, p.shadow)
+						btn.Style(style.Background(bg), style.BorderColor(bg), style.Shadow(style.BoxShadow{Y: 1, Blur: 4, Color: p.shadow}))
 					}
-					btn.Transition(hoverFade)
-					arrowPose(btn, hover)
-					btn.Children(func() { ui.Icon(c, bt.icon).FontSize(mergeButtonW - 5).TextColor(col) })
-					if btn.Clicked() {
+					btn.Style(hoverFade)
+					arrowPose(btn)
+					btn.Children(func() {
+						ui.Icon(bt.icon).Style(style.FontSize(mergeButtonW-5), style.TextColor(col))
+					})
+					btn.OnClick(func() {
 						fn, ri := bt.fn, b.region
 						a.post(func() {
 							if ri >= 0 {
@@ -292,11 +291,11 @@ func (a *app) mergeGutter(c *ui.Context, v *mergeView, left int) {
 							}
 							fn()
 						})
-					}
+					})
 				}
 			}
 			for i := range bands {
-				if g := box.Animate(mergeGlow{side, i}, unit(i == hot), 140*time.Millisecond); g > 0 {
+				if g := animate(fmt.Sprintf("merge-glow-%p-%d-%d", v, side, i), unit(i == hot), 140*time.Millisecond); g > 0 {
 					glow[i] = g
 				}
 			}

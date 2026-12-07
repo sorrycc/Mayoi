@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/keymap"
@@ -59,7 +60,7 @@ type pluginsPage struct {
 	detail     string
 	info       pluginInfo
 	back       bool
-	listScroll ui.ScrollState
+	listScroll scrollState
 }
 
 // pluginItem is an installed plugin as its row shows it: what is told of
@@ -127,83 +128,107 @@ func repoName(url string) string {
 
 // pluginRowMotion is how a row of a plugin comes and goes, as one is
 // installed or removed: it opens and closes rather than jumps.
-var pluginRowMotion = ui.ElementTransition{Duration: motionShow, Colors: true,
-	Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}
+var pluginRowMotion = style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionShow}, Colors: true, Opacity: true, Size: true}))
 
 // pluginsPane is the Plugins page: the plugins installed, bundled and
 // scripts, each with its switch and the way to its details; the
-// shortcuts plugins could not take; and installing from the index or Git.
-func (w *prefsWindow) pluginsPane(c *ui.Context) {
-	p := w.pal
+// shortcuts plugins could not take; and installing from the index or Git,
+// or the details of a plugin in its place.
+func (w *prefsWindow) pluginsPane() {
 	pg := &w.plugins
-	if pg.detail != "" && plugins != nil {
-		items := w.pluginItems()
-		for i := range items {
-			if items[i].Name == pg.detail {
-				w.pluginDetail(c, &items[i])
-				return
+	liveOn(func() string {
+		if pg.detail == "" || plugins == nil {
+			return ""
+		}
+		for _, it := range w.pluginItems() {
+			if it.Name == pg.detail {
+				return pg.detail
 			}
 		}
 		// Removed while its details showed.
 		w.closeDetail()
-	}
-	w.head(c, "prefs-head", iconPlug, prefSection(settings.CatPlugins), func() {
-		if ui.Button(c.Key("plugins-reload"), locales.CmdPluginsReload()).FontSize(12).Padding(3, 10).Clicked() && plugins != nil {
-			go plugins.reloadAll()
+		return ""
+	}, func(detail string) {
+		if detail == "" {
+			w.pluginsList()
+			return
 		}
-		if ui.Button(c.Key("plugins-folder"), locales.CmdPluginsOpenFolder()).FontSize(12).Padding(3, 10).Clicked() {
-			w.inFront(func(a *app) { a.openPluginsFolder() })
-		}
+		w.pluginDetail(detail)
 	})
-	ui.Scroll(c.Key("prefs-rows-plugins")).Grow(1).MinHeight(0).TrackScroll(&pg.listScroll).Children(func() {
-		page := ui.Column(c.Key("prefs-page-plugins")).Padding(20, 28, 32, 28).Gap(10).AlignSelf(ui.Center).
-			WidthPercent(100).MaxWidth(prefsPageWidth)
+}
+
+// pluginsList is the list of the Plugins page: the plugins installed,
+// the shortcuts they could not take, the index, installing, and Mayoi's
+// settings of plugins.
+func (w *prefsWindow) pluginsList() {
+	pg := &w.plugins
+	w.head("prefs-head", iconPlug, prefSection(settings.CatPlugins), func() {
+		ui.Button(locales.CmdPluginsReload()).Key("plugins-reload").Style(style.FontSize(12), style.Padding(3, 10)).OnClick(func() {
+			if plugins != nil {
+				go plugins.reloadAll()
+			}
+		})
+		ui.Button(locales.CmdPluginsOpenFolder()).Key("plugins-folder").Style(style.FontSize(12), style.Padding(3, 10)).OnClick(func() {
+			w.inFront(func(a *app) { a.openPluginsFolder() })
+		})
+	})
+	ui.ScrollView().Key("prefs-rows-plugins").Style(style.Grow(1), style.MinHeight(0)).TrackScroll(pg.listScroll.bound()).Children(func() {
+		page := ui.Column().Key("prefs-page-plugins").Style(style.Padding(20, 28, 32, 28), style.Gap(10), style.AlignSelf(style.Center), style.Width(style.Percent(
+			100)), style.MaxWidth(prefsPageWidth))
 		if pg.back {
-			slideIn(c, page, -pageSlide)
+			slideIn(page, -pageSlide)
 		} else {
 			fadePage(page)
 		}
-		page.OnShortcut(0, ui.KeyEscape, func() { w.toSidebar(c) })
+		page.OnShortcut(0, ui.KeyEscape, func() { w.toSidebar() })
 		page.Children(func() {
 			if plugins == nil {
-				w.emptyState(c, "plugins-none", iconPlug, locales.PluginsNotStarted())
+				w.emptyState("plugins-none", iconPlug, locales.PluginsNotStarted())
 				return
 			}
-			if plugins.reg.Safe() {
-				w.note(c, "plugins-safe", iconTriangleAlert, p.modifiedFg, locales.PluginsSafeMode(), nil)
-			}
-			items := w.pluginItems()
-			w.sectionLabel(c, "plugins-installed-head", locales.PluginsInstalledMark(), len(items))
-			w.card(c, "plugins-list", func() {
-				if len(items) == 0 {
-					w.emptyState(c, "plugins-none", iconPlug, locales.PluginsNone())
+			live(func() {
+				if plugins.reg.Safe() {
+					w.note("plugins-safe", iconTriangleAlert, w.pal.modifiedFg, locales.PluginsSafeMode(), nil)
 				}
-				for i := range items {
-					w.pluginRow(c, &items[i], i > 0)
-				}
+				w.sectionLabel("plugins-installed-head", locales.PluginsInstalledMark(), len(w.pluginItems()))
 			})
-			if skipped := w.skippedPluginKeys(); len(skipped) > 0 {
-				w.sectionLabel(c, "plugins-keys-head", locales.PluginsSkippedKeys(), 0)
-				w.card(c, "plugins-keys", func() {
-					for i, k := range skipped {
-						w.skippedKeyRow(c, i, k)
+			w.card("plugins-list", func() {
+				// The rows are made anew as the plugins change.
+				liveOn(func() uint64 { w.pluginItems(); return pg.gen }, func(uint64) {
+					items := w.pluginItems()
+					if len(items) == 0 {
+						w.emptyState("plugins-none", iconPlug, locales.PluginsNone())
+					}
+					for i := range items {
+						w.pluginRow(items[i], i > 0)
 					}
 				})
-			}
-			w.indexCard(c)
-			w.installCard(c)
-			w.sectionLabel(c, "plugins-settings-head", locales.PluginsMayoiSettings(), 0)
-			w.card(c, "prefs-card-plugins", func() {
+			})
+			live(func() {
+				if skipped := w.skippedPluginKeys(); len(skipped) > 0 {
+					w.sectionLabel("plugins-keys-head", locales.PluginsSkippedKeys(), 0)
+					w.card("plugins-keys", func() {
+						for i, k := range skipped {
+							w.skippedKeyRow(i, k)
+						}
+					})
+				}
+			})
+			w.indexCard()
+			w.installCard()
+			live(func() { w.sectionLabel("plugins-settings-head", locales.PluginsMayoiSettings(), 0) })
+			w.card("prefs-card-plugins", func() {
 				first := true
 				for _, f := range settings.Schema {
 					if f.Category != settings.CatPlugins || f.Key == "plugins" || f.Memory {
 						continue
 					}
 					if !first {
-						ui.Row(c.Key("prefs-rule-"+f.Key)).Height(1).Margin(0, 16).Background(p.border).Shrink(0)
+						ui.Row().Key("prefs-rule-"+f.Key).Style(style.Height(1), style.Margin(0, 16), style.NoShrink(true),
+							style.Background(w.pc(func(p *palette) style.Color { return p.border })))
 					}
 					first = false
-					w.row(c, f, nil)
+					w.row(f, "")
 				}
 			})
 		})
@@ -212,74 +237,73 @@ func (w *prefsWindow) pluginsPane(c *ui.Context) {
 
 // sectionLabel is the label above a card of the Plugins page, with how
 // many the card lists when n is more than 0.
-func (w *prefsWindow) sectionLabel(c *ui.Context, key, text string, n int) {
+func (w *prefsWindow) sectionLabel(key, text string, n int) {
 	p := w.pal
-	ui.Row(c.Key(key)).Padding(10, 4, 0, 4).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, strings.ToUpper(text)).FontSize(10.5).FontWeight(600).LetterSpacing(0.7).TextColor(p.faint).SingleLine()
+	ui.Row().Key(key).Style(style.Padding(10, 4, 0, 4), style.Gap(6), style.Align(style.Center)).Children(func() {
+		ui.Text(strings.ToUpper(text)).Style(style.FontSize(10.5), style.FontWeight(600), style.LetterSpacing(0.7), style.TextColor(p.faint), style.SingleLine(true))
 		if n > 0 {
-			ui.Text(c.Key("count"), strconv.Itoa(n)).FontSize(10).FontWeight(600).TextColor(p.muted).Padding(0, 6).Radius(8).
-				MinWidth(18).TextAlign(ui.Center).Background(p.text.Alpha(0.07)).ContentTransition(ui.ContentTransition{Numeric: true})
+			ui.Text(strconv.Itoa(n)).Key("count").Style(style.FontSize(10), style.FontWeight(600), style.TextColor(p.muted), style.Padding(0, 6), style.Radius(8), style.MinWidth(18), style.TextAlign(style.Center), style.Background(p.text.Alpha(0.07)))
 		}
 	})
 }
 
 // emptyState says a card has nothing to list, under a badge of icon.
-func (w *prefsWindow) emptyState(c *ui.Context, key string, icon *ui.SVG, text string) {
-	p := w.pal
-	ui.Column(c.Key(key)).Padding(28, 24).Gap(10).AlignItems(ui.Center).Children(func() {
-		popUp(ui.Box(c.Key("badge")).Size(40, 40).Radius(20).Background(p.text.Alpha(0.06)).Justify(ui.Center).AlignItems(ui.Center)).Children(func() {
-			ui.Icon(c, icon).FontSize(17).TextColor(p.muted)
+func (w *prefsWindow) emptyState(key string, icon *ui.SVG, text string) {
+	muted := style.TextColor(w.pc(func(p *palette) style.Color { return p.muted }))
+	ui.Column().Key(key).Style(style.Padding(28, 24), style.Gap(10), style.Align(style.Center)).Children(func() {
+		popUp(ui.Box().Key("badge").Style(style.Width(40), style.Height(40), style.Radius(20), style.Justify(style.Center), style.Align(style.Center),
+			style.Background(w.pc(func(p *palette) style.Color { return p.text.Alpha(0.06) })))).Children(func() {
+			ui.Icon(icon).Style(style.FontSize(17), muted)
 		})
-		ui.Text(c, text).FontSize(12.5).LineHeight(1.4).TextColor(p.muted).TextAlign(ui.Center).MaxWidth(420)
+		ui.Text(text).Style(style.FontSize(12.5), style.LineHeight(1.4), muted, style.TextAlign(style.Center), style.MaxWidth(420))
 	})
 }
 
 // note is a line that stands out of the page, in col, as a warning or an
 // error does: the text can be chosen to copy, and dismiss, when set, is
 // what its close button does.
-func (w *prefsWindow) note(c *ui.Context, key string, icon *ui.SVG, col ui.Color, text string, dismiss func()) ui.Element {
+func (w *prefsWindow) note(key string, icon *ui.SVG, col style.Color, text string, dismiss func()) ui.Element {
 	p := w.pal
-	return ui.Row(c.Key(key)).Padding(8, 8, 8, 12).Gap(9).Radius(8).AlignItems(ui.Start).Background(col.Alpha(0.08)).
-		Border(1, col.Alpha(0.28)).Transition(popIn).Children(func() {
-		ui.Icon(c, icon).FontSize(13).TextColor(col).Shrink(0).Margin(2, 0, 0, 0)
-		ui.Text(c, text).FontSize(12).LineHeight(1.4).TextColor(p.text).Grow(1).Shrink(1).MinWidth(0).Selectable().Margin(1, 0, 0, 0)
+	return ui.Row().Key(key).Style(style.Padding(8, 8, 8, 12), style.Gap(9), style.Radius(8), style.Align(style.Start), style.Background(col.Alpha(0.08)), style.BorderWidth(1), style.BorderColor(col.Alpha(0.28))).Children(func() {
+		ui.Icon(icon).Style(style.FontSize(13), style.TextColor(col), style.NoShrink(true), style.Margin(2, 0, 0, 0))
+		ui.Text(text).Style(style.FontSize(12), style.LineHeight(1.4), style.TextColor(p.text), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Margin(1, 0, 0, 0)).Selectable()
 		if dismiss == nil {
 			return
 		}
-		x := ui.ButtonBase(c.Key("dismiss")).Size(20, 20).Radius(5).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+		x := ui.ButtonBase().Key("dismiss").Style(style.Width(20), style.Height(20), style.Radius(5), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
+			style.Hover(style.Background(col.Alpha(0.14)))).
 			Label(locales.PrefsDismiss()).Tooltip(locales.PrefsDismiss())
-		if x.Hovered() {
-			x.Background(col.Alpha(0.14))
-		}
-		x.Transition(hoverFade)
 		pressPose(x)
-		x.Children(func() { ui.Icon(c, iconX).FontSize(10.5).TextColor(p.muted) })
-		if x.Clicked() {
+		x.Children(func() {
+			ui.Icon(iconX).Style(style.FontSize(10.5), style.TextColor(p.muted))
+		})
+		x.OnClick(func() {
 			dismiss()
-		}
+			requestFrame()
+		})
 	})
 }
 
 // errNote shows what the work on the plugin of target failed with, if it
 // did, with the button that dismisses it, indent in from the start.
-func (w *prefsWindow) errNote(c *ui.Context, target string, indent float32) {
+func (w *prefsWindow) errNote(target string, indent float32) {
 	pg := &w.plugins
 	if pg.err == "" || pg.errFor != target {
 		return
 	}
-	w.note(c, "plugins-err", iconOctagonAlert, w.pal.dangerFg, pg.err, func() { pg.err, pg.errFor = "", "" }).Margin(0, 0, 0, indent)
+	w.note("plugins-err", iconOctagonAlert, w.pal.dangerFg, pg.err, func() { pg.err, pg.errFor = "", "" }).Style(style.Margin(0, 0, 0, indent))
 }
 
 // busyLine shows what is being done to the plugin of target, if it is,
 // indent in from the start.
-func (w *prefsWindow) busyLine(c *ui.Context, target string, indent float32) {
+func (w *prefsWindow) busyLine(target string, indent float32) {
 	pg := &w.plugins
 	if pg.busy == "" || pg.target != target {
 		return
 	}
-	ui.Row(c.Key("plugins-busy")).Gap(8).AlignItems(ui.Center).Margin(0, 0, 0, indent).Transition(revealFade).Children(func() {
-		ui.Spinner(c).Size(11, 11)
-		ui.Text(c, pg.busy).FontSize(12).TextColor(w.pal.muted).SingleLine().Shrink(1)
+	ui.Row().Key("plugins-busy").Style(style.Gap(8), style.Align(style.Center), style.Margin(0, 0, 0, indent)).Children(func() {
+		ui.Spinner().Style(style.Width(11), style.Height(11))
+		ui.Text(pg.busy).Style(style.FontSize(12), style.TextColor(w.pal.muted), style.SingleLine(true), style.Shrink(1))
 	})
 }
 
@@ -289,111 +313,105 @@ const tileIndent = 34 + 12
 
 // tile is the square of a plugin's initial at the start of its row, in
 // the accent while it is on.
-func (w *prefsWindow) tile(c *ui.Context, letter string, icon *ui.SVG, on bool) {
-	w.tileOf(c, letter, icon, on, 34)
+func (w *prefsWindow) tile(letter string, icon *ui.SVG, on bool) {
+	w.tileOf(letter, icon, on, 34)
 }
 
 // tileOf is a plugin's tile of side size, its corners and letter in
 // proportion.
-func (w *prefsWindow) tileOf(c *ui.Context, letter string, icon *ui.SVG, on bool, size float32) {
+func (w *prefsWindow) tileOf(letter string, icon *ui.SVG, on bool, size float32) {
 	p := w.pal
 	bg, fg := p.accent.Alpha(0.13), p.accent
 	if !on {
 		bg, fg = p.text.Alpha(0.06), p.muted
 	}
 	glyph := size * 0.44
-	ui.Box(c.Key("tile")).Size(size, size).Radius(size * 0.265).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Background(bg).
-		Transition(hoverFade).Children(func() {
+	ui.Box().Key("tile").Style(style.Width(size), style.Height(size), style.Radius(size*0.265), style.NoShrink(true), style.Justify(style.Center), style.Align(style.Center), style.Background(bg)).Children(func() {
 		if icon != nil {
-			ui.Icon(c.Key("glyph"), icon).FontSize(glyph).TextColor(fg).Transition(hoverFade)
+			ui.Icon(icon).Key("glyph").Style(style.FontSize(glyph), style.TextColor(fg))
 		} else {
-			ui.Text(c.Key("glyph"), letter).FontSize(glyph).FontWeight(600).TextColor(fg).Transition(hoverFade)
+			ui.Text(letter).Key("glyph").Style(style.FontSize(glyph), style.FontWeight(600), style.TextColor(fg))
 		}
 	})
 }
 
 // pill is a short word beside a plugin's name, as its version, in col.
-func (w *prefsWindow) pill(c *ui.Context, key, text string, col ui.Color, mono bool) {
-	t := ui.Text(c.Key(key), text).FontSize(10.5).TextColor(col).Padding(0, 6).Radius(5).Background(col.Alpha(0.12)).
-		SingleLine().Shrink(0)
+func (w *prefsWindow) pill(key, text string, col style.Color, mono bool) {
+	font := style.FontWeight(600)
 	if mono {
-		t.Font(w.monoFont())
-	} else {
-		t.FontWeight(600)
+		font = style.Font(w.monoFont())
 	}
+	ui.Text(text).Key(key).Style(style.FontSize(10.5), style.TextColor(col), style.Padding(0, 6), style.Radius(5), style.Background(col.Alpha(0.12)), style.SingleLine(true), style.NoShrink(true), font)
 }
 
 // rowHover gives a row of a card the pointer's tint, and the rule above
 // it, inset, unless it is the first.
 func (w *prefsWindow) rowHover(row ui.Element, rule bool) {
-	p := w.pal
-	if row.Hovered() {
-		row.Background(p.text.Alpha(0.035))
-	}
+	row.Style(frameStyle(func() style.Attr { return style.Hover(style.Background(w.pal.text.Alpha(0.035))) }))
 	if rule {
-		border := p.border
 		row.Draw(func(pt *ui.Painter, r ui.Rect) {
-			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y, W: r.W - 32, H: 1}, border, 0)
+			pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y, W: r.W - 32, H: 1}, w.pal.border, 0)
 		})
 	}
 }
 
 // iconButton is a small button of a row that shows only its icon, which
-// tints with col under the pointer.
-func (w *prefsWindow) iconButton(c *ui.Context, key string, icon *ui.SVG, label string, col ui.Color, disabled bool) bool {
+// tints with col under the pointer, and runs fn as it is clicked.
+func (w *prefsWindow) iconButton(key string, icon *ui.SVG, label string, col style.Color, disabled bool, fn func()) {
 	p := w.pal
-	b := ui.ButtonBase(c.Key(key)).Size(26, 26).Radius(6).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
-		Label(label).Tooltip(label).Disabled(disabled)
-	fg := p.muted
-	switch {
-	case disabled:
-		fg = p.faint.Alpha(0.5)
-	case b.Hovered():
-		b.Background(col.Alpha(0.12))
-		fg = col
+	b := ui.ButtonBase().Key(key).Style(style.Width(26), style.Height(26), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+		Label(label).Tooltip(label).Disabled(disabled).Group()
+	fg := style.Of(style.TextColor(p.muted), style.GroupHover(style.TextColor(col)))
+	if disabled {
+		fg = style.TextColor(p.faint.Alpha(0.5))
+	} else {
+		b.Style(style.Hover(style.Background(col.Alpha(0.12))))
 	}
-	b.Transition(hoverFade)
 	pressPose(b)
-	b.Children(func() { ui.Icon(c.Key("icon"), icon).FontSize(13).TextColor(fg).Transition(hoverFade) })
-	return b.Clicked() && !disabled
+	b.Children(func() {
+		ui.Icon(icon).Key("icon").Style(style.FontSize(13), fg)
+	})
+	b.OnClick(func() {
+		if !disabled {
+			fn()
+			requestFrame()
+		}
+	})
 }
 
 // primaryButton is a button in the accent, of what a card is for, as
 // Install: disabled, it lays its accent aside for a quiet face, rather
 // than show it dimmed, which reads as all but enabled on a dark window.
-func (w *prefsWindow) primaryButton(c *ui.Context, key, label string, disabled bool) ui.Element {
-	p := w.pal
-	b := ui.PrimaryButton(c.Key(key), label).FontSize(12).Disabled(disabled)
-	if disabled {
-		b.Background(p.text.Alpha(0.06)).TextColor(p.faint).Border(1, p.border)
-	}
-	return b.Transition(hoverFade)
+func (w *prefsWindow) primaryButton(key, label string, disabled func() bool) ui.Element {
+	return ui.PrimaryButton(label).Key(key).Style(style.FontSize(12), hoverFade, frameStyle(func() style.Attr {
+		if !disabled() {
+			return style.Attr{}
+		}
+		p := w.pal
+		return style.Of(style.Background(p.text.Alpha(0.06)), style.TextColor(p.faint), style.BorderWidth(1), style.BorderColor(p.border))
+	})).Disabled(follow(disabled))
 }
 
-// dangerButton is a button that loses something, as a removal's confirm.
-func (w *prefsWindow) dangerButton(c *ui.Context, key, label string) bool {
+// dangerButton is a button that loses something, as a removal's confirm,
+// which runs fn.
+func (w *prefsWindow) dangerButton(key, label string, fn func()) {
 	p := w.pal
-	b := ui.PrimaryButton(c.Key(key), label).FontSize(12).Padding(3, 10)
-	bg := p.dangerFill
-	switch {
-	case b.Pressed():
-		bg = p.dangerPressed
-	case b.Hovered():
-		bg = p.dangerHover
-	}
-	b.Background(bg).TextColor(p.dangerText).Transition(hoverFade)
-	return b.Clicked()
+	ui.PrimaryButton(label).Key(key).Style(style.FontSize(12), style.Padding(3, 10), style.Background(p.dangerFill), style.TextColor(p.dangerText),
+		style.Hover(style.Background(p.dangerHover)), style.Pressed(style.Background(p.dangerPressed))).OnClick(func() {
+		fn()
+		requestFrame()
+	})
 }
 
 // pluginState is what a plugin's row says of how it is doing, and the
 // color of the dot before it.
-func (w *prefsWindow) pluginState(st plugin.Stats) (string, ui.Color) {
+func (w *prefsWindow) pluginState(st plugin.Stats) (string, style.Color) {
 	return pluginStateOf(w.pal, st)
 }
 
 // pluginStateOf is how a plugin is doing, in words, and the color of its
 // dot.
-func pluginStateOf(p *palette, st plugin.Stats) (string, ui.Color) {
+func pluginStateOf(p *palette, st plugin.Stats) (string, style.Color) {
 	switch st.State {
 	case plugin.StateOff:
 		return locales.PluginsOff(), p.faint
@@ -412,141 +430,142 @@ func pluginStateOf(p *palette, st plugin.Stats) (string, ui.Color) {
 	return locales.PluginsIdle(), p.faint
 }
 
+// pluginSwitch is the switch that turns the plugin pl on and off.
+func (w *prefsWindow) pluginSwitch(pl *plugin.Plugin) ui.Element {
+	on := prefSignal(func() bool { return !pl.Stats().Disabled }, func(on bool) {
+		w.setPluginSetting(pl.Name, "enabled", on, pl.DefaultOn())
+	})
+	return w.toggle(on).Label(pl.Title())
+}
+
 // pluginRow is a plugin of the list: its tile, name, version and what it
 // is; how it is doing and where it came from; its buttons and switch; and
 // the way to its settings. rule draws the line above it.
-func (w *prefsWindow) pluginRow(c *ui.Context, it *pluginItem, rule bool) {
-	p := w.pal
+func (w *prefsWindow) pluginRow(it pluginItem, rule bool) {
 	pg := &w.plugins
 	pl := it.Plugin
-	st := pl.Stats()
-	on := !st.Disabled
-	busy := pg.busy != ""
-	row := ui.Column(c.Key("plugin-row-"+pl.Name)).Padding(14, 16).Gap(10).Transition(pluginRowMotion)
+	row := ui.Column().Key("plugin-row-"+pl.Name).Style(style.Padding(14, 16), style.Gap(10), pluginRowMotion).Group()
 	w.rowHover(row, rule)
 	row.Children(func() {
 		// The head of the row opens the plugin's details; its buttons and
 		// switch take their own clicks.
-		head := ui.Row(c.Key("head")).Gap(12).AlignItems(ui.Start).Focusable().Label(locales.PluginsDetails(pl.Title()))
-		if head.Clicked() {
+		head := ui.Row().Key("head").Style(style.Gap(12), style.Align(style.Start)).Focusable().Label(locales.PluginsDetails(pl.Title()))
+		head.OnClick(func() {
 			w.openDetail(pl.Name)
-		}
-		hovered := row.Hovered()
+		})
 		head.Children(func() {
-			var glyph *ui.SVG
-			if pl.Script {
-				glyph = iconFileCode
-			}
-			w.tile(c, it.initial, glyph, on)
-			ui.Column(c).Gap(3).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-					title := p.text
-					if !on {
-						title = p.muted
-					}
-					ui.Text(c.Key("title"), pl.Title()).FontSize(13).FontWeight(600).TextColor(title).Shrink(1).SingleLine().
-						Transition(hoverFade)
-					if pl.Version != "" {
-						w.pill(c, "version", pl.Version, p.muted, true)
-					}
-					if it.fromGit && plugins.updateWaits(pl.Name) {
-						w.pill(c, "update-waits", locales.PluginsUpdateWaits(), p.accent, false)
-					}
-				})
-				if pl.Description != "" {
-					ui.Text(c, pl.Description).FontSize(12).LineHeight(1.4).TextColor(p.muted)
+			live(func() {
+				p := w.pal
+				st := pl.Stats()
+				on := !st.Disabled
+				var glyph *ui.SVG
+				if pl.Script {
+					glyph = iconFileCode
 				}
-				state, dot := w.pluginState(st)
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(1, 0, 0, 0).Children(func() {
-					ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Shrink(0).Background(dot).Transition(hoverFade)
-					ui.Text(c, state).FontSize(11).TextColor(p.muted).SingleLine().Shrink(0)
-					ui.Text(c, "·").FontSize(11).TextColor(p.faint)
-					ui.Text(c, pl.Name).Font(w.monoFont()).FontSize(10.5).TextColor(p.faint).SingleLine().Shrink(0)
-					ui.Text(c, "·").FontSize(11).TextColor(p.faint)
-					ui.Text(c, it.source).FontSize(11).TextColor(p.faint).SingleLine().Shrink(1).MinWidth(0)
-					if pl.Author != "" {
-						ui.Text(c, "·").FontSize(11).TextColor(p.faint)
-						ui.Text(c, locales.PluginsBy(pl.Author)).FontSize(11).TextColor(p.faint).SingleLine().Shrink(1).MinWidth(0)
+				w.tile(it.initial, glyph, on)
+				ui.Column().Style(style.Gap(3), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+					ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+						title := p.text
+						if !on {
+							title = p.muted
+						}
+						ui.Text(pl.Title()).Key("title").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(title), style.Shrink(1), style.SingleLine(true))
+						if pl.Version != "" {
+							w.pill("version", pl.Version, p.muted, true)
+						}
+						if it.fromGit && plugins.updateWaits(pl.Name) {
+							w.pill("update-waits", locales.PluginsUpdateWaits(), p.accent, false)
+						}
+					})
+					if pl.Description != "" {
+						ui.Text(pl.Description).Style(style.FontSize(12), style.LineHeight(1.4), style.TextColor(p.muted))
 					}
+					state, dot := w.pluginState(st)
+					ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Padding(1, 0, 0, 0)).Children(func() {
+						ui.Box().Key("dot").Style(style.Width(6), style.Height(6), style.Radius(3), style.NoShrink(true), style.Background(dot))
+						ui.Text(state).Style(style.FontSize(11), style.TextColor(p.muted), style.SingleLine(true), style.NoShrink(true))
+						ui.Text("·").Style(style.FontSize(11), style.TextColor(p.faint))
+						ui.Text(pl.Name).Style(style.Font(w.monoFont()), style.FontSize(10.5), style.TextColor(p.faint), style.SingleLine(true), style.NoShrink(true))
+						ui.Text("·").Style(style.FontSize(11), style.TextColor(p.faint))
+						ui.Text(it.source).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+						if pl.Author != "" {
+							ui.Text("·").Style(style.FontSize(11), style.TextColor(p.faint))
+							ui.Text(locales.PluginsBy(pl.Author)).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+						}
+					})
 				})
 			})
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).MinHeight(34).Children(func() {
-				if it.fromGit && !pl.Bundled {
-					if ui.Button(c.Key("update"), locales.PluginsUpdate()).FontSize(12).Padding(3, 10).Disabled(busy).Clicked() {
-						w.updatePlugin(pl.Name)
+			ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true), style.MinHeight(34)).Children(func() {
+				live(func() {
+					busy := pg.busy != ""
+					if it.fromGit && !pl.Bundled {
+						ui.Button(locales.PluginsUpdate()).Key("update").Style(style.FontSize(12), style.Padding(3, 10)).Disabled(busy).OnClick(func() {
+							w.updatePlugin(pl.Name)
+						})
 					}
-				}
-				if !pl.Bundled && !pl.Script {
-					if w.iconButton(c, "remove", iconTrash, locales.PluginsRemove(), p.dangerFg, busy) {
-						pg.confirm = pl.Name
+					if !pl.Bundled && !pl.Script {
+						w.iconButton("remove", iconTrash, locales.PluginsRemove(), w.pal.dangerFg, busy, func() { pg.confirm = pl.Name })
 					}
-				}
-				if w.toggle(c.Key("on"), &on).Label(pl.Title()).Changed() {
-					w.setPluginSetting(pl.Name, "enabled", on, pl.DefaultOn())
-				}
+				})
+				w.pluginSwitch(pl)
 				// The way into the details, which leans toward them under
 				// the pointer.
-				col, pose := p.faint, ui.Pose{}
-				if hovered {
-					col, pose.X = p.muted, 2
-				}
-				ui.Icon(c.Key("more"), iconChevronRight).FontSize(13).TextColor(col).Margin(0, 0, 0, 2).Transition(hoverFade).
-					AnimatePose(pose, ui.Snappy)
+				ui.Icon(iconChevronRight).Key("more").Style(style.FontSize(13), style.Margin(0, 0, 0, 2), hoverFade,
+					frameStyle(func() style.Attr {
+						return style.Of(style.TextColor(w.pal.faint), style.GroupHover(style.TextColor(w.pal.muted)))
+					}),
+					style.GroupHover(style.X(2)), ui.Animate(&ui.Transition{Animation: ui.Snappy, Pose: true}))
 			})
 		})
-		if st.Err != "" {
-			w.note(c, "plugin-err", iconOctagonAlert, p.dangerFg, firstLine(st.Err), nil).Margin(0, 0, 0, tileIndent)
-		}
-		w.busyLine(c, pl.Name, tileIndent)
-		w.errNote(c, pl.Name, tileIndent)
-		if pg.confirm == pl.Name {
-			w.confirmRemove(c, pl, tileIndent)
-		}
-		if n := len(pl.Contributes.Settings); n > 0 {
-			w.settingsLink(c, pl, n)
-		}
+		live(func() {
+			if st := pl.Stats(); st.Err != "" {
+				w.note("plugin-err", iconOctagonAlert, w.pal.dangerFg, firstLine(st.Err), nil).Style(style.Margin(0, 0, 0, tileIndent))
+			}
+			w.busyLine(pl.Name, tileIndent)
+			w.errNote(pl.Name, tileIndent)
+			if pg.confirm == pl.Name {
+				w.confirmRemove(pl, tileIndent)
+			}
+			if n := len(pl.Contributes.Settings); n > 0 {
+				w.settingsLink(pl, n)
+			}
+		})
 	})
 }
 
 // settingsLink says how many settings a plugin has, under its row, and
 // opens its details, where they are set.
-func (w *prefsWindow) settingsLink(c *ui.Context, pl *plugin.Plugin, n int) {
+func (w *prefsWindow) settingsLink(pl *plugin.Plugin, n int) {
 	p := w.pal
-	b := ui.ButtonBase(c.Key("settings-link")).Margin(0, 0, 0, tileIndent-6).Padding(3, 6).Gap(6).Radius(6).AlignSelf(ui.Start).
-		AlignItems(ui.Center).Label(locales.PluginsDetails(pl.Title()))
-	col, pose := p.muted, ui.Pose{}
-	if b.Hovered() {
-		b.Background(p.hover)
-		col, pose.X = p.text, 2
-	}
-	b.Transition(hoverFade)
+	b := ui.ButtonBase().Key("settings-link").Style(style.Margin(0, 0, 0, tileIndent-6), style.Padding(3, 6), style.Gap(6), style.Radius(6), style.AlignSelf(style.Start), style.Align(style.Center),
+		style.Hover(style.Background(p.hover))).Label(locales.PluginsDetails(pl.Title())).Group()
 	pressPose(b)
 	b.Children(func() {
-		ui.Icon(c, iconSettings).FontSize(12).TextColor(p.faint)
-		ui.Text(c.Key("label"), locales.PluginsSettingsCount(n)).FontSize(11.5).TextColor(col).SingleLine().Transition(hoverFade)
-		ui.Icon(c.Key("go"), iconChevronRight).FontSize(10.5).TextColor(p.faint).AnimatePose(pose, ui.Snappy)
+		ui.Icon(iconSettings).Style(style.FontSize(12), style.TextColor(p.faint))
+		ui.Text(locales.PluginsSettingsCount(n)).Key("label").Style(style.FontSize(11.5), style.TextColor(p.muted), style.GroupHover(style.TextColor(p.text)), style.SingleLine(true))
+		ui.Icon(iconChevronRight).Key("go").Style(style.FontSize(10.5), style.TextColor(p.faint), style.GroupHover(style.X(2)))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		w.openDetail(pl.Name)
-	}
+	})
 }
 
 // confirmRemove asks to remove a plugin, as its button was clicked,
 // indent in from the start.
-func (w *prefsWindow) confirmRemove(c *ui.Context, pl *plugin.Plugin, indent float32) {
+func (w *prefsWindow) confirmRemove(pl *plugin.Plugin, indent float32) {
 	p := w.pal
 	pg := &w.plugins
-	ui.Row(c.Key("confirm-remove")).Padding(8, 8, 8, 12).Margin(0, 0, 0, indent).Gap(8).Radius(8).AlignItems(ui.Center).
-		Background(p.dangerFg.Alpha(0.08)).Border(1, p.dangerFg.Alpha(0.28)).Transition(popIn).Children(func() {
-		ui.Icon(c, iconTrash).FontSize(13).TextColor(p.dangerFg).Shrink(0)
-		ui.Text(c, locales.PluginsRemoveAsk(pl.Title())).FontSize(12).TextColor(p.text).Grow(1).Shrink(1).MinWidth(0)
-		if ui.Button(c.Key("cancel"), locales.ButtonCancel()).FontSize(12).Padding(3, 10).Clicked() {
+	ui.Row().Key("confirm-remove").Style(style.Padding(8, 8, 8, 12), style.Margin(0, 0, 0, indent), style.Gap(8), style.Radius(8), style.Align(style.Center), style.Background(p.dangerFg.Alpha(0.08)), style.BorderWidth(1), style.BorderColor(p.dangerFg.Alpha(0.28))).Children(func() {
+		ui.Icon(iconTrash).Style(style.FontSize(13), style.TextColor(p.dangerFg), style.NoShrink(true))
+		ui.Text(locales.PluginsRemoveAsk(pl.Title())).Style(style.FontSize(12), style.TextColor(p.text), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+		ui.Button(locales.ButtonCancel()).Key("cancel").Style(style.FontSize(12), style.Padding(3, 10)).OnClick(func() {
 			pg.confirm = ""
-		}
-		if w.dangerButton(c, "remove-yes", locales.PluginsRemove()) {
+			requestFrame()
+		})
+		w.dangerButton("remove-yes", locales.PluginsRemove(), func() {
 			pg.confirm = ""
 			w.removePlugin(pl.Name)
-		}
+		})
 	})
 }
 
@@ -570,27 +589,33 @@ func (w *prefsWindow) removePlugin(name string) {
 
 // installCard installs a plugin from a Git URL, owner/repo, or a name of
 // the index.
-func (w *prefsWindow) installCard(c *ui.Context) {
-	p := w.pal
+func (w *prefsWindow) installCard() {
 	pg := &w.plugins
-	w.card(c, "plugins-install", func() {
-		ui.Column(c).Padding(14, 16).Gap(10).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconDownload).FontSize(13).TextColor(p.muted).Shrink(0)
-				ui.Text(c, locales.PluginsInstallTitle()).FontSize(13).FontWeight(500).TextColor(p.text)
+	w.card("plugins-install", func() {
+		ui.Column().Style(style.Padding(14, 16), style.Gap(10)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Icon(iconDownload).Style(style.FontSize(13), style.TextColor(w.pc(func(p *palette) style.Color { return p.muted })), style.NoShrink(true))
+				ui.Text(locales.PluginsInstallTitle()).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(w.pc(func(p *palette) style.Color { return p.text })))
 			})
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ready := strings.TrimSpace(pg.source) != "" && pg.busy == ""
-				in := ui.TextInput(c.Key("plugins-source"), &pg.source).Grow(1).FontSize(12.5).
-					Placeholder(locales.PluginsInstallPlaceholder()).Label(locales.PluginsInstallTitle())
-				go_ := w.primaryButton(c, "plugins-install-go", locales.PluginsInstall(), !ready).Padding(4, 12)
-				pressPose(go_)
-				if (go_.Clicked() || in.Submitted()) && ready {
-					w.installPlugin(strings.TrimSpace(pg.source), "")
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ready := func() bool { return strings.TrimSpace(pg.source) != "" && pg.busy == "" }
+				install := func() {
+					if ready() {
+						w.installPlugin(strings.TrimSpace(pg.source), "")
+						requestFrame()
+					}
 				}
+				in := ui.TextInput(bound(&pg.source)).Placeholder(locales.PluginsInstallPlaceholder())
+				in.OnSubmit(install)
+				in.Key("plugins-source").Style(style.Grow(1), style.FontSize(12.5)).Label(locales.PluginsInstallTitle())
+				go_ := w.primaryButton("plugins-install-go", locales.PluginsInstall(), func() bool { tick(); return !ready() }).Style(style.Padding(4, 12))
+				pressPose(go_)
+				go_.OnClick(install)
 			})
-			w.busyLine(c, "", 0)
-			w.errNote(c, "", 0)
+			live(func() {
+				w.busyLine("", 0)
+				w.errNote("", 0)
+			})
 		})
 	})
 }
@@ -677,40 +702,45 @@ func (w *prefsWindow) updatePlugin(name string) {
 	}()
 }
 
-// pluginSettingControl edits a setting of a plugin by its type.
-func (w *prefsWindow) pluginSettingControl(c *ui.Context, name, key string, def plugin.SettingContrib, raw json.RawMessage) {
-	k := c.Key("control")
+// pluginSettingControl edits a setting of a plugin by its type, of the
+// value get reads.
+func (w *prefsWindow) pluginSettingControl(name, key string, def plugin.SettingContrib, get func() json.RawMessage) {
 	switch {
 	case def.Type == "boolean":
-		var on bool
-		json.Unmarshal(raw, &on)
-		if w.toggle(k, &on).Label(key).Changed() {
-			w.setPluginSetting(name, key, on, nil)
-		}
+		on := prefSignal(func() bool {
+			var on bool
+			json.Unmarshal(get(), &on)
+			return on
+		}, func(on bool) { w.setPluginSetting(name, key, on, nil) })
+		w.toggle(on).Key("control").Label(key)
 	case len(def.Enum) > 0:
-		var v string
-		json.Unmarshal(raw, &v)
-		sel := max(slices.Index(def.Enum, v), 0)
-		if n, changed := w.segmented(c, "seg-"+name+"-"+key, sel, def.Enum, key, false); changed {
-			w.setPluginSetting(name, key, def.Enum[n], nil)
-		}
+		sel := prefSignal(func() int {
+			var v string
+			json.Unmarshal(get(), &v)
+			return max(slices.Index(def.Enum, v), 0)
+		}, func(n int) { w.setPluginSetting(name, key, def.Enum[n], nil) })
+		w.segmented("seg-"+name+"-"+key, sel, def.Enum, key, func() bool { return false })
 	default:
 		id := "plugin:" + name + "." + key
-		var s string
-		var words []string
-		switch {
-		case json.Unmarshal(raw, &s) == nil:
-		case def.Type == "array" && json.Unmarshal(raw, &words) == nil:
-			// A list of words, as a server's arguments, edits as they are
-			// typed, apart.
-			s = strings.Join(words, " ")
-		default:
-			s = strings.TrimSpace(string(raw))
+		text := func() string {
+			raw := get()
+			var s string
+			var words []string
+			switch {
+			case json.Unmarshal(raw, &s) == nil:
+			case def.Type == "array" && json.Unmarshal(raw, &words) == nil:
+				// A list of words, as a server's arguments, edits as they
+				// are typed, apart.
+				s = strings.Join(words, " ")
+			default:
+				s = strings.TrimSpace(string(raw))
+			}
+			return s
 		}
-		buf := w.textBuffer(id, s)
-		in := ui.TextInput(k, buf).Width(200).FontSize(12.5).Label(key)
-		w.draft(id, s, buf, in.Focused(), in.Submitted(), func(v any) {
-			text, _ := v.(string)
+		buf := ui.NewSignal(text())
+		in := ui.TextInput(buf)
+		in.Key("control").Style(style.Width(200), style.FontSize(12.5)).Label(key)
+		in.OnSubmit(w.draft(id, in, buf, text, func(text string) {
 			var out any = text
 			switch def.Type {
 			case "number":
@@ -722,7 +752,7 @@ func (w *prefsWindow) pluginSettingControl(c *ui.Context, name, key string, def 
 				out = strings.Fields(text)
 			}
 			w.setPluginSetting(name, key, out, nil)
-		})
+		}))
 	}
 }
 
@@ -776,14 +806,14 @@ func (w *prefsWindow) skippedPluginKeys() []plugin.KeyContrib {
 
 // skippedKeyRow offers a shortcut a plugin could not take, which a click
 // writes to keybindings.json, where it wins.
-func (w *prefsWindow) skippedKeyRow(c *ui.Context, i int, k plugin.KeyContrib) {
+func (w *prefsWindow) skippedKeyRow(i int, k plugin.KeyContrib) {
 	p := w.pal
-	row := ui.Row(c.Key(fmt.Sprintf("plugins-key-%d", i))).Padding(10, 16).Gap(10).AlignItems(ui.Center)
+	row := ui.Row().Key(fmt.Sprintf("plugins-key-%d", i)).Style(style.Padding(10, 16), style.Gap(10), style.Align(style.Center))
 	w.rowHover(row, i > 0)
 	row.Children(func() {
-		ui.Text(c, k.Command).Font(w.monoFont()).FontSize(11.5).TextColor(p.text).Grow(1).Shrink(1).SingleLine()
-		ui.Text(c, k.Key).Font(w.monoFont()).FontSize(11.5).TextColor(p.muted)
-		if ui.Button(c.Key("use"), locales.PluginsUseShortcut()).FontSize(12).Padding(3, 10).Clicked() {
+		ui.Text(k.Command).Style(style.Font(w.monoFont()), style.FontSize(11.5), style.TextColor(p.text), style.Grow(1), style.Shrink(1), style.SingleLine(true))
+		ui.Text(k.Key).Style(style.Font(w.monoFont()), style.FontSize(11.5), style.TextColor(p.muted))
+		ui.Button(locales.PluginsUseShortcut()).Key("use").Style(style.FontSize(12), style.Padding(3, 10)).OnClick(func() {
 			path := keymap.Path(w.m.s.Path())
 			data, _ := os.ReadFile(path)
 			if len(data) == 0 {
@@ -796,48 +826,76 @@ func (w *prefsWindow) skippedKeyRow(c *ui.Context, i int, k plugin.KeyContrib) {
 			if err != nil {
 				w.errors = append(w.errors, err.Error())
 			}
-		}
+			requestFrame()
+		})
 	})
+}
+
+// indexState is what the card of the index shows: placeholders while it
+// is read, what reading it failed with, that it is empty, or its rows.
+type indexState int
+
+const (
+	indexReading indexState = iota
+	indexFailed
+	indexEmpty
+	indexRows
+)
+
+// indexState is what the card of the index shows now.
+func (w *prefsWindow) indexState() indexState {
+	pg := &w.plugins
+	switch {
+	case pg.reading:
+		return indexReading
+	case pg.indexErr != "":
+		return indexFailed
+	case len(pg.index) == 0:
+		return indexEmpty
+	}
+	return indexRows
 }
 
 // indexCard lists the plugins of the index, read as it first shows, to
 // install one: placeholders while it is read, what reading it failed with
 // and a button to try again, or what the filter finds of it.
-func (w *prefsWindow) indexCard(c *ui.Context) {
-	p := w.pal
+func (w *prefsWindow) indexCard() {
 	pg := &w.plugins
 	if !pg.indexOK && !pg.reading {
 		w.readIndex()
 	}
-	w.sectionLabel(c, "plugins-index-head", locales.PluginsIndex(), len(pg.index))
-	w.card(c, "plugins-index", func() {
-		switch {
-		case pg.reading:
-			w.indexPlaceholders(c)
-			return
-		case pg.indexErr != "":
-			ui.Column(c.Key("index-failed")).Padding(14, 16).Gap(10).AlignItems(ui.Start).Children(func() {
-				w.note(c, "index-err", iconCloudAlert, p.dangerFg, pg.indexErr, nil)
-				if ui.Button(c.Key("index-retry"), locales.PluginsIndexRetry()).FontSize(12).Padding(3, 10).Clicked() {
-					w.readIndex()
-				}
-			})
-			return
-		case len(pg.index) == 0:
-			w.emptyState(c, "index-empty", iconBox, locales.PluginsIndexEmpty())
-			return
-		}
-		ui.Row(c).Padding(12, 16, 6, 16).Children(func() {
-			ui.SearchField(c.Key("plugins-index-filter"), &pg.filter).Grow(1).Placeholder(locales.PluginsIndexFilter()).Label(locales.PluginsIndexFilter())
-		})
-		shown := w.indexShown()
-		fadeIn(ui.Column(c.Key("index-list"))).Children(func() {
-			if len(shown) == 0 {
-				ui.Text(c.Key("index-none"), locales.PluginsIndexNoMatch(strings.TrimSpace(pg.filter))).FontSize(12).
-					TextColor(p.muted).Padding(18, 16, 22, 16).AlignSelf(ui.Center).Transition(revealFade)
-			}
-			for i, n := range shown {
-				w.indexRow(c, &pg.index[n], i > 0)
+	live(func() { w.sectionLabel("plugins-index-head", locales.PluginsIndex(), len(pg.index)) })
+	w.card("plugins-index", func() {
+		liveOn(w.indexState, func(st indexState) {
+			switch st {
+			case indexReading:
+				w.indexPlaceholders()
+			case indexFailed:
+				ui.Column().Key("index-failed").Style(style.Padding(14, 16), style.Gap(10), style.Align(style.Start)).Children(func() {
+					live(func() { w.note("index-err", iconCloudAlert, w.pal.dangerFg, pg.indexErr, nil) })
+					ui.Button(locales.PluginsIndexRetry()).Key("index-retry").Style(style.FontSize(12), style.Padding(3, 10)).OnClick(func() {
+						w.readIndex()
+						requestFrame()
+					})
+				})
+			case indexEmpty:
+				w.emptyState("index-empty", iconBox, locales.PluginsIndexEmpty())
+			default:
+				ui.Row().Style(style.Padding(12, 16, 6, 16)).Children(func() {
+					f := ui.SearchField(bound(&pg.filter)).Placeholder(locales.PluginsIndexFilter())
+					f.Key("plugins-index-filter").Style(style.Grow(1)).Label(locales.PluginsIndexFilter())
+				})
+				fadeIn(ui.Column().Key("index-list")).Children(func() {
+					live(func() {
+						shown := w.indexShown()
+						if len(shown) == 0 {
+							ui.Text(locales.PluginsIndexNoMatch(strings.TrimSpace(pg.filter))).Key("index-none").Style(style.FontSize(12), style.TextColor(w.pal.muted), style.Padding(18, 16, 22, 16), style.AlignSelf(style.Center))
+						}
+						for i, n := range shown {
+							w.indexRow(&pg.index[n], i > 0)
+						}
+					})
+				})
 			}
 		})
 	})
@@ -898,68 +956,70 @@ func (w *prefsWindow) indexShown() []int {
 
 // indexRow is an entry of the index: its tile, name, what it does and
 // where it is, and Install, or a mark once it is installed.
-func (w *prefsWindow) indexRow(c *ui.Context, e *indexItem, rule bool) {
+func (w *prefsWindow) indexRow(e *indexItem, rule bool) {
 	p := w.pal
 	pg := &w.plugins
 	installed := pg.installed[e.Name]
-	row := ui.Column(c.Key("index-"+e.Name)).Padding(10, 16).Gap(8)
+	row := ui.Column().Key("index-"+e.Name).Style(style.Padding(10, 16), style.Gap(8))
 	w.rowHover(row, rule)
 	row.Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			w.tile(c, e.initial, nil, installed)
-			ui.Column(c).Gap(2).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, e.title).FontSize(12.5).FontWeight(600).TextColor(p.text).SingleLine()
+		ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+			w.tile(e.initial, nil, installed)
+			ui.Column().Style(style.Gap(2), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+				ui.Text(e.title).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.text), style.SingleLine(true))
 				if e.Description != "" {
-					ui.Text(c, e.Description).FontSize(12).LineHeight(1.4).TextColor(p.muted)
+					ui.Text(e.Description).Style(style.FontSize(12), style.LineHeight(1.4), style.TextColor(p.muted))
 				}
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(1, 0, 0, 0).Children(func() {
-					ui.Text(c, e.source).FontSize(11).TextColor(p.faint).SingleLine().Shrink(1).MinWidth(0)
+				ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Padding(1, 0, 0, 0)).Children(func() {
+					ui.Text(e.source).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 					if e.Author != "" {
-						ui.Text(c, "·").FontSize(11).TextColor(p.faint)
-						ui.Text(c, locales.PluginsBy(e.Author)).FontSize(11).TextColor(p.faint).SingleLine().Shrink(1).MinWidth(0)
+						ui.Text("·").Style(style.FontSize(11), style.TextColor(p.faint))
+						ui.Text(locales.PluginsBy(e.Author)).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 					}
 					for _, tag := range e.Tags {
-						w.pill(c, "tag-"+tag, tag, p.muted, false)
+						w.pill("tag-"+tag, tag, p.muted, false)
 					}
 				})
 			})
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.NoShrink(true), style.Align(style.Center)).Children(func() {
 				switch {
 				case pg.busy != "" && pg.target == e.Name:
-					ui.Spinner(c.Key("installing")).Size(13, 13).Margin(0, 8).Label(pg.busy)
+					ui.Spinner().Key("installing").Style(style.Width(13), style.Height(13), style.Margin(0, 8)).Label(pg.busy)
 				case installed:
-					ui.Row(c.Key("installed")).Gap(5).AlignItems(ui.Center).Transition(revealFade).Children(func() {
-						ui.Icon(c, iconCheck).FontSize(12).TextColor(p.addedFg)
-						ui.Text(c, locales.PluginsInstalledMark()).FontSize(11.5).TextColor(p.muted)
+					ui.Row().Key("installed").Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+						ui.Icon(iconCheck).Style(style.FontSize(12), style.TextColor(p.addedFg))
+						ui.Text(locales.PluginsInstalledMark()).Style(style.FontSize(11.5), style.TextColor(p.muted))
 					})
 				default:
-					b := ui.Button(c.Key("install"), locales.PluginsInstall()).FontSize(12).Padding(3, 10).Disabled(pg.busy != "")
+					b := ui.Button(locales.PluginsInstall()).Key("install").Style(style.FontSize(12), style.Padding(3, 10)).Disabled(pg.busy != "")
 					pressPose(b)
-					if b.Clicked() {
+					b.OnClick(func() {
 						w.installPlugin(e.Repository, e.Name)
-					}
+						requestFrame()
+					})
 				}
 			})
 		})
-		w.errNote(c, e.Name, tileIndent)
+		w.errNote(e.Name, tileIndent)
 	})
 }
 
 // indexPlaceholders stand where the index's rows will, while it is read:
 // a tile and the lines of a row, which glow and fade, or keep still with
 // less motion.
-func (w *prefsWindow) indexPlaceholders(c *ui.Context) {
-	p := w.pal
-	glow := float32(0.5)
-	if !c.Preferences().ReduceMotion {
-		t := float64(c.Now().UnixMilli()%1400) / 1400
-		glow = float32(0.5 - 0.5*math.Cos(2*math.Pi*t))
-		c.AnimationFrame()
-	}
-	col := p.text.Alpha(0.05 + 0.04*glow)
-	ui.Column(c.Key("index-reading")).Label(locales.PluginsIndexReading()).Transition(revealFade).Children(func() {
+func (w *prefsWindow) indexPlaceholders() {
+	c := ui.Current()
+	ui.Column().Key("index-reading").Label(locales.PluginsIndexReading()).Style(revealFade).Children(func() {
 		for i, width := range []float32{0.42, 0.56, 0.34} {
-			ui.Box(c.Key(fmt.Sprintf("placeholder-%d", i))).Height(62).Draw(func(pt *ui.Painter, r ui.Rect) {
+			ui.Box().Key(fmt.Sprintf("placeholder-%d", i)).Style(style.Height(62)).Draw(func(pt *ui.Painter, r ui.Rect) {
+				glow := float32(0.5)
+				if !c.Preferences().ReduceMotion {
+					t := float64(pt.Now().UnixMilli()%1400) / 1400
+					glow = float32(0.5 - 0.5*math.Cos(2*math.Pi*t))
+					pt.RepaintNext()
+				}
+				p := w.pal
+				col := p.text.Alpha(0.05 + 0.04*glow)
 				if i > 0 {
 					pt.Fill(ui.Rect{X: r.X + 16, Y: r.Y, W: r.W - 32, H: 1}, p.border, 0)
 				}

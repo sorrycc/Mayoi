@@ -173,7 +173,12 @@ type app struct {
 	// theme or the appearance changes.
 	fade     paletteFade
 	font     codeFont
-	services ui.Services
+	services *services
+	// keyPlaces are the elements that take keys, by where they are
+	// (takeKeys); keyFocusExtra is where they are while none of them has
+	// the keyboard, as a cell of Live Preview taking them says.
+	keyPlaces     map[ui.Element]keyPlace
+	keyFocusExtra keyPlace
 	// diffScratch is what painting the lines of a diff fills, kept from
 	// line to line.
 	diffScratch diffLineScratch
@@ -225,7 +230,7 @@ type app struct {
 	// indexed is when the files of a remote folder were last listed,
 	// which is done again at most every remoteIndexEvery.
 	indexed  time.Time
-	files    ui.OutlineState[string]
+	files    outlineState[string]
 	explorer explorerTree
 	// crumbs is the box a folder of the breadcrumbs opens.
 	crumbs  crumbsPicker
@@ -233,11 +238,11 @@ type app struct {
 	// explorerSel are the files and folders Shift and Cmd choose with the
 	// row chosen, by their paths, none while it is chosen alone;
 	// explorerAnchor is the one Shift chooses from.
-	explorerSel    ui.Selection[string]
+	explorerSel    keySet[string]
 	explorerAnchor string
 	// filesView is the explorer's list, which focusFiles has take the
 	// keyboard as it next shows.
-	filesView  ui.Handle
+	filesView  ui.Element
 	focusFiles bool
 	// filesMenuBelow is set while the menu of the space below the files
 	// shows: chosen, its item runs wherever the pointer went to choose it.
@@ -331,7 +336,7 @@ type app struct {
 	// panelScroll measures whether the terminal chips need a scroll bar;
 	// panelLayout requests a follow-up frame when their available room or
 	// titles change, so the header can use the freshly measured overflow.
-	panelScroll ui.ScrollState
+	panelScroll scrollState
 	panelLayout panelHeaderLayout
 	// termTheme is the theme of the settings the terminals have the colors
 	// of, and termGen the plugins' generation then, as a plugin's theme
@@ -371,7 +376,18 @@ type app struct {
 	// would move into the workspace is over the space below its rows;
 	// moving holds those moving to a host, until it answers.
 	rootMoveOver bool
-	moving       map[string]bool
+	// dragEls are the rows being dragged, which a drag going on is told
+	// by (dragValue).
+	dragEls map[ui.Element]bool
+	// explorerAt is the frame the rows of the explorer were worked out
+	// for (explorerFrame), and explorerWasCompact whether the rows before
+	// had chains; rowClicked is set as a row of it takes a click, which
+	// the list then does not.
+	explorerAt         uint64
+	explorerAtSet      bool
+	explorerWasCompact bool
+	rowClicked         bool
+	moving             map[string]bool
 	// carried is a tab of another project dragged in over the rail, until
 	// the drag ends: the frame clears it once nothing here sees the drag,
 	// dragSeen, any more. copyDrop says Alt is held, which copies a tab
@@ -462,7 +478,7 @@ type app struct {
 	kept *settings.Session
 	// rail builds the rail of project tabs left of the sidebar, nil for
 	// none.
-	rail func(c *ui.Context)
+	rail func()
 	// shared is the sidebar this project last shared with the others,
 	// once it has (sharedSeen).
 	shared     sidebarShare
@@ -506,16 +522,15 @@ func newApp(h host, s *settings.Settings, w *settings.Window) *app {
 func (a *app) post(fn func()) {
 	a.mu.Lock()
 	a.queue = append(a.queue, fn)
-	sv := a.services
 	a.mu.Unlock()
-	sv.Invalidate()
+	requestFrame()
 }
 
-// setServices has the app's posts and invalidations draw the frames of
-// the window sv is of, which shows it now.
-func (a *app) setServices(sv ui.Services) {
+// setServices has the app use the services of the window of c, which
+// shows it now.
+func (a *app) setServices(c *ui.Context) {
 	a.mu.Lock()
-	a.services = sv
+	a.services = &services{c}
 	a.mu.Unlock()
 }
 
@@ -540,12 +555,7 @@ func (a *app) park() {
 
 // invalidate draws a new frame, as when the highlighter has new tokens.
 // Safe from any goroutine.
-func (a *app) invalidate() {
-	a.mu.Lock()
-	sv := a.services
-	a.mu.Unlock()
-	sv.Invalidate()
-}
+func (a *app) invalidate() { requestFrame() }
 
 // drain runs the functions posted since the last frame.
 func (a *app) drain() {
@@ -617,7 +627,7 @@ func (a *app) openFolder(dir string) {
 	a.tree.OnChange = a.diskChanged
 	a.tree.IsOpen = a.explorerDirVisible
 	a.tree.Load(dir)
-	a.files = ui.OutlineState[string]{Indent: treeStep}
+	a.files = outlineState[string]{Indent: treeStep}
 	a.explorer = explorerTree{}
 	a.fileRow = -1
 	a.clearExplorerSelection()

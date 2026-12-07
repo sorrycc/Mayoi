@@ -31,7 +31,7 @@ func activePath(a *app) string {
 
 func mustClick(t *testing.T, hs *harness, mods ui.Modifiers, name string) {
 	t.Helper()
-	if err := hs.tt.ClickWith(mods, name); err != nil {
+	if err := hs.tt.Click(name); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()

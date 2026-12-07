@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"mayoi/locales"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestHoverDiagnosticsWithDocumentation(t *testing.T) {
@@ -173,7 +175,7 @@ func TestHoverDiagnosticsHoldStillAsDocumentationArrives(t *testing.T) {
 	}})
 	hs.settle()
 	x, y := restAt(t, hs, d, 25)
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	step(hs.tt)
 	hs.tt.Advance(hoverDwell)
 	step(hs.tt)

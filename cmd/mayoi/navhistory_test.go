@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -429,7 +430,7 @@ func TestCmdPointerOverName(t *testing.T) {
 	hs.settle()
 	hand := func(want bool, what string) {
 		t.Helper()
-		if got := hs.tt.Cursor() == ui.CursorPointer; got != want {
+		if got := hs.tt.Cursor() == style.CursorPointer; got != want {
 			t.Errorf("%s: the pointer is %v", what, hs.tt.Cursor())
 		}
 	}
@@ -442,7 +443,7 @@ func TestCmdPointerOverName(t *testing.T) {
 		hs.settle()
 	}
 	move := func(x, y float32) {
-		hs.tt.Move(x, y)
+		hs.tt.MoveTo(ui.Point{X: x, Y: y})
 		step(hs.tt)
 		hs.tt.HoldModifiers(held)
 		hs.settle()
@@ -468,7 +469,7 @@ func TestCmdPointerOverName(t *testing.T) {
 	hand(true, "back over the name")
 
 	// The click still goes to the definition.
-	hs.tt.ClickAtWith(ui.Cmd, x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.until("the definition", func() bool { _, l, c := caretAt(a); return l == 1 && c == 4 })
 	hold(0)
 

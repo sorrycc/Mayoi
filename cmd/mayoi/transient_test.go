@@ -186,7 +186,7 @@ func TestExplorerWholeRowPreviewsFile(t *testing.T) {
 				if side == "trailing" {
 					x = a.window.SidebarWidth - 12
 				}
-				tt.ClickAt(x, r.Y+r.H/2)
+				tt.ClickAt(ui.Point{X: x, Y: r.Y + r.H/2})
 				hs.settle()
 				if d := a.activeEditor(); d == nil || d.path != hs.path(name) {
 					t.Fatalf("clicking %s space of %s did not switch editors", side, name)
@@ -229,7 +229,7 @@ func TestExplorerDoubleClick(t *testing.T) {
 		if !ok {
 			t.Fatalf("no row %s", name)
 		}
-		return func() { tt.ClickAt(r.X+r.W/2, r.Y+r.H/2) }
+		return func() { tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}) }
 	}
 	readme, main, mod := row("README.md"), row("main.go"), row("go.mod")
 	readme()

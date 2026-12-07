@@ -308,7 +308,7 @@ func TestHoverCardContents(t *testing.T) {
 		t.Fatalf("long card %v high", h.rect.H)
 	}
 	y := d.vscroll.Y
-	hs.tt.Wheel(h.rect.X+20, h.rect.Y+h.rect.H/2, 0, 200)
+	hs.tt.Wheel(ui.Point{X: h.rect.X + 20, Y: h.rect.Y + h.rect.H/2}, 0, 200, false, 0)
 	hs.settle()
 	if a.hover != h || d.vscroll.Y != y {
 		t.Fatalf("scrolling the card closed it (%v) or scrolled the editor (%v)", a.hover != h, d.vscroll.Y != y)
@@ -369,7 +369,7 @@ func TestHoverCloses(t *testing.T) {
 
 	h := hoverAt(hs, d, 19)
 	v := d.lastView
-	hs.tt.ClickAt(v.X+d.textX+3*a.font.charW, v.Y+editorPadY+1.5*a.font.lineH)
+	hs.tt.ClickAt(ui.Point{X: v.X + d.textX + 3*a.font.charW, Y: v.Y + editorPadY + 1.5*a.font.lineH})
 	hs.settle()
 	if a.hover != nil || d.sel[1] <= len(hoverText) {
 		t.Fatalf("a click outside: card %v, caret %v", a.hover == h, d.sel)

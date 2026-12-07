@@ -321,7 +321,7 @@ const settleTimeout = 30 * time.Second
 // clock: the tests count on half a second, as a double click's second.
 func (hs *harness) settle() {
 	hs.t.Helper()
-	hs.a.gitClock = hs.tt.Now
+	hs.a.gitClock = time.Now
 	deadline := time.Now().Add(settleTimeout)
 	// A poll that posts on every pass would keep it going: past a few,
 	// the frames have had their time.
@@ -492,7 +492,7 @@ func TestStatusBarDropsTheLeastNeededFirst(t *testing.T) {
 	parts := []string{"UTF-8", revealFolderLabel(shortenHome(hs.root)), "9 lines", "LF", "Tabs", "Go", branch}
 	gone := 0
 	for w := 1200; w >= 300; w -= 20 {
-		hs.tt.SetSize(w, 400)
+		hs.tt.Resize(float32(w), 400)
 		hs.settle()
 		for i, s := range parts {
 			box, shown := hs.tt.Find(s)
@@ -523,12 +523,12 @@ func TestCommandCenterFitsNarrowWindow(t *testing.T) {
 	hs := newHarness(t, true)
 	hs.a.openFile(hs.path("main.go"), true)
 	folder := filepath.Base(hs.root)
-	hs.tt.SetSize(760, 400)
+	hs.tt.Resize(760, 400)
 	hs.settle()
 	if _, ok := hs.tt.Find(folder); !ok {
 		t.Error("the command center leaves out the folder though it has room")
 	}
-	hs.tt.SetSize(360, 400)
+	hs.tt.Resize(360, 400)
 	hs.settle()
 	box, ok := hs.tt.Find("Quick Open")
 	if !ok || box.X < 0 || box.X+box.W > 360 {
@@ -1085,7 +1085,7 @@ func TestLargeFileStaysQuick(t *testing.T) {
 	start = time.Now()
 	const n = 100
 	for range n {
-		tt.Scroll(700, 400, 0, 120)
+		tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 120)
 		step(tt)
 	}
 	t.Logf("scroll: %.2f ms/frame", float64(time.Since(start).Microseconds())/1000/n)
@@ -1140,10 +1140,10 @@ func TestSplittersResize(t *testing.T) {
 	a, tt := hs.a, hs.tt
 	w := a.window.SidebarWidth
 	x := w - 3 // the sidebar's right edge
-	tt.Press(x, 300)
-	tt.Move(x+40, 300)
-	tt.Move(x+60, 300)
-	tt.Release(x+60, 300)
+	tt.Press(ui.Point{X: x, Y: 300}, 0)
+	tt.MoveTo(ui.Point{X: x + 40, Y: 300})
+	tt.MoveTo(ui.Point{X: x + 60, Y: 300})
+	tt.Release(ui.Point{X: x + 60, Y: 300})
 	hs.settle()
 	if got := a.window.SidebarWidth; got < w+50 || got > w+70 {
 		t.Errorf("sidebar %v after dragging 60 from %v", got, w)
@@ -1161,10 +1161,10 @@ func TestSidebarOnTheRight(t *testing.T) {
 	hs.shot("sidebar-right")
 	w := a.window.SidebarWidth
 	x := 1200 - w + 2 // the sidebar's left edge
-	tt.Press(x, 300)
-	tt.Move(x-40, 300)
-	tt.Move(x-60, 300)
-	tt.Release(x-60, 300)
+	tt.Press(ui.Point{X: x, Y: 300}, 0)
+	tt.MoveTo(ui.Point{X: x - 40, Y: 300})
+	tt.MoveTo(ui.Point{X: x - 60, Y: 300})
+	tt.Release(ui.Point{X: x - 60, Y: 300})
 	hs.settle()
 	if got := a.window.SidebarWidth; got < w+50 || got > w+70 {
 		t.Errorf("sidebar %v after dragging 60 left from %v", got, w)
@@ -1216,10 +1216,10 @@ func TestTerminalPanelAtASide(t *testing.T) {
 	// Its splitter is on its right, and dragging it right widens it.
 	size := a.window.PanelWidth
 	edge := size - 2
-	tt.Press(edge, 300)
-	tt.Move(edge+40, 300)
-	tt.Move(edge+60, 300)
-	tt.Release(edge+60, 300)
+	tt.Press(ui.Point{X: edge, Y: 300}, 0)
+	tt.MoveTo(ui.Point{X: edge + 40, Y: 300})
+	tt.MoveTo(ui.Point{X: edge + 60, Y: 300})
+	tt.Release(ui.Point{X: edge + 60, Y: 300})
 	hs.settle()
 	if got := a.window.PanelWidth; got < size+50 || got > size+70 {
 		t.Errorf("the panel %v after dragging 60 from %v", got, size)
@@ -1246,12 +1246,12 @@ func TestTerminalPanelAtASide(t *testing.T) {
 	// beside the sidebar, and takes its width back as the window widens.
 	a.run("view.sidebarRight")
 	a.run("view.panelPosition.left")
-	hs.tt.SetSize(760, 800)
+	hs.tt.Resize(760, 800)
 	hs.settle()
 	if hide := at("Hide Panel"); hide.X+hide.W > 760-320-a.window.SidebarWidth {
 		t.Errorf("the panel in a narrow window reaches %v, past %v", hide.X+hide.W, 760-320-a.window.SidebarWidth)
 	}
-	hs.tt.SetSize(int(width), 800)
+	hs.tt.Resize(width, 800)
 	hs.settle()
 	if hide := at("Hide Panel"); hide.X+hide.W < a.window.PanelWidth-40 {
 		t.Errorf("the panel widened back to %v, not %v", hide.X+hide.W, a.window.PanelWidth)

@@ -873,9 +873,9 @@ func (a *app) menuAccel(cmd command) string {
 
 // terminalFocused reports whether a terminal has the keyboard, of the
 // panel or of a tab.
-func (a *app) terminalFocused(c *ui.Context) bool {
+func (a *app) terminalFocused() bool {
 	for _, t := range a.terms {
-		if t.view.FocusWithin(c) {
+		if t.view.FocusWithin() {
 			return true
 		}
 	}
@@ -883,29 +883,31 @@ func (a *app) terminalFocused(c *ui.Context) bool {
 }
 
 // shortcuts are the keys the view takes itself.
-func (a *app) shortcuts(c *ui.Context) {
+func (a *app) shortcuts() {
 	// ⌃R, unless a terminal has the keyboard: shells search their history
 	// with it. Vim's normal mode redoes with it.
-	if !a.terminalFocused(c) && !a.vimTakesCtrl(c) && !a.keyBound(ui.Ctrl, ui.KeyR) && c.Shortcut(ui.Ctrl, ui.KeyR) {
-		a.openRecentPicker()
+	if !a.terminalFocused() && !a.vimTakesCtrl() && !a.keyBound(ui.Ctrl, ui.KeyR) {
+		ui.Shortcut(ui.Ctrl, ui.KeyR, func() { a.openRecentPicker() })
 	}
 	// ⌘1…9, Alt+1…9 on Windows and Linux, shows a tab of the column, as in
 	// browsers.
 	for k := ui.Key1; k <= ui.Key9; k++ {
-		if !a.keyBound(tabMod(), k) && c.Shortcut(tabMod(), k) {
-			a.showTabKey(k)
+		if !a.keyBound(tabMod(), k) {
+			ui.Shortcut(tabMod(), k, func() { a.showTabKey(k) })
 		}
 		// ⌃⌘1…9, Ctrl+Alt+1…9 on Windows and Linux, shows a project of
 		// the rail.
-		if mods := tabMod() | ui.Ctrl; a.settings.ProjectTabs && !a.keyBound(mods, k) && c.Shortcut(mods, k) {
-			if k == ui.Key9 {
-				a.host.showProject(-1)
-			} else {
-				a.host.showProject(int(k - ui.Key1))
-			}
+		if mods := tabMod() | ui.Ctrl; a.settings.ProjectTabs && !a.keyBound(mods, k) {
+			ui.Shortcut(mods, k, func() {
+				if k == ui.Key9 {
+					a.host.showProject(-1)
+				} else {
+					a.host.showProject(int(k - ui.Key1))
+				}
+			})
 		}
 	}
-	a.menuKeys(c)
+	a.menuKeys()
 }
 
 // showTabKey shows the tab of the column of digit k, 9 the last.
@@ -965,7 +967,7 @@ func (a *app) populateUIMenu(m *ui.Menu, items []*mygo.MenuItem) {
 		if st, ok := keymap.ParseAccel(it.Accelerator); ok {
 			item.Shortcut(st.Mods, st.Key)
 		}
-		if item.Chosen() {
+		item.OnClick(func() {
 			a.post(func() {
 				if it.Click != nil {
 					it.Click(it, nil)
@@ -973,7 +975,7 @@ func (a *app) populateUIMenu(m *ui.Menu, items []*mygo.MenuItem) {
 					a.handleRole(it.Role)
 				}
 			})
-		}
+		})
 	}
 }
 

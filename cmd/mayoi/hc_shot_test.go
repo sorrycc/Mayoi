@@ -94,7 +94,7 @@ func TestShotHCMotion(t *testing.T) {
 		hs.tt.Advance(350 * time.Millisecond)
 		film()
 	}
-	s.hcStarting, s.hc, s.hcReady = false, "t1", hs.tt.Now()
+	s.hcStarting, s.hc, s.hcReady = false, "t1", time.Now()
 	hs.tt.Frame()
 	for range 8 {
 		film()

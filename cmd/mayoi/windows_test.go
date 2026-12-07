@@ -99,7 +99,7 @@ func TestRecentFolderOpensInWhichWindow(t *testing.T) {
 	t.Cleanup(a.shutdown)
 	tt := ui.NewTester(a.view, 1200, 760)
 	step(tt)
-	if err := tt.ClickWith(ui.Cmd, "Open "+root); err != nil {
+	if err := tt.Click("Open " + root); err != nil {
 		t.Fatal(err)
 	}
 	step(tt)
@@ -392,7 +392,7 @@ func TestRecentPickerRailProjects(t *testing.T) {
 	open()
 	tt.Type("agedout")
 	step(tt)
-	if err := tt.ClickWith(ui.Cmd, locales.RecentOpenLabel(aged)); err != nil {
+	if err := tt.Click(locales.RecentOpenLabel(aged)); err != nil {
 		t.Fatal(err)
 	}
 	step(tt)

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // benchScm has n files changed, the source control view shown and the
@@ -46,7 +48,7 @@ func BenchmarkScmScrollFrame(b *testing.B) {
 		if i/200%2 == 1 {
 			dy = -60
 		}
-		hs.tt.Scroll(700, 400, 0, dy)
+		hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 		step(hs.tt)
 	}
 }
@@ -85,7 +87,7 @@ func BenchmarkReviewScrollFrame(b *testing.B) {
 		if i/200%2 == 1 {
 			dy = -60
 		}
-		hs.tt.Scroll(700, 400, 0, dy)
+		hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 		step(hs.tt)
 	}
 }
@@ -127,7 +129,7 @@ func BenchmarkSplitScrollFrame(b *testing.B) {
 		if i/200%2 == 1 {
 			dy = -60
 		}
-		hs.tt.Scroll(700, 400, 0, dy)
+		hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 		step(hs.tt)
 	}
 }

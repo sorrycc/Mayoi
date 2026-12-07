@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/chroma/v2"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -119,12 +120,11 @@ func (h *pluginHost) sortedStatus() []pluginStatus {
 // statusMotion is how a plugin's item of the status bar follows its
 // text: it widens and narrows to it, rather than pushing its neighbours
 // along at once, and fades in and out as it comes and goes.
-var statusMotion = ui.ElementTransition{Duration: motionShow, Size: true, Colors: true,
-	Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+var statusMotion = style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionShow}, Size: true, Colors: true, Opacity: true}))
 
 // pluginStatusItems puts the plugins' items of one side in the status bar,
 // and the work they said they do.
-func (a *app) pluginStatusItems(c *ui.Context, right bool, item func(key, label, tip string, icon *ui.SVG, fn func()), text func(string) ui.Element) {
+func (a *app) pluginStatusItems(right bool, item func(key, label, tip string, icon *ui.SVG, fn func()), text func(string) ui.Element) {
 	h := plugins
 	if h == nil {
 		return
@@ -136,9 +136,8 @@ func (a *app) pluginStatusItems(c *ui.Context, right bool, item func(key, label,
 	h.mu.Unlock()
 	if !right {
 		for i, title := range progress {
-			ui.Row(c.Key("status:plugin-progress:"+strconv.Itoa(i))).Height(statusBarH).Padding(0, 6).Gap(5).AlignItems(ui.Center).
-				Transition(revealFade).Children(func() {
-				ui.Spinner(c).Size(11, 11)
+			ui.Row().Key("status:plugin-progress:"+strconv.Itoa(i)).Style(style.Height(statusBarH), style.Padding(0, 6), style.Gap(5), style.Align(style.Center), revealFade).Children(func() {
+				ui.Spinner().Style(style.Width(11), style.Height(11))
 				text(title)
 			})
 		}
@@ -146,7 +145,7 @@ func (a *app) pluginStatusItems(c *ui.Context, right bool, item func(key, label,
 	}
 	for i := range items {
 		if st := &items[i]; st.right == right && st.plugin.Started() {
-			a.pluginStatusItem(c, st, text)
+			a.pluginStatusItem(st, text)
 		}
 	}
 }
@@ -156,35 +155,33 @@ func (a *app) pluginStatusItems(c *ui.Context, right bool, item func(key, label,
 // the pointer either way. Its digits keep their widths, and it eases to a
 // new width, so that a count that changes as one types does not jog the
 // items beside it.
-func (a *app) pluginStatusItem(c *ui.Context, st *pluginStatus, text func(string) ui.Element) {
+func (a *app) pluginStatusItem(st *pluginStatus, text func(string) ui.Element) {
 	p := a.pal
 	acts := st.OnClick != nil || st.Command != ""
 	var b ui.Element
 	if acts {
-		b = ui.ButtonBase(c.Key(st.key)).Label(st.Text)
-		if b.Hovered() {
-			b.Background(p.hover)
-		}
+		b = ui.ButtonBase().Key(st.key).Label(st.Text)
+		b.Style(style.Hover(style.Background(p.hover)))
 		pressPose(b)
-		if b.Clicked() {
+		b.OnClick(func() {
 			if st.OnClick != nil {
 				plugins.callHandler(st.plugin, st.OnClick, nil)
 			} else {
 				a.runAny(st.Command)
 			}
-		}
+		})
 	} else {
-		b = ui.Row(c.Key(st.key))
+		b = ui.Row().Key(st.key)
 	}
-	b.Height(statusBarH-6).Padding(0, 6).Gap(5).Radius(4).AlignItems(ui.Center).Transition(statusMotion)
+	b.Style(style.Height(statusBarH - 6)).Style(style.Padding(0, 6)).Style(style.Gap(5)).Style(style.Radius(4)).Style(style.Align(style.Center)).Style(statusMotion)
 	if st.Tooltip != "" {
 		b.Tooltip(st.Tooltip)
 	}
 	b.Children(func() {
 		if st.icon != nil {
-			ui.Icon(c, st.icon).FontSize(12).TextColor(p.statusFg)
+			ui.Icon(st.icon).Style(style.FontSize(12), style.TextColor(p.statusFg))
 		}
-		text(st.Text).FontFeatures("tnum").Shrink(0).ContentTransition(ui.ContentTransition{Numeric: true})
+		text(st.Text).Style(style.FontFeatures("tnum")).Style(style.NoShrink(true)).ContentTransition(ui.ContentTransition{Numeric: true})
 	})
 }
 
@@ -365,7 +362,7 @@ func utf16ToRunes(s string, units int) int {
 }
 
 // diagColor is the color of a severity's underline.
-func (p *palette) diagColor(severity string) ui.Color {
+func (p *palette) diagColor(severity string) style.Color {
 	switch severity {
 	case "warning":
 		return p.modified
@@ -377,7 +374,7 @@ func (p *palette) diagColor(severity string) ui.Color {
 
 // paintSquiggle draws a wavy underline from x0 to x1 at the bottom of a
 // line at y.
-func paintSquiggle(pt *ui.Painter, x0, x1, y float32, col ui.Color) {
+func paintSquiggle(pt *ui.Painter, x0, x1, y float32, col style.Color) {
 	var path ui.Path
 	const step = 2.5
 	up := true

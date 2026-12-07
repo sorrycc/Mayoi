@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -370,16 +371,16 @@ func (a *app) showPullRequest(info *git.PRInfo, from string, viewed map[string]b
 
 // prSkeleton is the shapes of a pull request's changes while it is read:
 // its card, then a file's lines, once shown.
-func (a *app) prSkeleton(c *ui.Context, label string, shown bool) {
-	ui.Column(c.Key("pr-skeleton")).FillWidth().Padding(16, cardPadX+diffRailW, 16, cardPadX+diffRailW).Gap(12).Label(label).Children(func() {
-		a.shapeOf(c, ui.Box(c).WidthPercent(55).Height(16), 5, 0, shown)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.shapeOf(c, ui.Box(c).Size(48, 14), 5, 1, shown)
-			a.shapeOf(c, ui.Box(c).WidthPercent(30).Height(8), 4, 1, shown)
+func (a *app) prSkeleton(label string, shown bool) {
+	ui.Column().Key("pr-skeleton").Style(style.Width(style.Fill), style.Padding(16, cardPadX+diffRailW, 16, cardPadX+diffRailW), style.Gap(12)).Label(label).Children(func() {
+		a.shapeOf(ui.Box().Style(style.Width(style.Percent(55)), style.Height(16)), 5, 0, shown)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			a.shapeOf(ui.Box().Style(style.Width(48), style.Height(14)), 5, 1, shown)
+			a.shapeOf(ui.Box().Style(style.Width(style.Percent(30)), style.Height(8)), 4, 1, shown)
 		})
-		a.shapeOf(c, ui.Box(c).FillWidth().Height(22).Margin(12, 0, 0, 0), 6, 2, shown)
+		a.shapeOf(ui.Box().Style(style.Width(style.Fill), style.Height(22), style.Margin(12, 0, 0, 0)), 6, 2, shown)
 		for i, w := range []float32{62, 45, 80, 38, 70, 52} {
-			a.shapeOf(c, ui.Box(c.Key(i)).WidthPercent(w).Height(8), 4, 3+i, shown)
+			a.shapeOf(ui.Box().Key(i).Style(style.Width(style.Percent(w)), style.Height(8)), 4, 3+i, shown)
 		}
 	})
 }

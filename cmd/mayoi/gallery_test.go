@@ -93,7 +93,7 @@ var galleryStates = []struct {
 		hs.a.openFile(hs.path("main.go"), true)
 		hs.settle()
 		ed := hs.a.activeEditor()
-		ed.sync, ed.readingAt = syncLoading, hs.tt.Now().Add(-readingShows)
+		ed.sync, ed.readingAt = syncLoading, time.Now().Add(-readingShows)
 	}},
 	{"file-error", func(hs *harness) { hs.a.openFile(hs.path("missing.go"), true) }},
 	{"file-symbols", func(hs *harness) {
@@ -140,9 +140,10 @@ var galleryStates = []struct {
 		hs.a.expandJSONL(hs.a.activeEditor().preview, j.column(pathID([]jsonlStep{{key: "user"}})))
 		hs.settle()
 		plan := pathID([]jsonlStep{{key: "user"}, {key: "plan"}})
-		j.row, j.list.Cells.Cursor, j.list.Cells.Anchor = 2, plan, plan
+		j.row = 2
+		j.cellSel.Set(ui.ColumnRange{Cursor: plan, Anchor: plan})
 		j.chosen.Clear()
-		j.chosen.Add(int(j.rowAt(2)))
+		j.chosen.Add(j.rowAt(2))
 	}},
 	{"jsonl-value-filters", func(hs *harness) {
 		os.WriteFile(hs.path("rows.jsonl"), []byte(testJSONL), 0o644)
@@ -184,7 +185,8 @@ var galleryStates = []struct {
 		hs.tt.SetDark(hs.a.pal.dark)
 		hs.tt.SetLocale(i18n.Locale())
 		step(hs.tt)
-		w.firstH.SelectAll()
+		w.firstH.Focus()
+		hs.tt.Key(ui.Cmd, ui.KeyA) // TODO(mygo 1.0): Element.SelectAll is gone; select all as the keyboard does
 		step(hs.tt)
 		hs.tt.Type("zzzz")
 		hs.tt.Frame()
@@ -320,7 +322,7 @@ var galleryStates = []struct {
 		hs.a.showSessions()
 		hs.settle()
 		// The pointer over the second row, which shows its buttons.
-		hs.tt.Move(120, 222)
+		hs.tt.MoveTo(ui.Point{X: 120, Y: 222})
 	}},
 	{"sessions-archived", func(hs *harness) {
 		agentHome(hs.t, hs.root)

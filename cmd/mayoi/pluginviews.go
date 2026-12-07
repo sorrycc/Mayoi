@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -313,11 +314,11 @@ func (a *app) retryView(id string, p *plugin.Plugin) {
 }
 
 // pluginSwitches are the sidebar's buttons of the plugins' views.
-func (a *app) pluginSwitches(c *ui.Context) {
+func (a *app) pluginSwitches() {
 	shown := a.pluginSidebarView()
 	for _, s := range pluginSlots() {
 		id := s.id
-		a.sidebarSwitch(c, namedIcon(s.icon), s.title, shown == id, 0, func() { a.showPluginView(id) })
+		a.sidebarSwitch(namedIcon(s.icon), s.title, shown == id, 0, func() { a.showPluginView(id) })
 	}
 }
 
@@ -333,7 +334,7 @@ func (a *app) pluginSidebarTitle() string {
 }
 
 // pluginSidebar draws the plugin view the sidebar shows.
-func (a *app) pluginSidebar(c *ui.Context) {
+func (a *app) pluginSidebar() {
 	id := a.pluginSidebarView()
 	var slot *pluginSlot
 	for _, s := range pluginSlots() {
@@ -344,14 +345,14 @@ func (a *app) pluginSidebar(c *ui.Context) {
 	if slot == nil {
 		if plugins == nil {
 			// The plugins start a moment after the window opens.
-			a.viewWaits(c, id, a.viewStateOf(id))
+			a.viewWaits(id, a.viewStateOf(id))
 			return
 		}
-		a.viewGone(c, id)
+		a.viewGone(id)
 		return
 	}
 	if slot.webview != nil {
-		a.webviewSlot(c, slot)
+		a.webviewSlot(slot)
 		return
 	}
 	viewsMu.Lock()
@@ -365,18 +366,18 @@ func (a *app) pluginSidebar(c *ui.Context) {
 			a.askView(id, slot.plugin)
 		}
 		if failed != "" {
-			readingShown(c, &pv.waitAt, false)
-			a.viewFailed(c, id, slot.plugin, failed)
+			readingShown(&pv.waitAt, false)
+			a.viewFailed(id, slot.plugin, failed)
 			return
 		}
-		a.viewWaits(c, id, pv)
+		a.viewWaits(id, pv)
 		return
 	}
-	readingShown(c, &pv.waitAt, false)
+	readingShown(&pv.waitAt, false)
 	pv = a.viewState(id, rv)
-	ui.Scroll(c.Key("plugin-view:"+id)).Grow(1).MinHeight(0).Padding(4, 8, 8, 8).Children(func() {
+	ui.ScrollView().Key("plugin-view:"+id).Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 8, 8, 8)).Children(func() {
 		// What the plugin renders first fades in, over its shapes.
-		fadeIn(ui.Column(c.Key("body"))).Children(func() { a.drawViewNode(c, "root", pv.tree, pv) })
+		fadeIn(ui.Column().Key("body")).Children(func() { a.drawViewNode("root", pv.tree, pv) })
 	})
 }
 
@@ -388,20 +389,21 @@ const viewShapesN = 6
 // of the rows of a list, each as tall and as far in as the row a view
 // draws, where the plugin's first rows come, blank for readingShows. They
 // say what they wait for to those who do not see them.
-func (a *app) viewWaits(c *ui.Context, id string, pv *pluginView) {
-	shown := readingShown(c, &pv.waitAt, true)
+func (a *app) viewWaits(id string, pv *pluginView) {
+	c := ui.Current()
+	shown := readingShown(&pv.waitAt, true)
 	reduce := c.Preferences().ReduceMotion
-	ui.Scroll(c.Key("plugin-view:"+id)).Grow(1).MinHeight(0).Padding(4, 8, 8, 8).Children(func() {
-		ui.Column(c.Key("plugin-view-waits")).Gap(1).Label(locales.PluginViewLoading()).Children(func() {
+	ui.ScrollView().Key("plugin-view:"+id).Style(style.Grow(1), style.MinHeight(0), style.Padding(4, 8, 8, 8)).Children(func() {
+		ui.Column().Key("plugin-view-waits").Style(style.Gap(1)).Label(locales.PluginViewLoading()).Children(func() {
 			for k := range viewShapesN {
 				w := shapeWidths[k%len(shapeWidths)]
-				ui.Row(c.Key(k)).Height(viewRowH).Padding(0, 4, 0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-					icon := ui.Box(c).Size(14, 14).Shrink(0)
+				ui.Row().Key(k).Style(style.Height(viewRowH), style.Padding(0, 4, 0, 8), style.Gap(6), style.Align(style.Center)).Children(func() {
+					icon := ui.Box().Style(style.Width(14), style.Height(14)).Style(style.NoShrink(true))
 					if shown {
 						pulseShape(icon, a.pal.text.Alpha(0.07), 3, k, reduce)
 					}
-					a.shapeLine(c, 13, 100, 8, k, shown).Width(w * 2).Shrink(1).MinWidth(0)
-					a.shapeLine(c, 11.5, 100, 6, k, shown).Width(60 - w/2).Shrink(1000).MinWidth(0)
+					a.shapeLine(13, 100, 8, k, shown).Style(style.Width(w*2), style.Shrink(1), style.MinWidth(0))
+					a.shapeLine(11.5, 100, 6, k, shown).Style(style.Width(60-w/2), style.Shrink(1000), style.MinWidth(0))
 				})
 			}
 		})
@@ -411,25 +413,25 @@ func (a *app) viewWaits(c *ui.Context, id string, pv *pluginView) {
 // viewFailed is what a plugin's view shows of why its plugin could not
 // render it, msg, with what to do next: ask again, restarting a plugin
 // that stopped too often, or read its log.
-func (a *app) viewFailed(c *ui.Context, id string, pl *plugin.Plugin, msg string) {
+func (a *app) viewFailed(id string, pl *plugin.Plugin, msg string) {
 	retry := locales.PluginsIndexRetry()
 	if pl.Stats().Crashed {
 		retry = locales.RunningRestart()
 	}
-	a.viewTrouble(c, "plugin-view-failed", msg, func() {
-		if a.troubleButton(c, "retry", retry) {
+	a.viewTrouble("plugin-view-failed", msg, func() {
+		a.troubleButton("retry", retry, func() {
 			a.retryView(id, pl)
-		}
-		if a.troubleButton(c, "log", locales.RunningShowLog()) {
+		})
+		a.troubleButton("log", locales.RunningShowLog(), func() {
 			a.showPluginLogOf(pl)
-		}
+		})
 	})
 }
 
 // viewGone is what the sidebar shows of a plugin's view it has no more:
 // of a plugin turned off, a button that turns it on; of one that could
 // not be read, why, and its log; and the plugin's details.
-func (a *app) viewGone(c *ui.Context, id string) {
+func (a *app) viewGone(id string) {
 	// Turned on again, the plugin is asked to render the view anew.
 	a.viewStateOf(id).asked = false
 	var pl *plugin.Plugin
@@ -441,7 +443,7 @@ func (a *app) viewGone(c *ui.Context, id string) {
 		}
 	}
 	if pl == nil {
-		a.viewTrouble(c, "plugin-view-gone", locales.PluginViewGone(), nil)
+		a.viewTrouble("plugin-view-gone", locales.PluginViewGone(), nil)
 		return
 	}
 	st := pl.Stats()
@@ -452,53 +454,57 @@ func (a *app) viewGone(c *ui.Context, id string) {
 	case st.Err != "":
 		msg = firstLine(st.Err)
 	}
-	a.viewTrouble(c, "plugin-view-gone", msg, func() {
+	a.viewTrouble("plugin-view-gone", msg, func() {
 		switch {
 		case st.Disabled:
-			if a.troubleButton(c, "on", locales.RunningTurnOn()) {
+			a.troubleButton("on", locales.RunningTurnOn(), func() {
 				name := pl.Name
 				a.post(func() { plugins.setEnabled(name, true) })
-			}
+			})
 		case st.Err != "":
-			if a.troubleButton(c, "log", locales.RunningShowLog()) {
+			a.troubleButton("log", locales.RunningShowLog(), func() {
 				a.showPluginLogOf(pl)
-			}
+			})
 		}
-		if a.troubleButton(c, "details", locales.RunningDetails()) {
+		a.troubleButton("details", locales.RunningDetails(), func() {
 			name := pl.Name
 			a.post(func() { a.host.showSettings(prefsPlugins, pluginDetailKey+name) })
-		}
+		})
 	})
 }
 
+// viewInputNodes are the nodes of the fields of the plugins' views, as
+// they last drew, by their texts.
+var viewInputNodes = map[*string]*viewNode{}
+
 // troubleButton is a button of an action under a view's trouble, as a
 // view's own buttons are, and reports whether it was clicked.
-func (a *app) troubleButton(c *ui.Context, key, label string) bool {
-	b := ui.Button(c.Key(key), label).FontSize(12).Padding(3, 10)
+func (a *app) troubleButton(key, label string, fn func()) {
+	b := ui.Button(label).Key(key).Style(style.FontSize(12), style.Padding(3, 10))
 	pressPose(b)
-	return b.Clicked()
+	b.OnClick(fn)
 }
 
 // viewTrouble lays out what a plugin's view says of why it shows nothing,
 // as its empty state does: a badge with a warning over msg, and the
 // buttons of actions under it.
-func (a *app) viewTrouble(c *ui.Context, key, msg string, actions func()) {
+func (a *app) viewTrouble(key, msg string, actions func()) {
 	p := a.pal
-	ui.Column(c.Key(key)).Padding(24, 16, 16, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Box(c.Key("badge")).Size(36, 36).Radius(18).Background(p.text.Alpha(0.06)).Justify(ui.Center).AlignItems(ui.Center).
+	ui.Column().Key(key).Style(style.Padding(24, 16, 16, 16), style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Box().Key("badge").Style(style.Width(36), style.Height(36)).Style(style.Radius(18), style.Background(p.text.Alpha(0.06)), style.Justify(style.Center), style.Align(style.Center)).
 			Children(func() {
-				ui.Icon(c, iconTriangleAlert).FontSize(16).TextColor(p.muted)
+				ui.Icon(iconTriangleAlert).Style(style.FontSize(16), style.TextColor(p.muted))
 			})
-		ui.Text(c, msg).FontSize(12).LineHeight(1.45).TextColor(p.muted).TextAlign(ui.Center).Selectable()
+		ui.Text(msg).Style(style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.muted), style.TextAlign(style.Center)).Selectable()
 		if actions != nil {
-			ui.Row(c.Key("actions")).Gap(8).Justify(ui.Center).Children(actions)
+			ui.Row().Key("actions").Style(style.Gap(8), style.Justify(style.Center)).Children(actions)
 		}
 	})
 }
 
 // drawViewNode draws a node of a plugin's tree, its element of key among
 // its siblings.
-func (a *app) drawViewNode(c *ui.Context, key any, n *viewNode, pv *pluginView) {
+func (a *app) drawViewNode(key any, n *viewNode, pv *pluginView) {
 	p := a.pal
 	call := func(ref *handlerRef, v any) {
 		if plugins != nil && pv != nil {
@@ -509,20 +515,20 @@ func (a *app) drawViewNode(c *ui.Context, key any, n *viewNode, pv *pluginView) 
 	case "stack", "row", "":
 		var el ui.Element
 		if n.Type == "row" {
-			el = ui.Row(c.Key(key)).AlignItems(ui.Center)
+			el = ui.Row().Key(key).Style(style.Align(style.Center))
 		} else {
-			el = ui.Column(c.Key(key))
+			el = ui.Column().Key(key)
 		}
 		gap := n.Gap
 		if gap == 0 {
 			gap = 6
 		}
-		el.Gap(gap).Padding(n.Padding, n.Padding).Children(func() {
+		el.Style(style.Gap(gap)).Style(style.Padding(n.Padding, n.Padding)).Children(func() {
 			for i, ch := range n.Children {
 				if ch.path == "" {
 					ch.path = n.path + "/" + strconv.Itoa(i)
 				}
-				a.drawViewNode(c, i, ch, pv)
+				a.drawViewNode(i, ch, pv)
 			}
 		})
 	case "text":
@@ -534,15 +540,14 @@ func (a *app) drawViewNode(c *ui.Context, key any, n *viewNode, pv *pluginView) 
 		if n.Muted {
 			col = p.muted
 		}
-		t := ui.Text(c.Key(key), n.Text).FontSize(size).TextColor(col).Selectable()
+		t := ui.Text(n.Text).Key(key).Style(style.FontSize(size), style.TextColor(col)).Selectable()
 		if n.Bold {
-			t.FontWeight(650)
+			t.Style(style.FontWeight(650))
 		}
 	case "markdown":
-		a.viewMarkdown(c, key, n)
+		a.viewMarkdown(key, n)
 	case "code":
-		ui.Text(c.Key(key), n.Text).Font(a.settings.FontFamily).FontSize(a.settings.FontSize*0.9).TextColor(p.text).
-			Background(p.surfaceHover).Padding(6, 8).Radius(5).Selectable()
+		ui.Text(n.Text).Key(key).Style(style.Font(a.settings.FontFamily), style.FontSize(a.settings.FontSize*0.9), style.TextColor(p.text), style.Background(p.surfaceHover), style.Padding(6, 8), style.Radius(5)).Selectable()
 	case "svg":
 		if n.svg == nil && n.svgErr == "" {
 			s, err := ui.ParseSVG([]byte(n.SVG))
@@ -553,7 +558,7 @@ func (a *app) drawViewNode(c *ui.Context, key any, n *viewNode, pv *pluginView) 
 			}
 		}
 		if n.svg == nil {
-			ui.Text(c.Key(key), n.svgErr).FontSize(12).TextColor(p.dangerFg)
+			ui.Text(n.svgErr).Key(key).Style(style.FontSize(12), style.TextColor(p.dangerFg))
 			return
 		}
 		w, h := n.svg.Size()
@@ -561,20 +566,20 @@ func (a *app) drawViewNode(c *ui.Context, key any, n *viewNode, pv *pluginView) 
 		if height == 0 {
 			height = min(h, 400)
 		}
-		ui.Image(c.Key(key), n.svg).Height(height).Width(height * w / max(h, 1)).MaxWidthPercent(100)
+		ui.Image(n.svg).Key(key).Style(style.Height(height), style.Width(height*w/max(h, 1)), style.MaxWidth(style.Percent(100)))
 	case "list":
-		ui.Column(c.Key(key)).Gap(1).Children(func() {
+		ui.Column().Key(key).Style(style.Gap(1)).Children(func() {
 			if len(n.Items) == 0 && n.Empty != "" {
-				a.viewEmpty(c, "", n.Empty)
+				a.viewEmpty("", n.Empty)
 			}
 			for i, it := range n.Items {
-				a.viewItemRow(c, n.path, i, it, pv)
+				a.viewItemRow(n.path, i, it, pv)
 			}
 		})
 	case "tree":
-		ui.Column(c.Key(key)).Gap(1).Children(func() {
+		ui.Column().Key(key).Style(style.Gap(1)).Children(func() {
 			for i, it := range n.Items {
-				a.viewTreeRow(c, n.path, i, it, 0, pv)
+				a.viewTreeRow(n.path, i, it, 0, pv)
 			}
 		})
 	case "input":
@@ -582,49 +587,63 @@ func (a *app) drawViewNode(c *ui.Context, key any, n *viewNode, pv *pluginView) 
 			v := n.Value
 			n.input = &v
 		}
-		in := a.textKeys(ui.TextInput(c.Key(key), n.input)).FontSize(12.5).Placeholder(n.Placeholder).Label(n.Placeholder)
-		if in.Changed() {
-			call(n.OnChange, *n.input)
-		}
-		if in.Submitted() {
-			call(n.OnSubmit, *n.input)
-		}
+		// The field stays as the view draws anew, by its text, which a
+		// node drawn anew keeps (keepInputs): its handlers are the node's
+		// it has now.
+		input := n.input
+		viewInputNodes[input] = n
+		ui.Keep(fmt.Sprintf("view-input-%p", input), func() ui.Element {
+			in := ui.TextInput(bound(input)).Placeholder(n.Placeholder)
+			a.textKeys(in.Element).Key(key).Style(style.FontSize(12.5)).Label(n.Placeholder)
+			in.OnChange(func() {
+				if n := viewInputNodes[input]; n != nil {
+					call(n.OnChange, *input)
+				}
+			})
+			in.OnSubmit(func() {
+				if n := viewInputNodes[input]; n != nil {
+					call(n.OnSubmit, *input)
+				}
+			})
+			ui.OnCleanup(func() { delete(viewInputNodes, input) })
+			return in.Element
+		})
 	case "select":
 		label := n.Value
 		if label == "" && len(n.Options) > 0 {
 			label = n.Options[0]
 		}
-		b := ui.ButtonBase(c.Key(key)).Padding(4, 8).Radius(5).Gap(6).AlignItems(ui.Center).Background(p.surfaceHover).Label(label)
+		b := ui.ButtonBase().Key(key).Style(style.Padding(4, 8), style.Radius(5), style.Gap(6), style.Align(style.Center), style.Background(p.surfaceHover)).Label(label)
 		b.Children(func() {
-			ui.Text(c, label).FontSize(12.5).TextColor(p.text).Grow(1)
-			ui.Icon(c, iconChevronDown).FontSize(12).TextColor(p.muted)
+			ui.Text(label).Style(style.FontSize(12.5), style.TextColor(p.text), style.Grow(1))
+			ui.Icon(iconChevronDown).Style(style.FontSize(12), style.TextColor(p.muted))
 		})
 		b.Menu(func(m *ui.Menu) {
 			for _, o := range n.Options {
-				if m.Item(o).Checked(o == n.Value).Chosen() {
+				m.Item(o).Checked(o == n.Value).OnClick(func() {
 					n.Value = o
 					call(n.OnChange, o)
-				}
+				})
 			}
 		})
 	case "checkbox":
-		checked := n.Checked
-		if ui.Checkbox(c.Key(key), &checked, n.Label).Changed() {
-			n.Checked = checked
-			call(n.OnChange, checked)
-		}
+		checked := ui.NewSignal(n.Checked)
+		ui.Checkbox(checked, n.Label).Key(key).OnChange(func() {
+			n.Checked = checked.Peek()
+			call(n.OnChange, n.Checked)
+		})
 	case "button":
 		var b ui.Element
 		if n.Primary {
-			b = ui.PrimaryButton(c.Key(key), n.Label)
+			b = ui.PrimaryButton(n.Label).Key(key)
 		} else {
-			b = ui.Button(c.Key(key), n.Label)
+			b = ui.Button(n.Label).Key(key)
 		}
-		b.FontSize(12).Padding(3, 10)
+		b.Style(style.FontSize(12)).Style(style.Padding(3, 10))
 		pressPose(b)
-		if b.Clicked() {
+		b.OnClick(func() {
 			call(n.OnClick, nil)
-		}
+		})
 	case "progress":
 		if n.Value == "" {
 			// Work the plugin says it does, as "Finding TODOs…": its
@@ -634,44 +653,44 @@ func (a *app) drawViewNode(c *ui.Context, key any, n *viewNode, pv *pluginView) 
 			if ns := n.since.Load(); ns != 0 {
 				at = time.Unix(0, ns)
 			}
-			shown := readingShown(c, &at, true)
+			shown := readingShown(&at, true)
 			n.since.CompareAndSwap(0, at.UnixNano())
-			ui.Box(c.Key(key)).Size(12, 12).Shrink(0).Children(func() {
+			ui.Box().Key(key).Style(style.Width(12), style.Height(12)).Style(style.NoShrink(true)).Children(func() {
 				if shown {
-					ui.Spinner(c).Size(12, 12)
+					ui.Spinner().Style(style.Width(12), style.Height(12))
 				}
 			})
 		} else {
 			var f float32
 			fmt.Sscan(n.Value, &f)
-			ui.Box(c.Key(key)).Height(4).Radius(2).Background(p.surfaceHover).Children(func() {
-				ui.Box(c).Height(4).Radius(2).WidthPercent(min(max(f, 0), 1) * 100).Background(p.accent)
+			ui.Box().Key(key).Style(style.Height(4), style.Radius(2), style.Background(p.surfaceHover)).Children(func() {
+				ui.Box().Style(style.Height(4), style.Radius(2), style.Width(style.Percent(min(max(f, 0), 1)*100)), style.Background(p.accent))
 			})
 		}
 	case "divider":
-		ui.Box(c.Key(key)).Height(1).Background(p.border).Margin(4, 0)
+		ui.Box().Key(key).Style(style.Height(1), style.Background(p.border), style.Margin(4, 0))
 	case "empty":
-		ui.Column(c.Key(key)).Children(func() { a.viewEmpty(c, n.Icon, n.Text) })
+		ui.Column().Key(key).Children(func() { a.viewEmpty(n.Icon, n.Text) })
 	default:
-		ui.Text(c.Key(key), locales.PluginViewUnknown(n.Type)).FontSize(12).TextColor(p.muted)
+		ui.Text(locales.PluginViewUnknown(n.Type)).Key(key).Style(style.FontSize(12), style.TextColor(p.muted))
 	}
 }
 
 // viewMarkdown draws Markdown a plugin gave: its headings, paragraphs and
 // code, as the preview has them.
-func (a *app) viewMarkdown(c *ui.Context, key any, n *viewNode) {
+func (a *app) viewMarkdown(key any, n *viewNode) {
 	if !n.parsed {
 		n.parsed = true
 		n.blocks = parseMarkdown([]byte(n.Text), "", "", nil)
 	}
-	a.markdownBlocksView(c, key, n.blocks, a.settings.FontSize)
+	a.markdownBlocksView(key, n.blocks, a.settings.FontSize)
 }
 
 // markdownBlocksView draws blocks of Markdown at a size, as a view's
 // Markdown and a hover's documentation show.
-func (a *app) markdownBlocksView(c *ui.Context, key any, blocks []markdownBlock, size float32) {
+func (a *app) markdownBlocksView(key any, blocks []markdownBlock, size float32) {
 	p := a.pal
-	ui.Column(c.Key(key)).Gap(6).Children(func() {
+	ui.Column().Key(key).Style(style.Gap(6)).Children(func() {
 		for k, b := range blocks {
 			switch b.kind {
 			case markdownHeading:
@@ -679,18 +698,18 @@ func (a *app) markdownBlocksView(c *ui.Context, key any, blocks []markdownBlock,
 				var spans []ui.Span
 				for _, r := range b.runs {
 					sp := a.markdownSpan(r, p.text, sz, false)
-					sp.Weight = 700
+					sp.Style = style.Of(sp.Style, style.FontWeight(700))
 					spans = append(spans, sp)
 				}
-				ui.RichText(c.Key(k), spans...).FontSize(sz).Selectable()
+				ui.Spans(spans).Key(k).Style(style.FontSize(sz)).Selectable()
 			case markdownRule:
-				ui.Box(c.Key(k)).Height(1).Background(p.border).Margin(4, 0)
+				ui.Box().Key(k).Style(style.Height(1), style.Background(p.border), style.Margin(4, 0))
 			case markdownCodeBlock:
 				var spans []ui.Span
 				for _, r := range b.runs {
 					spans = append(spans, a.markdownSpan(r, p.text, size*0.9, true))
 				}
-				ui.RichText(c.Key(k), spans...).FontSize(size*0.9).Background(p.surfaceHover).Padding(6, 8).Radius(5).Selectable()
+				ui.Spans(spans).Key(k).Style(style.FontSize(size*0.9), style.Background(p.surfaceHover), style.Padding(6, 8), style.Radius(5)).Selectable()
 			default:
 				var spans []ui.Span
 				for _, r := range b.runs {
@@ -701,12 +720,12 @@ func (a *app) markdownBlocksView(c *ui.Context, key any, blocks []markdownBlock,
 				case b.marker != "":
 					// The item's bullet or number before it, in the room
 					// its indent leaves.
-					ui.Row(c.Key(k)).Padding(0, 0, 0, float32(b.indent)*14).Children(func() {
-						ui.Text(c, b.marker).FontSize(size).TextColor(p.muted).Width(14 + 0.65*size*float32(len([]rune(b.marker))-1)).SingleLine()
-						ui.RichText(c.Key("item"), spans...).FontSize(size).Selectable().Grow(1).MinWidth(0)
+					ui.Row().Key(k).Style(style.Padding(0, 0, 0, float32(b.indent)*14)).Children(func() {
+						ui.Text(b.marker).Style(style.FontSize(size), style.TextColor(p.muted), style.Width(14+0.65*size*float32(len([]rune(b.marker))-1)), style.SingleLine(true))
+						ui.Spans(spans).Key("item").Style(style.FontSize(size), style.Grow(1), style.MinWidth(0)).Selectable()
 					})
 				default:
-					ui.RichText(c.Key(k), spans...).FontSize(size).Selectable()
+					ui.Spans(spans).Key(k).Style(style.FontSize(size)).Selectable()
 				}
 			}
 		}
@@ -722,7 +741,7 @@ const viewRowStep = 12
 
 // treeKids is how the rows of a node of a plugin's tree come and go as it
 // opens and closes: they unfold rather than jump.
-var treeKids = ui.ElementTransition{Duration: motionShow, Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}
+var treeKids = style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionShow}, Opacity: true, Size: true}))
 
 // rowPath is where a row of a plugin's list or tree is, under the path of
 // its parent, worked out once.
@@ -739,84 +758,80 @@ func rowPath(it *viewItem, parent string, i int) string {
 
 // viewRow is a row of a plugin's list or tree, as the Explorer's: in the
 // tint of the pointer, or of the choice once clicked.
-func (a *app) viewRow(c *ui.Context, key any, it *viewItem, indent float32, pv *pluginView) ui.Element {
+func (a *app) viewRow(key any, it *viewItem, indent float32, pv *pluginView) ui.Element {
 	p := a.pal
-	row := ui.ButtonBase(c.Key(key)).Height(viewRowH).Padding(0, 4, 0, indent).Gap(6).Radius(5).Justify(ui.Start).
-		AlignItems(ui.Center).Label(it.Label)
-	switch {
-	case pv.sel == it.path:
-		row.Background(p.active)
-	case row.Hovered():
-		row.Background(p.hover)
+	row := ui.ButtonBase().Key(key).Style(style.Height(viewRowH), style.Padding(0, 4, 0, indent), style.Gap(6), style.Radius(5), style.Justify(style.Start), style.Align(style.Center)).Label(it.Label)
+	if pv.sel == it.path {
+		row.Style(style.Background(p.active))
+	} else {
+		row.Style(style.Hover(style.Background(p.hover)))
 	}
-	row.Transition(hoverFade)
+	row.Style(hoverFade)
 	return row
 }
 
 // viewRowContent is what a row of a plugin's shows: its icon, a file's as
 // the Explorer has it, its label, and what it says beside it.
-func (a *app) viewRowContent(c *ui.Context, it *viewItem) {
+func (a *app) viewRowContent(it *viewItem) {
 	p := a.pal
 	switch name := strings.ToLower(it.Icon); {
 	case name == "file":
 		icon, col := fileIcon(p, it.Label)
-		iconElement(c, icon, 14, col).Shrink(0)
+		iconElement(icon, 14, col).Style(style.NoShrink(true))
 	case name != "":
-		ui.Icon(c, namedIcon(name)).FontSize(14).TextColor(p.muted).Shrink(0)
+		ui.Icon(namedIcon(name)).Style(style.FontSize(14), style.TextColor(p.muted), style.NoShrink(true))
 	}
 	// The description gives way first, then the label.
-	ui.Text(c, it.Label).FontSize(13).TextColor(p.text).SingleLine().Shrink(1).MinWidth(24)
+	ui.Text(it.Label).Style(style.FontSize(13), style.TextColor(p.text), style.SingleLine(true), style.Shrink(1), style.MinWidth(24))
 	if it.Description != "" {
-		ui.Text(c, it.Description).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(1000).MinWidth(0)
+		ui.Text(it.Description).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1000), style.MinWidth(0))
 	}
 }
 
 // viewRowActions are a row's buttons, while the pointer is over it.
-func (a *app) viewRowActions(c *ui.Context, it *viewItem, pv *pluginView) {
+func (a *app) viewRowActions(it *viewItem, pv *pluginView) {
 	p := a.pal
-	ui.Spacer(c)
+	ui.Spacer()
 	for j := range it.Actions {
 		ac := &it.Actions[j]
-		b := ui.ButtonBase(c.Key(j)).Size(20, 20).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-			Label(ac.Tooltip).Tooltip(ac.Tooltip).Transition(revealFade)
-		col := p.muted
-		if b.Hovered() {
-			b.Background(p.hover)
-			col = p.text
-		}
+		b := ui.ButtonBase().Key(j).Style(style.Width(20), style.Height(20)).Style(style.Radius(4), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
+			Label(ac.Tooltip).Tooltip(ac.Tooltip).Style(revealFade)
+		b.Style(style.Hover(style.Background(p.hover))).Group()
 		pressPose(b)
-		b.Children(func() { ui.Icon(c, namedIcon(ac.Icon)).FontSize(13).TextColor(col) })
-		if b.Clicked() {
+		b.Children(func() {
+			ui.Icon(namedIcon(ac.Icon)).Style(style.FontSize(13), style.TextColor(p.muted), style.GroupHover(style.TextColor(p.text)))
+		})
+		b.OnClick(func() {
 			plugins.callHandler(pv.plugin, ac.OnClick, nil)
-		}
+		})
 	}
 }
 
 // viewItemRow draws a row of a list.
-func (a *app) viewItemRow(c *ui.Context, parent string, i int, it *viewItem, pv *pluginView) {
+func (a *app) viewItemRow(parent string, i int, it *viewItem, pv *pluginView) {
 	path := rowPath(it, parent, i)
 	var key any = i
 	if it.Key != "" {
 		key = it.Key
 	}
-	row := a.viewRow(c, key, it, 8, pv)
-	if row.Clicked() {
+	row := a.viewRow(key, it, 8, pv)
+	row.OnClick(func() {
 		pv.sel = path
 		if it.OnClick != nil {
 			plugins.callHandler(pv.plugin, it.OnClick, nil)
 		}
-	}
-	hovered := row.Hovered()
+	})
+	hovered := hovered(row, fmt.Sprintf("view-row-%p-%s", pv, path))
 	row.Children(func() {
-		a.viewRowContent(c, it)
+		a.viewRowContent(it)
 		if hovered {
-			a.viewRowActions(c, it, pv)
+			a.viewRowActions(it, pv)
 		}
 	})
 }
 
 // viewTreeRow draws a node of a tree and, open, its children.
-func (a *app) viewTreeRow(c *ui.Context, parent string, i int, it *viewItem, depth int, pv *pluginView) {
+func (a *app) viewTreeRow(parent string, i int, it *viewItem, depth int, pv *pluginView) {
 	p := a.pal
 	path := rowPath(it, parent, i)
 	open := it.Open
@@ -828,9 +843,9 @@ func (a *app) viewTreeRow(c *ui.Context, parent string, i int, it *viewItem, dep
 	if it.Key != "" {
 		key = it.Key
 	}
-	ui.Column(c.Key(key)).Gap(1).Children(func() {
-		row := a.viewRow(c, "row", it, 2+float32(depth)*viewRowStep, pv)
-		if row.Clicked() {
+	ui.Column().Key(key).Style(style.Gap(1)).Children(func() {
+		row := a.viewRow("row", it, 2+float32(depth)*viewRowStep, pv)
+		row.OnClick(func() {
 			pv.sel = path
 			if kids {
 				pv.open[path] = !open
@@ -839,23 +854,23 @@ func (a *app) viewTreeRow(c *ui.Context, parent string, i int, it *viewItem, dep
 			if it.OnClick != nil {
 				plugins.callHandler(pv.plugin, it.OnClick, nil)
 			}
-		}
-		hovered := row.Hovered()
+		})
+		hovered := hovered(row, fmt.Sprintf("view-row-%p-%s", pv, path))
 		row.Children(func() {
 			if kids {
-				chevron(c, open).FontSize(12).TextColor(p.muted).Shrink(0)
+				chevron(open).Style(style.FontSize(12), style.TextColor(p.muted), style.NoShrink(true))
 			} else {
-				ui.Box(c).Width(12).Shrink(0)
+				ui.Box().Style(style.Width(12), style.NoShrink(true))
 			}
-			a.viewRowContent(c, it)
+			a.viewRowContent(it)
 			if hovered {
-				a.viewRowActions(c, it, pv)
+				a.viewRowActions(it, pv)
 			}
 		})
 		if open && kids {
-			ui.Column(c.Key("kids")).Gap(1).Transition(treeKids).Clip().Children(func() {
+			ui.Column().Key("kids").Style(style.Gap(1), style.Overflow(style.Clip)).Style(treeKids).Children(func() {
 				for j, ch := range it.Children {
-					a.viewTreeRow(c, path, j, ch, depth+1, pv)
+					a.viewTreeRow(path, j, ch, depth+1, pv)
 				}
 			})
 		}
@@ -865,14 +880,14 @@ func (a *app) viewTreeRow(c *ui.Context, parent string, i int, it *viewItem, dep
 // viewEmpty is what a plugin's view shows of nothing to show, as the
 // Explorer does of an empty folder: a badge of icon, a plug for none,
 // over the text.
-func (a *app) viewEmpty(c *ui.Context, icon, text string) {
+func (a *app) viewEmpty(icon, text string) {
 	p := a.pal
-	ui.Column(c.Key("empty")).Padding(24, 16, 16, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-		popUp(ui.Box(c.Key("badge")).Size(36, 36).Radius(18).Background(p.text.Alpha(0.06)).Justify(ui.Center).AlignItems(ui.Center)).
+	ui.Column().Key("empty").Style(style.Padding(24, 16, 16, 16), style.Gap(10), style.Align(style.Center)).Children(func() {
+		popUp(ui.Box().Key("badge").Style(style.Width(36), style.Height(36)).Style(style.Radius(18), style.Background(p.text.Alpha(0.06)), style.Justify(style.Center), style.Align(style.Center))).
 			Children(func() {
-				ui.Icon(c, namedIcon(icon)).FontSize(16).TextColor(p.muted)
+				ui.Icon(namedIcon(icon)).Style(style.FontSize(16), style.TextColor(p.muted))
 			})
-		ui.Text(c, text).FontSize(12).LineHeight(1.45).TextColor(p.muted).TextAlign(ui.Center)
+		ui.Text(text).Style(style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.muted), style.TextAlign(style.Center))
 	})
 }
 
@@ -1005,14 +1020,14 @@ func (a *app) followPluginPreview(v *viewer) {
 
 // pluginPreviewView draws a plugin preview that shows a tree or Markdown;
 // it reports false for a picture, which the viewer draws.
-func (a *app) pluginPreviewView(c *ui.Context, v *viewer, name string) bool {
+func (a *app) pluginPreviewView(v *viewer, name string) bool {
 	pp := v.plugin
 	if pp == nil || pp.tree == nil {
 		if v.err != "" && v.src == nil {
 			p := a.pal
-			ui.Column(c.Key("plugin-preview-err")).Fill().Center().Background(p.editor).Children(func() {
-				ui.Icon(c, iconTriangleAlert).FontSize(24).TextColor(p.faint)
-				ui.Text(c, v.err).FontSize(12.5).TextColor(p.muted).Margin(10, 0, 0, 0).MaxWidthPercent(80).TextAlign(ui.Center)
+			ui.Column().Key("plugin-preview-err").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(p.editor)).Children(func() {
+				ui.Icon(iconTriangleAlert).Style(style.FontSize(24), style.TextColor(p.faint))
+				ui.Text(v.err).Style(style.FontSize(12.5), style.TextColor(p.muted), style.Margin(10, 0, 0, 0), style.MaxWidth(style.Percent(80)), style.TextAlign(style.Center))
 			})
 			return true
 		}
@@ -1022,8 +1037,8 @@ func (a *app) pluginPreviewView(c *ui.Context, v *viewer, name string) bool {
 	if pp.view == nil {
 		pp.view = &pluginView{plugin: pp.plugin, open: map[string]bool{}, tree: pp.tree}
 	}
-	ui.Scroll(c.Key("plugin-preview")).Fill().Background(p.editor).Padding(editorPadY*2, textPadR).Label(locales.PreviewLabel(name)).Children(func() {
-		a.drawViewNode(c, "pp", pp.tree, pp.view)
+	ui.ScrollView().Key("plugin-preview").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.editor), style.Padding(editorPadY*2, textPadR)).Label(locales.PreviewLabel(name)).Children(func() {
+		a.drawViewNode("pp", pp.tree, pp.view)
 	})
 	return true
 }
@@ -1142,7 +1157,7 @@ func (h *pluginHost) webviewCall(p *plugin.Plugin, method, id, title string, raw
 
 // webviewSlot draws a webview in the sidebar, making its page in the
 // window first.
-func (a *app) webviewSlot(c *ui.Context, slot *pluginSlot) {
+func (a *app) webviewSlot(slot *pluginSlot) {
 	p := a.pal
 	h, ok := a.host.(*desktop)
 	if !ok || h.f == nil || h.f.win == nil {
@@ -1162,14 +1177,14 @@ func (a *app) webviewSlot(c *ui.Context, slot *pluginSlot) {
 		var err error
 		wv, err = a.newPluginWebview(h.f.win, st)
 		if err != nil {
-			ui.Text(c, locales.PluginWebviewFailed(err.Error())).FontSize(12).TextColor(p.dangerFg).Padding(12, 16)
+			ui.Text(locales.PluginWebviewFailed(err.Error())).Style(style.FontSize(12), style.TextColor(p.dangerFg), style.Padding(12, 16))
 			return
 		}
 		webviews.Lock()
 		st.pages[h.f.win] = wv
 		webviews.Unlock()
 	}
-	ui.WebView(c.Key("webview:"+slot.id), wv).Grow(1)
+	ui.WebView(wv).Key("webview:" + slot.id).Style(style.Grow(1))
 }
 
 // newPluginWebview makes the page of a plugin's webview in a window: its

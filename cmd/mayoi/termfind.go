@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"mayoi/locales"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,8 +23,8 @@ func (a *app) findTerminal() *session {
 // openTermFind opens the find bar of a terminal, its query selected so
 // typing replaces it.
 func (a *app) openTermFind(s *session) {
-	s.findOpen = true
-	s.findInput.SelectAll()
+	s.findOpen, s.findSelectAll = true, true
+	a.invalidate()
 }
 
 // termFindStep goes to the match of a terminal's search by after, opening
@@ -50,7 +52,13 @@ func (a *app) closeTermFind(s *session) {
 // termFindView is the find bar of a terminal, over its top right. The
 // terminal's search matches exactly but for the case of ASCII letters, so
 // it has none of the editor's options.
-func (a *app) termFindView(c *ui.Context, s *session) {
+func (a *app) termFindView(s *session) {
+	live(func() { a.termFindBar(s) })
+}
+
+// termFindBar is the find bar of a terminal as the frame shows it, while
+// it is open. Its field is made once.
+func (a *app) termFindBar(s *session) {
 	if !s.findOpen {
 		return
 	}
@@ -59,10 +67,9 @@ func (a *app) termFindView(c *ui.Context, s *session) {
 	if s.term.SearchStatus().Text != s.findQuery {
 		s.term.Search(s.findQuery)
 	}
-	countW := a.findCountWidth(c)
-	box := a.floating(c, ui.Row(c.Key("term-find")).Absolute().Top(4).Right(22).Width(330).Padding(5, 6).Gap(4).
-		AlignItems(ui.Center).Radius(8), false)
-	shake(c, box, s.findShook)
+	countW := a.findCountWidth()
+	box := a.floating(ui.Row().Key("term-find").Style(style.Position(style.Absolute), style.Top(4), style.Right(22), style.Width(330), style.Padding(5, 6), style.Gap(4), style.Align(style.Center), style.Radius(8)), false)
+	shake(box, s.findShook)
 	box.Role(ui.RoleToolbar).Label(locales.FindLabel())
 	count, none := locales.FindNoResults(), true
 	switch {
@@ -73,43 +80,57 @@ func (a *app) termFindView(c *ui.Context, s *session) {
 	case st.Searching:
 		count, none = "", false
 	}
+	s.findNone = none
 	box.Children(func() {
-		field := ui.Row(c).Grow(1).Height(26).Padding(0, 8).AlignItems(ui.Center).Radius(5).
-			Background(p.editor).Border(1, p.border).Transition(fieldFocus)
-		field.Children(func() {
-			in := a.textKeys(ui.TextInputBase(c.Key("term-find-query"), &s.findQuery)).Bind(&s.findInput).Grow(1).FontSize(12.5).
-				Placeholder(locales.FindLabel()).Label(locales.FindLabel())
-			if in.Focused() {
-				field.Border(1, p.accentDim)
-			}
-			if in.Changed() {
-				s.term.Search(s.findQuery)
-			}
-			if in.Submitted() {
-				if none {
-					s.findShook = c.Now()
-				}
-				a.termFindStep(s, enterStep(in))
-			}
-		})
+		ui.Keep(fmt.Sprintf("term-find-%p", s), func() ui.Element { return a.termFindField(s) })
 		col := p.muted
 		if none {
 			col = p.dangerFg
 		}
-		ui.Text(c, count).FontSize(findCountSize).FontFeatures("tnum").TextColor(col).Width(countW).SingleLine().TextAlign(ui.Center)
+		ui.Text(count).Style(style.FontSize(findCountSize), style.FontFeatures("tnum"), style.TextColor(col), style.Width(countW), style.SingleLine(true), style.TextAlign(style.Center))
 		// Older output is up the screen.
-		if a.iconButton(c, iconArrowUp, locales.FindNextMatch(), false).Disabled(st.Total == 0).Clicked() {
+		a.iconButton(iconArrowUp, locales.FindNextMatch(), false).Disabled(st.Total == 0).OnClick(func() {
 			a.termFindStep(s, 1)
-		}
-		if a.iconButton(c, iconArrowDown, locales.FindPrevMatch(keyText("Shift+Enter")), false).Disabled(st.Total == 0).Clicked() {
+		})
+		a.iconButton(iconArrowDown, locales.FindPrevMatch(keyText("Shift+Enter")), false).Disabled(st.Total == 0).OnClick(func() {
 			a.termFindStep(s, -1)
-		}
-		if a.iconButton(c, iconX, locales.CloseEsc(), false).Clicked() {
+		})
+		a.iconButton(iconX, locales.CloseEsc(), false).OnClick(func() {
 			a.closeTermFind(s)
-		}
+		})
 	})
 	// Only from the bar: Escape in the terminal is the program's.
-	if box.Shortcut(0, ui.KeyEscape) {
-		a.closeTermFind(s)
+	box.OnShortcut(0, ui.KeyEscape, func() { a.closeTermFind(s) })
+	if s.findSelectAll && s.findField != nil {
+		s.findSelectAll = false
+		in := s.findField
+		ui.Current().Post(func() { selectAllIn(in) })
 	}
+}
+
+// termFindField is the field of the find bar of a terminal, made once.
+func (a *app) termFindField(s *session) ui.Element {
+	var in *ui.TextInputElement
+	field := ui.Row().Style(style.Grow(1), style.Height(26), style.Padding(0, 8), style.Align(style.Center), style.Radius(5), style.BorderWidth(1),
+		frameStyle(func() style.Attr {
+			edge := a.pal.border
+			if in != nil && in.Focused() {
+				edge = a.pal.accentDim
+			}
+			return style.Of(style.Background(a.pal.editor), style.BorderColor(edge))
+		})).Style(fieldFocus)
+	field.Children(func() {
+		in = ui.TextInputBase(bound(&s.findQuery)).Placeholder(locales.FindLabel())
+		s.findField = in
+		a.textKeys(in.Element).Key("term-find-query").Ref(&s.findInput).Style(style.Grow(1), style.FontSize(12.5)).Label(locales.FindLabel())
+		in.OnChange(func() { s.term.Search(s.findQuery) })
+		in.OnSubmit(func() {
+			if s.findNone {
+				s.findShook = ui.Current().Now()
+			}
+			a.termFindStep(s, enterStep())
+			a.invalidate()
+		})
+	})
+	return field
 }

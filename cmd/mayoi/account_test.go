@@ -143,7 +143,7 @@ func TestSyncStatus(t *testing.T) {
 		}
 		// The switch itself.
 		r, _ := hs.tt.Find(locales.SyncShortcuts())
-		hs.tt.ClickAt(r.X+r.W-24, r.Y+r.H/2)
+		hs.tt.ClickAt(ui.Point{X: r.X + r.W - 24, Y: r.Y + r.H/2})
 		hs.settle()
 		if len(hs.a.settings.SyncIgnored) != 0 {
 			t.Fatalf("syncIgnored = %v", hs.a.settings.SyncIgnored)

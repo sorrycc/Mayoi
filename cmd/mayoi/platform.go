@@ -168,14 +168,14 @@ func (a *app) commandCaps(cmd command) []string {
 // menuKeys runs the commands of the menus' shortcuts on Windows and Linux,
 // where the menu bar of a window of native UI does not: those the focused
 // element did not take.
-func (a *app) menuKeys(c *ui.Context) {
+func (a *app) menuKeys() {
 	if macKeys() {
 		return
 	}
 	for _, cmd := range a.commands() {
 		st, ok := keymap.ParseAccel(a.menuAccel(cmd))
-		if ok && c.Shortcut(st.Mods, st.Key) {
-			a.run(cmd.id)
+		if ok {
+			ui.Shortcut(st.Mods, st.Key, func() { a.run(cmd.id) })
 		}
 	}
 }
@@ -268,7 +268,7 @@ func (a *app) vimCtrl() bool { return macKeys() || a.prefs().VimCtrlKeys }
 
 // vimTakesCtrl reports whether the editor with the keyboard takes vim's
 // keys with Control, as ⌃R.
-func (a *app) vimTakesCtrl(c *ui.Context) bool { return a.vimTakesKeys(c) && a.vimCtrl() }
+func (a *app) vimTakesCtrl() bool { return a.vimTakesKeys() && a.vimCtrl() }
 
 // superName is the key of the Super modifier off macOS, as its keyboards
 // name it.

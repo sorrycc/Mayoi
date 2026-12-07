@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/locales"
 )
@@ -225,7 +226,7 @@ func TestLivePreview(t *testing.T) {
 
 	// The wheel over the table scrolls the text, as over its text.
 	before := d.vscroll.Y
-	hs.tt.Scroll(table.at.X+table.at.W/2, table.at.Y+table.at.H/2, 0, 40)
+	hs.tt.Scroll(ui.Point{X: table.at.X + table.at.W/2, Y: table.at.Y + table.at.H/2}, 0, 40)
 	hs.settle()
 	if d.vscroll.Y <= before {
 		t.Errorf("the wheel over the table left the text at %v, from %v", d.vscroll.Y, before)
@@ -235,7 +236,7 @@ func TestLivePreview(t *testing.T) {
 
 	// A click on the task's box checks it, as one step of undo.
 	h := d.liveHits[0]
-	hs.tt.ClickAt(d.liveAt.X+h.r.X+h.r.W/2, d.liveAt.Y+h.r.Y+h.r.H/2)
+	hs.tt.ClickAt(ui.Point{X: d.liveAt.X + h.r.X + h.r.W/2, Y: d.liveAt.Y + h.r.Y + h.r.H/2})
 	hs.settle()
 	if got := d.buf.String(); !strings.Contains(got, "- [x] task") {
 		t.Fatalf("the click left the task as %q", got)
@@ -744,7 +745,7 @@ func TestLiveLinkHover(t *testing.T) {
 	y := d.liveAt.Y + editorPadY + y0 + h/2 - d.vscroll.Y
 	at := len([]rune("Some text before [")) + 1
 	for x := d.liveAt.X; x < d.liveAt.X+1200 && d.liveHover != at; x += 6 {
-		hs.tt.Move(x, y)
+		hs.tt.MoveTo(ui.Point{X: x, Y: y})
 		step(hs.tt)
 	}
 	if d.liveHover != at {
@@ -752,7 +753,7 @@ func TestLiveLinkHover(t *testing.T) {
 	}
 	hs.settle()
 	// Its source hidden, a click opens it: the pointer is a hand.
-	if hs.tt.Cursor() != ui.CursorPointer {
+	if hs.tt.Cursor() != style.CursorPointer {
 		t.Errorf("over the link, the pointer is %v", hs.tt.Cursor())
 	}
 	// Its source showing, a click puts the caret in it, and ⌘ makes the
@@ -761,24 +762,24 @@ func TestLiveLinkHover(t *testing.T) {
 	hs.settle()
 	// Its [ shows, the text further along.
 	for x := d.liveAt.X; x < d.liveAt.X+1200 && d.liveHover != at; x += 6 {
-		hs.tt.Move(x, y)
+		hs.tt.MoveTo(ui.Point{X: x, Y: y})
 		step(hs.tt)
 	}
 	hs.settle()
 	if d.liveHover != at {
 		t.Fatalf("over the link showing its source, hover is %d, not %d", d.liveHover, at)
 	}
-	if hs.tt.Cursor() == ui.CursorPointer {
+	if hs.tt.Cursor() == style.CursorPointer {
 		t.Error("over the link showing its source without Cmd, the pointer is a hand")
 	}
 	hs.tt.HoldModifiers(ui.Cmd)
 	hs.settle()
-	if hs.tt.Cursor() != ui.CursorPointer {
+	if hs.tt.Cursor() != style.CursorPointer {
 		t.Errorf("over the link with Cmd held, the pointer is %v", hs.tt.Cursor())
 	}
 	hs.tt.HoldModifiers(0)
 	hs.settle()
-	hs.tt.Move(d.liveAt.X+2, y+h*4)
+	hs.tt.MoveTo(ui.Point{X: d.liveAt.X + 2, Y: y + h*4})
 	step(hs.tt)
 	if d.liveHover != 0 || d.liveHoverWas != at {
 		t.Errorf("off the link, hover is %d, was %d", d.liveHover, d.liveHoverWas)
@@ -811,13 +812,13 @@ func TestLiveLinkClick(t *testing.T) {
 		y := d.liveAt.Y + editorPadY + y0 + h/2 - d.vscroll.Y
 		x := d.liveAt.X
 		for ; x < d.liveAt.X+1200 && d.liveHover != at; x += 6 {
-			hs.tt.Move(x, y)
+			hs.tt.MoveTo(ui.Point{X: x, Y: y})
 			step(hs.tt)
 		}
 		if d.liveHover != at {
 			t.Fatalf("over %q, hover is %d, not %d", label, d.liveHover, at)
 		}
-		hs.tt.ClickAt(x, y)
+		hs.tt.ClickAt(ui.Point{X: x, Y: y})
 		hs.settle()
 		if d.sel != [2]int{0, 0} {
 			t.Errorf("clicking %q moved the caret to %v", label, d.sel)
@@ -934,7 +935,7 @@ func TestLiveDiagramInput(t *testing.T) {
 	}
 	x, y := lv.at.X+lv.at.W/2, lv.at.Y+lv.at.H/2
 	before := d.vscroll.Y
-	hs.tt.Scroll(x, y, 0, 40)
+	hs.tt.Scroll(ui.Point{X: x, Y: y}, 0, 40)
 	hs.settle()
 	if d.vscroll.Y <= before {
 		t.Errorf("the wheel over the diagram left the text at %v, from %v", d.vscroll.Y, before)
@@ -942,7 +943,7 @@ func TestLiveDiagramInput(t *testing.T) {
 	d.vscroll.Y = before
 	hs.settle()
 
-	hs.tt.ClickAt(lv.at.X+lv.at.W/2, lv.at.Y+lv.at.H/2)
+	hs.tt.ClickAt(ui.Point{X: lv.at.X + lv.at.W/2, Y: lv.at.Y + lv.at.H/2})
 	hs.settle()
 	if at := len([]rune(src[:strings.Index(src, "```")])); d.sel != [2]int{at, at} {
 		t.Errorf("the click on the diagram left the selection at %v, not %v", d.sel, at)
@@ -961,7 +962,7 @@ func TestLiveDiagramToolbar(t *testing.T) {
 		hs := newHarness(t, true)
 		d := openLive(t, hs, "toolbar.md", src, 1)
 		lv := tableView(d)
-		hs.tt.Move(lv.at.X+lv.at.W/2, lv.at.Y+lv.at.H/2)
+		hs.tt.MoveTo(ui.Point{X: lv.at.X + lv.at.W/2, Y: lv.at.Y + lv.at.H/2})
 		hs.settle()
 		return hs, d, lv
 	}
@@ -972,11 +973,11 @@ func TestLiveDiagramToolbar(t *testing.T) {
 			t.Fatalf("no %q over the diagram", label)
 		}
 		sel := d.sel
-		hs.tt.Press(r.X+r.W/2, r.Y+r.H/2)
+		hs.tt.Press(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
 		if _, ok := hs.tt.Find(label); !ok || d.sel != sel {
 			t.Fatalf("pressed, %q went, the caret at %v", label, d.sel)
 		}
-		hs.tt.Release(r.X+r.W/2, r.Y+r.H/2)
+		hs.tt.Release(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		hs.settle()
 		if d.sel != sel || lv.frame != hs.a.frame {
 			t.Fatalf("%q moved the caret to %v or showed the block's source", label, d.sel)
@@ -1022,7 +1023,7 @@ func TestLiveDiagramToolbar(t *testing.T) {
 		}
 		b, _ := hs.tt.Find(locales.CopyCode())
 		was := d.vscroll.Y
-		hs.tt.Scroll(b.X+b.W/2, b.Y+b.H/2, 0, 40)
+		hs.tt.Scroll(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0, 40)
 		hs.settle()
 		if d.vscroll.Y != was+40 {
 			t.Fatalf("the wheel over the buttons scrolled the text from %v to %v", was, d.vscroll.Y)
@@ -1358,17 +1359,17 @@ func TestLiveBarePathOpens(t *testing.T) {
 	y := d.liveAt.Y + editorPadY + y0 + h/2 - d.vscroll.Y
 	x := d.liveAt.X
 	for ; x < d.liveAt.X+1200 && d.liveHover != at; x += 6 {
-		hs.tt.Move(x, y)
+		hs.tt.MoveTo(ui.Point{X: x, Y: y})
 		step(hs.tt)
 	}
 	if d.liveHover != at {
 		t.Fatalf("over %q, hover is %d, not %d", label, d.liveHover, at)
 	}
 	hs.settle()
-	if hs.tt.Cursor() != ui.CursorPointer {
+	if hs.tt.Cursor() != style.CursorPointer {
 		t.Errorf("over the path, the pointer is %v", hs.tt.Cursor())
 	}
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.until("the file open at line 3", func() bool {
 		e := a.activeEditor()
 		if e == nil || e.path != other || e.unread() {
@@ -1438,14 +1439,14 @@ func TestLiveClickHoldsCaret(t *testing.T) {
 
 	away()
 	x, y := at(p)
-	hs.tt.Press(x+1, y)
+	hs.tt.Press(ui.Point{X: x + 1, Y: y}, 0)
 	for range 5 {
 		step(hs.tt)
 	}
 	if d.sel != [2]int{p, p} {
 		t.Errorf("held, the click is at %v, not at %d", d.sel, p)
 	}
-	hs.tt.Release(x+1, y)
+	hs.tt.Release(ui.Point{X: x + 1, Y: y})
 	hs.settle()
 	if d.sel != [2]int{p, p} {
 		t.Errorf("clicked, the caret is at %v, not at %d", d.sel, p)
@@ -1454,11 +1455,11 @@ func TestLiveClickHoldsCaret(t *testing.T) {
 	away()
 	x, y = at(p)
 	x1, _ := at(end)
-	hs.tt.Press(x+1, y)
+	hs.tt.Press(ui.Point{X: x + 1, Y: y}, 0)
 	step(hs.tt)
-	hs.tt.Move(x1+4, y)
+	hs.tt.MoveTo(ui.Point{X: x1 + 4, Y: y})
 	step(hs.tt)
-	hs.tt.Release(x1+4, y)
+	hs.tt.Release(ui.Point{X: x1 + 4, Y: y})
 	hs.settle()
 	if d.sel != [2]int{p, end} {
 		t.Errorf("dragged, the selection is %v, not %v", d.sel, [2]int{p, end})
@@ -1468,8 +1469,8 @@ func TestLiveClickHoldsCaret(t *testing.T) {
 	d.selectRange(p, p, false)
 	hs.settle()
 	x, y = at(p)
-	hs.tt.ClickAt(x+1, y)
-	hs.tt.ClickAt(x+1, y)
+	hs.tt.ClickAt(ui.Point{X: x + 1, Y: y})
+	hs.tt.ClickAt(ui.Point{X: x + 1, Y: y})
 	hs.settle()
 	word := strings.Index(line, "expected")
 	if want := [2]int{start + word, start + word + len("expected")}; d.sel != want && d.sel != [2]int{want[1], want[0]} {
@@ -1478,9 +1479,9 @@ func TestLiveClickHoldsCaret(t *testing.T) {
 	d.selectRange(p, p, false)
 	hs.settle()
 	x, y = at(p)
-	hs.tt.ClickAt(x+1, y)
-	hs.tt.ClickAt(x+1, y)
-	hs.tt.ClickAt(x+1, y)
+	hs.tt.ClickAt(ui.Point{X: x + 1, Y: y})
+	hs.tt.ClickAt(ui.Point{X: x + 1, Y: y})
+	hs.tt.ClickAt(ui.Point{X: x + 1, Y: y})
 	hs.settle()
 	if lo, hi := min(d.sel[0], d.sel[1]), max(d.sel[0], d.sel[1]); lo != start || hi < end {
 		t.Errorf("triple-clicked, the selection is %v, not the line from %d", d.sel, start)

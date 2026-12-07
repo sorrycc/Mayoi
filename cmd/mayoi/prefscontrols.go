@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/highlight"
@@ -32,82 +33,101 @@ type themeRing struct{}
 // appearance the settings window is in: the one chosen ringed, the ring
 // sliding to the one clicked as every window fades to it. The arrows move
 // the choice while a tile has the keyboard.
-func (w *prefsWindow) themeTiles(c *ui.Context, chosen string, apply func(any)) {
-	p := w.pal
-	dark := p.dark
-	switch w.m.s.Appearance {
-	case "light":
-		dark = false
-	case "dark":
-		dark = true
-	}
-	sel := 0
-	for i, t := range allThemes() {
-		if t.id == chosen {
-			sel = i
+func (w *prefsWindow) themeTiles(get func() string, apply func(any)) {
+	dark := func(id string) bool {
+		d := w.pal.dark
+		switch w.m.s.Appearance {
+		case "light":
+			d = false
+		case "dark":
+			d = true
 		}
+		return d || alwaysDark(id)
 	}
-	was := sel
-	tiles := ui.SegmentedBase(c.Key("prefs-themes"), &sel, len(allThemes()))
-	tiles.Track.Wrap().Gap(10).Label(prefTitle("theme")).Children(func() {
-		for i, t := range allThemes() {
-			on := i == sel
-			tile := tiles.Segment(i).Column().Width(themeTileW).Gap(7).AlignItems(ui.Center).Label(t.name()).
-				Tooltip(t.about()).FocusRing(false)
-			if on {
-				w.first(tile)
-			}
-			hovered := tile.Hovered()
-			pose := ui.Pose{}
-			switch {
-			case tile.Pressed():
-				pose.Scale = 0.97
-			case hovered:
-				pose.Y = -2
-			}
-			q := paletteFor(t.id, dark || alwaysDark(t.id))
-			m := themeMascotOf(t.id)
-			tile.Children(func() {
-				frame := ui.Box(c.Key("frame")).Size(themeTileW, themeTileH).Shrink(0)
-				frame.AnimatePose(pose, ui.Snappy)
-				frame.Children(func() {
-					edge := q.border
-					if hovered && !on {
-						edge = p.muted.Alpha(0.6)
-					}
-					ui.Box(c.Key("swatch")).Size(themeTileW, themeTileH).Radius(8).Background(q.editor).Border(1, edge).Clip().
-						Transition(hoverFade).
-						Draw(func(pt *ui.Painter, r ui.Rect) { paintSwatch(pt, r, q, m, themeTileH/float32(swatchH), false) })
-					if on {
-						w.chosenMarks(c, tile, 8, themeRing{})
-					}
+	liveOn(func() string {
+		var ids []string
+		for _, t := range allThemes() {
+			ids = append(ids, t.id)
+		}
+		return strings.Join(ids, "\x00")
+	}, func(string) {
+		themes := allThemes()
+		sel := prefSignal(func() int {
+			return max(slices.IndexFunc(themes, func(t themeChoice) bool { return t.id == get() }), 0)
+		}, func(i int) { apply(themes[i].id) })
+		tiles := ui.SegmentedBase(sel)
+		tiles.Group.Key("prefs-themes").Style(style.Wrap(true), style.Gap(10)).Label(prefTitle("theme")).Children(func() {
+			for i, t := range themes {
+				q := func() *palette { return paletteFor(t.id, dark(t.id)) }
+				m := themeMascotOf(t.id)
+				w.pickTile(tiles, sel, i, t.name(), t.about(), themeTileW, themeTileH, 8, themeRing{}, func(edge func(on bool) style.Attr) {
+					sw := ui.Box().Key("swatch").Style(style.Width(themeTileW), style.Height(themeTileH), style.Radius(8), style.BorderWidth(1), style.Overflow(style.Clip), hoverFade,
+						style.Background(follow(func() style.Color { return q().editor })),
+						frameStyle(func() style.Attr { return edge(sel.Get() == i) }))
+					sw.Draw(func(pt *ui.Painter, r ui.Rect) { paintSwatch(pt, r, q(), m, themeTileH/float32(swatchH), false) })
+					ui.Effect(func() {
+						tick()
+						sw.Repaint()
+					})
 				})
-				col, weight := p.muted, 400
-				if on {
-					col, weight = p.text, 600
-				}
-				ui.Text(c.Key("name"), t.name()).FontSize(12).FontWeight(weight).TextColor(col).SingleLine().MaxWidth(themeTileW)
-			})
-		}
+			}
+		})
 	})
-	if sel != was {
-		apply(allThemes()[sel].id)
+}
+
+// pickTile is the i-th tile of a picker of tiles of width, and of height
+// under its name, of radius, whose face makes its face given how its
+// edge looks: lifted under the pointer, pressed in as it is pressed, and
+// ringed while chosen, the ring matched by match sliding from the tile
+// chosen before.
+func (w *prefsWindow) pickTile(parts *ui.SegmentedParts, sel *ui.Signal[int], i int, name, about string, width, height, radius float32, match any, face func(edge func(on bool) style.Attr)) {
+	on := func() bool { return sel.Get() == i }
+	tile := parts.Segment().Style(style.Direction(style.Vertical), style.Width(width), style.Gap(7), style.Align(style.Center)).Label(name).FocusRing(false).Group()
+	if about != "" {
+		tile.Tooltip(about)
 	}
+	if sel.Peek() == i {
+		w.first(tile)
+	}
+	edge := func(chosen bool) style.Attr {
+		if chosen {
+			return style.BorderColor(w.pal.border)
+		}
+		return style.Of(style.BorderColor(w.pal.border), style.GroupHover(style.BorderColor(w.pal.muted.Alpha(0.6))))
+	}
+	tile.Children(func() {
+		frame := ui.Box().Key("frame").Style(style.Width(width), style.Height(height), style.NoShrink(true),
+			style.GroupHover(style.Y(-2)), style.GroupPressed(style.Y(0), style.Scale(0.97)), ui.Animate(&ui.Transition{Animation: ui.Snappy, Pose: true}))
+		frame.Children(func() {
+			face(edge)
+			ui.Show(on, func() { w.chosenMarks(tile, radius, match) })
+		})
+		ui.Text(name).Key("name").Style(style.FontSize(12), style.SingleLine(true), style.MaxWidth(width), frameStyle(func() style.Attr {
+			if on() {
+				return style.Of(style.TextColor(w.pal.text), style.FontWeight(600))
+			}
+			return style.Of(style.TextColor(w.pal.muted), style.FontWeight(400))
+		}))
+	})
 }
 
 // chosenMarks marks the tile chosen of a picker, whose frame of radius it
 // is in: an accent ring that slides from the tile chosen before, matched
 // by match, and a check.
-func (w *prefsWindow) chosenMarks(c *ui.Context, tile ui.Element, radius float32, match any) {
-	p := w.pal
-	ring := ui.Box(c.Key("ring")).Absolute().Left(-4).Top(-4).Right(-4).Bottom(-4).Radius(radius+3).Border(2, p.accent)
-	if tile.FocusVisible() {
-		ring.Shadow(0, 0, 0, 3, p.accent.Alpha(0.25))
-	}
-	ring.Transition(ui.ElementTransition{Duration: motionMove, Ease: ui.EaseInOut, Match: match})
-	ui.Box(c.Key("check")).Absolute().Top(-7).Right(-7).Size(18, 18).Radius(9).Background(p.fill).
-		Border(2, p.editor).Justify(ui.Center).AlignItems(ui.Center).Transition(dotPop).Children(func() {
-		ui.Icon(c, iconCheck).FontSize(10).TextColor(p.fillText)
+func (w *prefsWindow) chosenMarks(tile ui.Element, radius float32, match any) {
+	ui.Box().Key("ring").Style(style.Position(style.Absolute), style.Left(-4), style.Top(-4), style.Right(-4), style.Bottom(-4), style.Radius(radius+3), style.BorderWidth(2),
+		style.BorderColor(w.pc(func(p *palette) style.Color { return p.accent })),
+		frameStyle(func() style.Attr {
+			if tile.FocusVisible() {
+				return style.Shadow(style.BoxShadow{Spread: 3, Color: w.pal.accent.Alpha(0.25)})
+			}
+			return style.Attr{}
+		}),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionMove, Ease: ui.EaseInOut}, Position: true, Size: true, Colors: true, Shadow: true, Match: match}))
+	ui.Box().Key("check").Style(style.Position(style.Absolute), style.Top(-7), style.Right(-7), style.Width(18), style.Height(18), style.Radius(9), style.BorderWidth(2), style.Justify(style.Center), style.Align(style.Center), dotPop,
+		style.Background(w.pc(func(p *palette) style.Color { return p.fill })),
+		style.BorderColor(w.pc(func(p *palette) style.Color { return p.editor }))).Children(func() {
+		ui.Icon(iconCheck).Style(style.FontSize(10), style.TextColor(w.pc(func(p *palette) style.Color { return p.fillText })))
 	})
 }
 
@@ -121,88 +141,65 @@ type appIconRing struct{}
 // appIconTiles chooses the app icon from a tile of each, the one chosen
 // ringed as the themes' are; an icon this version doesn't know shows as
 // Mayoi's own. The arrows move the choice while a tile has the keyboard.
-func (w *prefsWindow) appIconTiles(c *ui.Context, chosen string, apply func(any)) {
-	p := w.pal
+func (w *prefsWindow) appIconTiles(get func() string, apply func(any)) {
 	f, _ := settings.FieldOf("appIcon")
-	sel := max(slices.Index(f.Options, appIconID(chosen)), 0)
-	was := sel
-	tiles := ui.SegmentedBase(c.Key("prefs-app-icons"), &sel, len(f.Options))
-	tiles.Track.Wrap().Gap(10).Label(prefTitle("appIcon")).Children(func() {
+	sel := prefSignal(func() int { return max(slices.Index(f.Options, appIconID(get())), 0) }, func(i int) { apply(f.Options[i]) })
+	tiles := ui.SegmentedBase(sel)
+	tiles.Group.Key("prefs-app-icons").Style(style.Wrap(true), style.Gap(10)).Label(prefTitle("appIcon")).Children(func() {
 		for i, id := range f.Options {
-			on := i == sel
-			name := prefOption("appIcon", id)
-			tile := tiles.Segment(i).Column().Width(appIconTileW).Gap(7).AlignItems(ui.Center).Label(name).FocusRing(false)
-			if on {
-				w.first(tile)
-			}
-			hovered := tile.Hovered()
-			pose := ui.Pose{}
-			switch {
-			case tile.Pressed():
-				pose.Scale = 0.97
-			case hovered:
-				pose.Y = -2
-			}
-			tile.Children(func() {
-				frame := ui.Box(c.Key("frame")).Size(appIconTileW, appIconTileW).Shrink(0)
-				frame.AnimatePose(pose, ui.Snappy)
-				frame.Children(func() {
-					edge := p.border
-					if hovered && !on {
-						edge = p.muted.Alpha(0.6)
-					}
-					ui.Box(c.Key("card")).Size(appIconTileW, appIconTileW).Radius(12).Background(p.text.Alpha(0.04)).Border(1, edge).
-						Justify(ui.Center).AlignItems(ui.Center).Transition(hoverFade).Children(func() {
-						if b := appIconBitmaps()[id]; b != nil {
-							ui.Image(c.Key("icon"), b).Size(appIconSize, appIconSize)
-						}
-					})
-					if on {
-						w.chosenMarks(c, tile, 12, appIconRing{})
+			w.pickTile(tiles, sel, i, prefOption("appIcon", id), "", appIconTileW, appIconTileW, 12, appIconRing{}, func(edge func(on bool) style.Attr) {
+				ui.Box().Key("card").Style(style.Width(appIconTileW), style.Height(appIconTileW), style.Radius(12), style.BorderWidth(1), style.Justify(style.Center), style.Align(style.Center), hoverFade,
+					style.Background(w.pc(func(p *palette) style.Color { return p.text.Alpha(0.04) })),
+					frameStyle(func() style.Attr { return edge(sel.Get() == i) })).Children(func() {
+					if b := appIconBitmaps()[id]; b != nil {
+						ui.Image(b).Key("icon").Style(style.Width(appIconSize), style.Height(appIconSize))
 					}
 				})
-				col, weight := p.muted, 400
-				if on {
-					col, weight = p.text, 600
-				}
-				ui.Text(c.Key("name"), name).FontSize(12).FontWeight(weight).TextColor(col).SingleLine().MaxWidth(appIconTileW)
 			})
 		}
 	})
-	if sel != was {
-		apply(f.Options[sel])
-	}
 }
 
 // toggle is a switch of the window, as the theme's but that answers the
 // pointer: its track darkens under it, and its knob stretches toward
 // where it goes while held, as UISwitch's does. The knob slides, and the
 // track fills with the accent, as it turns on.
-func (w *prefsWindow) toggle(c *ui.Context, on *bool) ui.Element {
-	p := w.pal
+func (w *prefsWindow) toggle(on *ui.Signal[bool]) ui.Element {
+	c := ui.Current()
 	t := c.Theme()
 	rtl := c.Direction() == ui.RightToLeft
-	sw := ui.SwitchBase(c, on).Size(t.Space(9), t.Space(5)).Radius(t.Space(2.5))
-	pos := sw.Animate("knob", unit(*on), motionShow)
-	hover := sw.Animate("hover", unit(sw.Hovered()), motionHover)
-	hold := sw.Animate("hold", unit(sw.Pressed()), motionTap)
-	off := p.text.Alpha(0.16).Mix(p.text.Alpha(0.26), hover)
-	lit := p.fill.Mix(p.fillHover, hover)
-	sw.Background(off.Mix(lit, pos))
-	shadow := p.liftShadow()
+	sw := ui.SwitchBase(on).Style(style.Width(t.Space(9)), style.Height(t.Space(5)), style.Radius(t.Space(2.5)))
+	hovering, holding := ui.NewSignal(false), ui.NewSignal(false)
+	sw.OnHover(hovering.Set)
+	sw.OnPress(holding.Set)
+	pos := ui.AnimateTo(func() float32 { return unit(on.Get()) }, ui.Animation{Duration: motionShow, Ease: ui.EaseOut})
+	hover := ui.AnimateTo(func() float32 { return unit(hovering.Get()) }, ui.Animation{Duration: motionHover, Ease: ui.EaseOut})
+	hold := ui.AnimateTo(func() float32 { return unit(holding.Get()) }, ui.Animation{Duration: motionTap, Ease: ui.EaseOut})
+	sw.Style(style.Background(func() style.Color {
+		tick()
+		p := w.pal
+		off := p.text.Alpha(0.16).Mix(p.text.Alpha(0.26), hover.Get())
+		lit := p.fill.Mix(p.fillHover, hover.Get())
+		return off.Mix(lit, pos.Get())
+	}))
 	sw.Draw(func(pt *ui.Painter, r ui.Rect) {
 		in := t.Space(0.5)
 		d := r.H - 2*in
 		// Held, the knob grows by a fifth, from its end on the side it
 		// came from: it reaches for the other.
-		kw := d * (1 + 0.2*hold)
-		at := pos
+		kw := d * (1 + 0.2*hold.Peek())
+		at := pos.Peek()
 		if rtl {
-			at = 1 - pos
+			at = 1 - at
 		}
 		knob := ui.Rect{X: r.X + in + at*(r.W-2*in-kw), Y: r.Y + in, W: kw, H: d}
-		pt.Shadow(knob, d/2, 0, 1, 3, 0, shadow)
-		pt.Fill(knob, ui.RGB(255, 255, 255), d/2)
+		pt.Shadow(knob, d/2, 0, 1, 3, 0, w.pal.liftShadow())
+		pt.Fill(knob, style.RGB(255, 255, 255), d/2)
+	})
+	ui.Effect(func() {
+		pos.Get()
+		hold.Get()
+		sw.Repaint()
 	})
 	return sw
 }
@@ -211,54 +208,59 @@ func (w *prefsWindow) toggle(c *ui.Context, on *bool) ui.Element {
 // switch of options, which slides to the one clicked.
 type segmentThumb struct{ key string }
 
-// segmented chooses one of labels, as a segmented control does: the
-// face under the option chosen slides to the one clicked. It returns the
-// option chosen, and whether it is a new choice.
-func (w *prefsWindow) segmented(c *ui.Context, key string, sel int, labels []string, label string, disabled bool) (int, bool) {
-	p := w.pal
-	t := c.Theme()
-	was := sel
-	parts := ui.SegmentedBase(c.Key(key), &sel, len(labels))
-	parts.Track.AlignItems(ui.Stretch).Padding(2).Gap(2).Radius(7).Background(p.text.Alpha(0.05)).Border(1, p.border).
+// segmented chooses one of labels, the one sel holds, as a segmented
+// control does: the face under the option chosen slides to the one
+// clicked.
+func (w *prefsWindow) segmented(key string, sel *ui.Signal[int], labels []string, label string, disabled func() bool) {
+	parts := ui.SegmentedBase(sel)
+	parts.Group.Key(key).Style(style.Align(style.Stretch), style.Padding(2), style.Gap(2), style.Radius(7), style.BorderWidth(1),
+		style.Background(w.pc(func(p *palette) style.Color { return p.text.Alpha(0.05) })),
+		style.BorderColor(w.pc(func(p *palette) style.Color { return p.border }))).
 		Label(label).Children(func() {
 		for i, text := range labels {
-			on := i == sel
-			s := parts.Segment(i).Padding(3, 12).Radius(5).Label(text).Disabled(disabled)
-			if on {
-				w.first(s)
-			}
-			col := p.muted
-			switch {
-			case on:
-				col = p.text
-			case s.Hovered() && !disabled:
-				col = p.text
-				s.Background(p.hover)
-			}
-			if disabled {
-				col = col.Alpha(0.5)
-			}
-			s.Transition(hoverFade)
-			s.Children(func() {
-				if on {
-					thumb := ui.Box(c.Key("thumb")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(5).Border(1, p.border)
-					face := t.Surface
-					if p.dark {
-						face = t.SurfacePressed
-					}
-					thumb.Background(face).Shadow(0, 1, 2, 0, p.liftShadow())
-					thumb.Transition(ui.ElementTransition{Duration: motionMove, Ease: ui.EaseInOut, Match: segmentThumb{key}})
+			on := func() bool { return sel.Get() == i }
+			seg := parts.Segment().Style(style.Padding(3, 12), style.Radius(5), hoverFade, frameStyle(func() style.Attr {
+				if on() || disabled() {
+					return style.Attr{}
 				}
+				return style.Hover(style.Background(w.pal.hover))
+			})).Label(text).Disabled(disabled).Group()
+			if sel.Peek() == i {
+				w.first(seg)
+			}
+			seg.Children(func() {
+				ui.Show(on, func() {
+					face := style.Palette.Surface
+					if w.pal.dark {
+						face = style.Palette.SurfacePressed
+					}
+					ui.Box().Key("thumb").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Radius(5), style.BorderWidth(1),
+						style.BorderColor(w.pc(func(p *palette) style.Color { return p.border })), style.Background(face),
+						frameStyle(func() style.Attr { return style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: w.pal.liftShadow()}) }),
+						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionMove, Ease: ui.EaseInOut}, Position: true, Size: true, Colors: true, Shadow: true, Match: segmentThumb{key}}))
+				})
 				// The label takes the room, and a copy of it shows over the
 				// face, as what is placed paints over what is laid out.
-				ui.Text(c, text).FontSize(12).FontWeight(500).SingleLine().Opacity(0)
-				ui.Row(c.Key("label")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(col).SingleLine()
+				ui.Text(text).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.Opacity(0))
+				ui.Row().Key("label").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+					ui.Text(text).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), frameStyle(func() style.Attr {
+						p := w.pal
+						col := p.muted
+						if on() {
+							col = p.text
+						}
+						if disabled() {
+							return style.TextColor(col.Alpha(0.5))
+						}
+						if on() {
+							return style.TextColor(col)
+						}
+						return style.Of(style.TextColor(col), style.GroupHover(style.TextColor(p.text)))
+					}))
 				})
 			})
 		}
 	})
-	return sel, sel != was
 }
 
 // segmentedFits reports whether the options of a preference fit in a
@@ -279,36 +281,45 @@ var prefSliders = map[string]bool{"zoomLevel": true, "fontSize": true, "fontWeig
 // value beside it and a stepper for a step at a time. Dragging changes
 // only what the window shows, the code of the fonts too: the value
 // applies as the slider is let go, so the windows lay out once.
-func (w *prefsWindow) sliderControl(c *ui.Context, f settings.Field, v float64, apply func(any)) {
-	p := w.pal
+func (w *prefsWindow) sliderControl(f settings.Field, apply func(any)) {
+	get := func() float64 { return prefValue[float64](w, f.Key) }
 	buf := w.numbers[f.Key]
 	if buf == nil {
 		buf = new(float64)
 		w.numbers[f.Key] = buf
 	}
-	if w.held != f.Key {
-		*buf = v
-	}
-	ui.Row(c.Key("prefs-slider-" + f.Key)).Gap(10).AlignItems(ui.Center).Children(func() {
-		s := w.first(ui.Slider(c.Key("slider"), buf, f.Min, f.Max).Step(f.Step).Width(168).Label(prefTitle(f.Key)))
-		// Changed first, which takes the input the press is of; Dragged
-		// holds while the pointer leaves the slider, as Pressed does not.
-		changed := s.Changed()
-		_, _, held := s.Dragged()
-		switch {
-		case held:
-			w.held = f.Key
-		case w.held == f.Key || changed:
-			w.held = ""
-			if *buf != v {
-				apply(*buf)
+	*buf = get()
+	v := ui.NewSignal(*buf)
+	ui.Effect(func() {
+		tick()
+		if x := get(); w.held != f.Key && x != v.Peek() {
+			v.Set(x)
+		}
+	})
+	ui.Watch(v.Get, func(x, _ float64) {
+		*buf = x
+		requestFrame()
+		if w.held != f.Key && x != get() {
+			apply(x)
+		}
+	})
+	ui.Row().Key("prefs-slider-"+f.Key).Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+		s := w.first(ui.StepSlider(v, f.Min, f.Max, f.Step).Key("slider").Style(style.Width(168)).Label(prefTitle(f.Key)))
+		s.OnPress(func(down bool) {
+			if down {
+				w.held = f.Key
+				return
 			}
-		}
-		ui.Text(c.Key("value"), prefNumber(f.Key, *buf)).FontSize(12).FontWeight(500).FontFeatures("tnum").
-			TextColor(p.text).Width(54).TextAlign(ui.End).SingleLine().ContentTransition(ui.ContentTransition{Numeric: true, Down: *buf < v})
-		if ui.Stepper(c.Key("stepper"), buf, f.Min, f.Max, f.Step).Label(prefTitle(f.Key)).Changed() && *buf != v {
-			apply(*buf)
-		}
+			w.held = ""
+			if x := v.Peek(); x != get() {
+				apply(x)
+			}
+			requestFrame()
+		})
+		ui.Text(func() string { return prefNumber(f.Key, v.Get()) }).Key("value").Style(style.FontSize(12), style.FontWeight(500), style.FontFeatures("tnum"),
+			style.TextColor(w.pc(func(p *palette) style.Color { return p.text })), style.Width(54), style.TextAlign(style.End), style.SingleLine(true)).
+			ContentTransition(ui.ContentTransition{Numeric: true})
+		ui.Stepper(v, f.Min, f.Max, f.Step).Key("stepper").Label(prefTitle(f.Key))
 	})
 }
 
@@ -345,7 +356,10 @@ func (w *prefsWindow) fontFamilies(current string) []string {
 		win := w.win
 		go func() {
 			names := visibleFontNames(ui.FontFamilies())
-			win.Update(func() { w.families = names })
+			win.Update(func() {
+				w.families = names
+				requestFrame()
+			})
 		}()
 	}
 	if !w.monospacedFontsOnly {
@@ -409,183 +423,214 @@ const (
 	fontVisibleRows = 9
 )
 
+// fontPickerState is what the picker of the fonts keeps while it shows:
+// whether it filters by what is typed, the family the arrows or the
+// pointer are on (-1 for none), and whether the pointer opened it.
 type fontPickerState struct {
-	open, filtering, pointerOpened bool
-	highlight                      int
-	pointer                        [2]float32
-	filter                         ui.Handle
-	list                           ui.ListState
+	filtering, pointerOpened bool
+	highlight                int
+	filter                   ui.Element
+	list                     *ui.ListElement[string, string]
 }
 
 // openPicker starts at the first family; the arrows may then select one.
-func (s *fontPickerState) openPicker(pointer bool) {
-	s.open, s.filtering, s.pointerOpened = true, false, pointer
+func (s *fontPickerState) openPicker(open *ui.Signal[bool], pointer bool) {
+	s.filtering, s.pointerOpened = false, pointer
 	s.highlight = -1
-	s.list.ScrollTo(0, ui.Start)
+	open.Set(true)
+	s.scrollTo(0)
+}
+
+// scrollTo brings the i-th family into view.
+func (s *fontPickerState) scrollTo(i int) {
+	if s.list != nil {
+		s.list.ScrollTo(i, 0)
+	}
 }
 
 // fontPicker previews the family highlighted by the arrows or pointer.
 // Enter picks it, or applies the text directly when no family is highlighted.
-func (w *prefsWindow) fontPicker(c *ui.Context, f settings.Field, v string, buf *string, apply func(any)) {
-	p, t := w.pal, c.Theme()
-	field := ui.Box(c.Key("prefs-control-" + f.Key)).Width(fontPickerWidth)
-	var in ui.Element
-	var state *fontPickerState
+func (w *prefsWindow) fontPicker(f settings.Field, get func() string, apply func(any)) {
+	open := ui.NewSignal(false)
+	st := &fontPickerState{highlight: -1}
+	buf := ui.NewSignal(get())
+	names := func() []string {
+		query := ""
+		if st.filtering {
+			query = buf.Get()
+		}
+		return fontOptions(w.fontFamilies(get()), query)
+	}
+	var in *ui.TextInputElement
+	field := ui.Box().Key("prefs-control-" + f.Key).Style(style.Width(fontPickerWidth))
 	field.Children(func() {
-		in = w.first(ui.TextInputBase(c.Key("font"), buf).Role(ui.RoleComboBox).
-			Height(30).Padding(0, 30, 0, 10).Radius(6).Background(t.Surface).Border(1, p.border).Transition(fieldFocus).
-			Font(monoFallback(v)).FontSize(12.5).TextColor(p.text).Label(prefTitle(f.Key)))
+		in = ui.TextInputBase(buf)
 		if ph := prefText("prefHint", f.Key); ph != prefKey("prefHint", f.Key) {
 			in.Placeholder(ph)
 		}
-		state = ui.Local(in, "picker", func() fontPickerState { return fontPickerState{highlight: -1} })
-
-		arrow := ui.ButtonBase(c.Key("arrow")).Absolute().Right(4).Top(4).Size(22, 22).Radius(5).AlignItems(ui.Center).
-			Justify(ui.Center).Label(locales.PrefsFontsShow()).KeepFocus()
-		if arrow.Hovered() {
-			arrow.Background(p.hover)
-		}
-		arrow.Transition(hoverFade)
-		if arrow.Clicked() {
-			if state.open {
-				state.open = false
+		w.first(in.Key("font").Role(ui.RoleComboBox).
+			Style(style.Height(30), style.Padding(0, 30, 0, 10), style.Radius(6), style.Background(style.Palette.Surface), style.BorderWidth(1), style.FontSize(12.5),
+				style.Font(follow(func() string { return monoFallback(get()) })),
+				style.TextColor(w.pc(func(p *palette) style.Color { return p.text })),
+				frameStyle(func() style.Attr {
+					if in.Focused() || st.filter.Valid() && st.filter.Focused() {
+						return style.BorderColor(w.pal.accent)
+					}
+					return style.BorderColor(w.pal.border)
+				})).Style(fieldFocus).
+			Label(prefTitle(f.Key)).Expanded(open))
+		arrow := ui.ButtonBase().Key("arrow").Style(style.Position(style.Absolute), style.Right(4), style.Top(4), style.Width(22), style.Height(22), style.Radius(5), style.Align(style.Center), style.Justify(style.Center), hoverFade,
+			frameStyle(func() style.Attr { return style.Hover(style.Background(w.pal.hover)) })).
+			Label(locales.PrefsFontsShow()).KeepFocus()
+		arrow.OnClick(func() {
+			if open.Peek() {
+				open.Set(false)
 			} else {
-				state.openPicker(!arrow.FocusVisible())
+				st.openPicker(open, !arrow.FocusVisible())
 			}
 			in.Focus()
-		}
-		turn := float32(0)
-		if state.open {
-			turn = 180
-		}
+		})
 		arrow.Children(func() {
-			ui.Icon(c.Key("chevron"), iconChevronDown).FontSize(12).TextColor(p.muted).AnimatePose(ui.Pose{Rotate: turn}, ui.Snappy)
+			ui.Icon(iconChevronDown).Key("chevron").Style(style.FontSize(12), style.TextColor(w.pc(func(p *palette) style.Color { return p.muted })),
+				style.Dynamic(func() style.Attr {
+					if open.Get() {
+						return style.Rotate(180)
+					}
+					return style.Rotate(0)
+				}), ui.Animate(&ui.Transition{Animation: ui.Snappy, Pose: true}))
 		})
 	})
-
-	filterFocused := state.filter.Focused(c)
-	focused := in.Focused() || filterFocused
-	if focused {
-		in.BorderColor(p.accent)
-	} else {
-		state.open = false
-	}
-
-	x, y, _ := in.PointerPosition()
-	pointer := [2]float32{x, y}
-	switch {
-	case in.Changed():
-		if !state.open {
-			state.openPicker(false)
-		}
-		state.filtering, state.highlight, state.pointer = true, 0, pointer
-		state.list.ScrollTo(0, ui.Start)
-	case in.Clicked() && !state.open:
-		state.openPicker(true)
-		state.pointer = pointer
-	}
-
-	direction := 0
-	switch {
-	case in.Shortcut(0, ui.KeyDown):
-		direction = 1
-	case in.Shortcut(0, ui.KeyUp):
-		direction = -1
-	}
-	openedWithArrow := direction != 0 && !state.open
-	if openedWithArrow {
-		state.openPicker(false)
-	}
 	choose := func(name string) {
-		state.open = false
-		*buf = name
-		w.editing[f.Key], w.drawn[f.Key] = false, true
+		open.Set(false)
+		buf.Set(name)
 		delete(w.drafts, f.Key)
-		if name != v {
+		if name != get() {
 			apply(name)
 		}
 	}
-	submitted := in.Submitted()
-	peek := ""
-	if state.open {
-		query := ""
-		if state.filtering {
-			query = *buf
-		}
-		names := fontOptions(w.fontFamilies(v), query)
-		state.highlight = min(state.highlight, len(names)-1)
-		if direction != 0 && len(names) > 0 {
-			if openedWithArrow && direction < 0 {
-				state.highlight = len(names) - 1
-			} else {
-				state.highlight = max(0, min(state.highlight+direction, len(names)-1))
-			}
-			state.list.ScrollIntoView(state.highlight)
-			state.pointer = pointer
-		}
-		if state.highlight >= 0 && submitted {
-			choose(names[state.highlight])
-			return
-		}
-		panel := ui.PopoverBase(c.Key("font-popup-"+f.Key), field, &state.open, func(panel ui.Element) {
-			p.floatShadow(panel.Width(fontPickerWidth).Padding(4).Radius(8).Background(t.Surface).Border(1, p.border).KeepFocus(), false)
-			if state.pointerOpened {
-				dropIn(panel, 4)
-			}
-
-			label := locales.PrefsFontsMonospacedOnly()
-			filter := ui.Checkbox(c.Key("font-filter"), &w.monospacedFontsOnly, label).
-				Bind(&state.filter).Label(label).Height(fontRowHeight).Padding(0, 8).AlignItems(ui.Center)
-			in.OnShortcut(0, ui.KeyTab, func() { state.filter.Focus(c) })
-			filter.OnShortcut(ui.Shift, ui.KeyTab, func() { in.Focus() })
-			if filter.Changed() {
-				state.highlight, state.pointer = -1, pointer
-				state.list.ScrollTo(0, ui.Start)
-			}
-			if len(names) == 0 {
-				ui.Text(c, locales.PrefsFontsNoMatches()).Padding(6, 8).FontSize(13).TextColor(p.muted)
-				return
-			}
-			ui.List(c.Key("fonts"), &state.list, len(names)).Height(fontRowHeight * float32(min(len(names), fontVisibleRows))).
-				ItemKey(func(i int) any { return names[i] }).Rows(func(row ui.ListRow) {
-				i, name := row.Index, names[row.Index]
-				item := ui.Row(row.Context).Height(fontRowHeight).Padding(0, 8).Gap(8).Radius(5).AlignItems(ui.Center).
-					Role(ui.RoleListItem).Label(name).Tooltip(name).OnClick(func() { choose(name) })
-				if item.Hovered() && pointer != state.pointer {
-					state.highlight, state.pointer = i, pointer
-				}
-				if i == state.highlight {
-					item.Background(p.active)
-					in.ActiveDescendant(item)
-				}
-				selected := strings.EqualFold(strings.TrimSpace(v), name)
-				item.Checked(selected).Transition(hoverFade)
-				item.Children(func() {
-					ui.Text(row.Context, name).Font(monoFallback(name)).FontSize(13).TextColor(p.text).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-					if selected {
-						ui.Icon(row.Context, iconCheck).FontSize(12).TextColor(p.accent).Shrink(0)
-					}
-				})
-			})
-		})
-		if panel.Dismissed() && filterFocused {
-			in.Focus()
-		}
-		if state.open && state.highlight >= 0 {
-			peek = names[state.highlight]
-		}
-	}
-	in.Expanded(state.open)
-	if f.Key == "fontFamily" && peek != w.peek {
-		w.peek = peek
-		w.invalidate()
-	}
-	w.draft(f.Key, v, buf, focused, submitted, func(x any) {
+	commit := w.draft(f.Key, in, buf, get, func(x string) {
 		// The editor requires a family while the terminal can inherit it.
-		if f.Key != "fontFamily" || strings.TrimSpace(x.(string)) != "" {
+		if f.Key != "fontFamily" || strings.TrimSpace(x) != "" {
 			apply(x)
 		}
 	})
+	in.OnChange(func() {
+		if !open.Peek() {
+			st.openPicker(open, false)
+		}
+		st.filtering, st.highlight = true, 0
+		st.scrollTo(0)
+	})
+	in.OnClick(func() {
+		if !open.Peek() {
+			st.openPicker(open, true)
+		}
+	})
+	move := func(direction int) {
+		opened := !open.Peek()
+		if opened {
+			st.openPicker(open, false)
+		}
+		n := len(ui.Untrack(names))
+		if n == 0 {
+			return
+		}
+		if opened && direction < 0 {
+			st.highlight = n - 1
+		} else {
+			st.highlight = max(0, min(st.highlight+direction, n-1))
+		}
+		st.scrollTo(st.highlight)
+		requestFrame()
+	}
+	in.OnShortcut(0, ui.KeyDown, func() { move(1) })
+	in.OnShortcut(0, ui.KeyUp, func() { move(-1) })
+	in.OnSubmit(func() {
+		if all := ui.Untrack(names); open.Peek() && st.highlight >= 0 && st.highlight < len(all) {
+			choose(all[st.highlight])
+			return
+		}
+		commit()
+	})
+	// The picker closes as the keyboard leaves the field and its filter.
+	ui.Effect(func() {
+		tick()
+		if !in.Focused() && !(st.filter.Valid() && st.filter.Focused()) && open.Peek() {
+			open.Set(false)
+		}
+	})
+	// The code of the fonts shows the family highlighted.
+	if f.Key == "fontFamily" {
+		ui.Effect(func() {
+			tick()
+			peek := ""
+			if all := names(); open.Get() && st.highlight >= 0 && st.highlight < len(all) {
+				peek = all[st.highlight]
+			}
+			if peek != w.peek {
+				w.peek = peek
+				requestFrame()
+			}
+		})
+	}
+	ui.PopoverBase(field, open, func(panel ui.Element) {
+		w.pal.floatShadow(panel.Style(style.Width(fontPickerWidth), style.Padding(4), style.Radius(8), style.Background(style.Palette.Surface), style.BorderWidth(1),
+			style.BorderColor(w.pc(func(p *palette) style.Color { return p.border }))).KeepFocus(), false)
+		if st.pointerOpened {
+			dropIn(panel, 4)
+		}
+		label := locales.PrefsFontsMonospacedOnly()
+		filter := ui.Checkbox(bound(&w.monospacedFontsOnly), label).Key("font-filter").Ref(&st.filter).
+			Label(label).Style(style.Height(fontRowHeight), style.Padding(0, 8), style.Align(style.Center))
+		in.OnShortcut(0, ui.KeyTab, func() { st.filter.Focus() })
+		filter.OnShortcut(ui.Shift, ui.KeyTab, func() { in.Focus() })
+		filter.OnChange(func() {
+			st.highlight = -1
+			st.scrollTo(0)
+		})
+		empty := func() bool { tick(); return len(names()) == 0 }
+		ui.Show(empty, func() {
+			ui.Text(locales.PrefsFontsNoMatches()).Style(style.Padding(6, 8), style.FontSize(13), style.TextColor(w.pc(func(p *palette) style.Color { return p.muted })))
+		}, func() {
+			w.fontList(st, in, get, follow(names), choose)
+		})
+	})
+}
+
+// fontList is the list of the families of the picker of the fonts.
+func (w *prefsWindow) fontList(st *fontPickerState, in *ui.TextInputElement, get func() string, names func() []string, choose func(string)) {
+	st.list = ui.List(names, func(name string) string { return name }, func(name string, r ui.ListRow) {
+		item := ui.Row().Style(style.Height(fontRowHeight), style.Padding(0, 8), style.Gap(8), style.Radius(5), style.Align(style.Center), hoverFade,
+			frameStyle(func() style.Attr {
+				if r.Index() == st.highlight {
+					return style.Background(w.pal.active)
+				}
+				return style.Attr{}
+			})).
+			Role(ui.RoleListItem).Label(name).Tooltip(name).OnClick(func() { choose(name) })
+		item.OnPointerMove(func(x, y float32) {
+			if i := r.Index(); st.highlight != i {
+				st.highlight = i
+				requestFrame()
+			}
+		})
+		ui.Effect(func() {
+			tick()
+			if r.Index() == st.highlight {
+				in.ActiveDescendant(item)
+			}
+		})
+		selected := follow(func() bool { return strings.EqualFold(strings.TrimSpace(get()), name) })
+		item.Checked(selected)
+		item.Children(func() {
+			ui.Text(name).Style(style.Font(monoFallback(name)), style.FontSize(13), style.TextColor(w.pc(func(p *palette) style.Color { return p.text })),
+				style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+			ui.Show(selected, func() {
+				ui.Icon(iconCheck).Style(style.FontSize(12), style.TextColor(w.pc(func(p *palette) style.Color { return p.accent })), style.NoShrink(true))
+			})
+		})
+	}).Style(style.Height(func() float32 { return fontRowHeight * float32(min(len(names()), fontVisibleRows)) }))
+	st.list.Key("fonts")
 }
 
 // previewCode is the code the fonts show in, with the pairs that coding
@@ -610,7 +655,27 @@ const previewCaret = 2
 // fontPreview shows code as the editor would in the fonts chosen: their
 // family, size, weight, line height and features, as their sliders and
 // fields are while they change.
-func (w *prefsWindow) fontPreview(c *ui.Context) {
+func (w *prefsWindow) fontPreview() {
+	// As high as the code in the fonts applied, which a slider dragged
+	// leaves be, rather than move the slider away from the pointer: the
+	// preview takes its new height as it is let go.
+	height := follow(func() float32 {
+		s := w.m.s.Prefs
+		return 20 + float32(len(previewLines()))*float32(int(s.FontSize*s.LineHeight+0.5))
+	})
+	ui.Column().Key("prefs-preview").Style(style.Radius(10), style.Overflow(style.Clip), style.BorderWidth(1),
+		style.Background(w.pc(func(p *palette) style.Color { return p.editor })),
+		style.BorderColor(w.pc(func(p *palette) style.Color { return p.border })),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionShow, Ease: ui.EaseOut}, Size: true})).Children(func() {
+		ui.Column().Key("in").Style(style.Height(height)).Children(func() {
+			live(w.previewCode)
+		})
+	})
+}
+
+// previewCode is the bar and the code of the preview of the fonts, as the
+// frame shows them.
+func (w *prefsWindow) previewCode() {
 	p := w.pal
 	s := w.m.s.Prefs
 	size := float32(w.liveNumber("fontSize", float64(s.FontSize)))
@@ -622,43 +687,32 @@ func (w *prefsWindow) fontPreview(c *ui.Context) {
 	}
 	family, features := monoFallback(name), strings.Join(s.FontFeatures, ",")
 	lineH := float32(int(size*lh + 0.5))
-	lines := previewLines()
-	// As high as the code in the fonts applied, which a slider dragged
-	// leaves be, rather than move the slider away from the pointer: the
-	// preview takes its new height as it is let go.
-	height := 20 + float32(len(lines))*float32(int(s.FontSize*s.LineHeight+0.5))
-	ui.Column(c.Key("prefs-preview")).Radius(10).Clip().Background(p.editor).Border(1, p.border).
-		Transition(ui.ElementTransition{Size: true, Duration: motionShow}).Children(func() {
-		ui.Row(c.Key("bar")).Height(30).Padding(0, 12).Gap(7).AlignItems(ui.Center).Background(p.chrome).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-			ui.Icon(c, iconFileCode).FontSize(12).TextColor(p.muted).Shrink(0)
-			ui.Text(c, "greet.go").FontSize(11.5).TextColor(p.muted).SingleLine()
-			ui.Spacer(c)
-			ui.Text(c.Key("about"), fmt.Sprintf("%s · %s · %d · %s", strings.TrimSpace(name), prefNumber("fontSize", float64(size)),
-				weight, prefNumber("lineHeight", float64(lh)))).Font(family).FontSize(11).FontFeatures("tnum").TextColor(p.faint).
-				SingleLine().Shrink(1).MinWidth(0)
-		})
-		gutterW := size * 2.2
-		ui.Column(c.Key("code")).Padding(10, 0).Height(height).Clip().Children(func() {
-			for i, line := range lines {
-				row := ui.Row(c.Key(i)).Height(lineH).AlignItems(ui.Center)
-				if i == previewCaret {
-					row.Background(p.line)
-				}
-				row.Children(func() {
-					num := p.gutter
-					if i == previewCaret {
-						num = p.gutterNow
-					}
-					ui.Text(c, strconv.Itoa(i+1)).Font(family).FontSize(size).FontWeight(weight).FontFeatures("tnum").TextColor(num).
-						Width(gutterW).Padding(0, size*0.9, 0, 0).TextAlign(ui.End).SingleLine().Shrink(0)
-					ui.RichText(c, previewSpans(line, p, family, size, weight, features)...).FixedLineHeight(lineH).SingleLine().Shrink(1).MinWidth(0)
-					if i == previewCaret {
-						ui.Box(c.Key("caret")).Width(2).Height(size * 1.25).Radius(1).Background(p.accent).Shrink(0)
-					}
-				})
+	ui.Row().Key("bar").Style(style.Height(30), style.Padding(0, 12), style.Gap(7), style.Align(style.Center), style.Background(p.chrome), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0), style.NoShrink(true)).Children(func() {
+		ui.Icon(iconFileCode).Style(style.FontSize(12), style.TextColor(p.muted), style.NoShrink(true))
+		ui.Text("greet.go").Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
+		ui.Spacer()
+		ui.Text(fmt.Sprintf("%s · %s · %d · %s", strings.TrimSpace(name), prefNumber("fontSize", float64(size)), weight, prefNumber("lineHeight", float64(lh)))).Key("about").
+			Style(style.Font(family), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+	})
+	gutterW := size * 2.2
+	ui.Column().Key("code").Style(style.Padding(10, 0), style.Grow(1), style.Overflow(style.Clip)).Children(func() {
+		for i, line := range previewLines() {
+			row := ui.Row().Key(i).Style(style.Height(lineH), style.Align(style.Center), style.NoShrink(true))
+			if i == previewCaret {
+				row.Style(style.Background(p.line))
 			}
-		})
+			row.Children(func() {
+				num := p.gutter
+				if i == previewCaret {
+					num = p.gutterNow
+				}
+				ui.Text(strconv.Itoa(i+1)).Style(style.Font(family), style.FontSize(size), style.FontWeight(style.Weight(weight)), style.FontFeatures("tnum"), style.TextColor(num), style.Width(gutterW), style.Padding(0, size*0.9, 0, 0), style.TextAlign(style.End), style.SingleLine(true), style.NoShrink(true))
+				ui.Spans(previewSpans(line, p, family, size, weight, features)).Style(style.FixedLineHeight(lineH), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+				if i == previewCaret {
+					ui.Box().Key("caret").Style(style.Width(2), style.Height(size*1.25), style.Radius(1), style.Background(p.accent), style.NoShrink(true))
+				}
+			})
+		}
 	})
 }
 
@@ -666,16 +720,16 @@ func (w *prefsWindow) fontPreview(c *ui.Context) {
 func previewSpans(line highlight.Line, p *palette, family string, size float32, weight int, features string) []ui.Span {
 	runes := []rune(line.Text)
 	var out []ui.Span
-	add := func(from, to int, col ui.Color) {
+	add := func(from, to int, col style.Color) {
 		if from < to {
-			out = append(out, ui.Span{Text: string(runes[from:to]), Font: family, Size: size, Weight: weight, Features: features, Color: col})
+			out = append(out, ui.Span{Text: string(runes[from:to]), Style: style.Of(style.Font(family), style.FontSize(size), style.FontWeight(style.Weight(weight)), style.FontFeatures(features), style.TextColor(col))})
 		}
 	}
 	at := 0
 	for _, t := range line.Tokens {
 		add(at, min(t.Start, len(runes)), p.text)
 		col := p.syntax[t.Kind]
-		if col == (ui.Color{}) {
+		if col == (style.Color{}) {
 			col = p.text
 		}
 		add(min(t.Start, len(runes)), min(t.End, len(runes)), col)
@@ -687,47 +741,41 @@ func previewSpans(line highlight.Line, p *palette, family string, size float32, 
 
 // toastMotion is how a toast of the window comes and goes: it slides up
 // as it fades in, and fades out as it sinks back.
-var toastMotion = ui.ElementTransition{Duration: motionMove, Colors: true, Enter: &ui.Motion{Y: 16}, Exit: &ui.Motion{Y: 8}}
+var toastMotion = style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionMove}, Colors: true, Opacity: true, Pose: true}))
 
-// toasts builds the window's toasts, in the window's look: a card at the
+// toasts makes the window's toasts, in the window's look: a card at the
 // foot of the window, a toast that undoes with its button.
-func (w *prefsWindow) toasts(c *ui.Context) {
-	p := w.pal
-	ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
+func (w *prefsWindow) toasts() {
+	ui.ToastViewportBase(func(viewport ui.Element) {
 		// Under the preferences, rather than the middle of the window.
-		viewport.Padding(0, 16, 22, prefsSidebarW+16).AlignItems(ui.Center).Gap(8)
-		for _, t := range toasts {
-			tp := ui.ToastBase(c, t)
-			box := tp.Root.Row().Gap(10).Padding(6, 6, 6, 12).Radius(9).AlignItems(ui.Center).MaxWidth(520).
-				Background(c.Theme().Surface).Border(1, p.border)
-			p.floatShadow(box, false)
-			box.Transition(toastMotion)
-			box.Children(func() {
-				icon, col := iconUndo, p.accent
-				if t.Type == "error" {
-					icon, col = iconTriangleAlert, p.dangerFg
-				}
-				ui.Icon(c, icon).FontSize(13).TextColor(col).Shrink(0)
-				ui.Text(c, t.Title).FontSize(12.5).TextColor(p.text).Shrink(1).MinWidth(0).Padding(4, 0)
-				if t.Action != "" {
-					b := tp.ActionButton().Padding(4, 10).Radius(6).Label(t.Action).Shrink(0)
-					if b.Hovered() {
-						b.Background(p.accent.Alpha(0.14))
-					}
-					b.Transition(hoverFade)
-					pressPose(b)
-					b.Children(func() {
-						ui.Text(c, t.Action).FontSize(12.5).FontWeight(600).TextColor(p.accent).SingleLine()
-					})
-				}
-				x := tp.CloseButton().Size(24, 24).Radius(6).AlignItems(ui.Center).Justify(ui.Center).Label(locales.PrefsDismiss()).Shrink(0)
-				if x.Hovered() {
-					x.Background(p.hover)
-				}
-				x.Transition(hoverFade)
-				x.Children(func() { ui.Icon(c, iconX).FontSize(11).TextColor(p.faint) })
+		viewport.Style(style.Padding(0, 16, 22, prefsSidebarW+16), style.Align(style.Center), style.Gap(8))
+	}, func(t ui.ToastParts) {
+		p := w.pal
+		box := t.Root.Style(style.Direction(style.Horizontal), style.Gap(10), style.Padding(6, 6, 6, 12), style.Radius(9), style.Align(style.Center), style.MaxWidth(520),
+			style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(w.pc(func(p *palette) style.Color { return p.border })))
+		p.floatShadow(box, false)
+		box.Style(toastMotion)
+		box.Children(func() {
+			icon, col := iconUndo, func(p *palette) style.Color { return p.accent }
+			if t.Type == "error" {
+				icon, col = iconTriangleAlert, func(p *palette) style.Color { return p.dangerFg }
+			}
+			ui.Icon(icon).Style(style.FontSize(13), style.TextColor(w.pc(col)), style.NoShrink(true))
+			ui.Text(t.Title).Style(style.FontSize(12.5), style.TextColor(w.pc(func(p *palette) style.Color { return p.text })), style.Shrink(1), style.MinWidth(0), style.Padding(4, 0))
+			if t.Action != "" {
+				b := t.ActionButton().Style(style.Padding(4, 10), style.Radius(6), style.NoShrink(true), hoverFade,
+					frameStyle(func() style.Attr { return style.Hover(style.Background(w.pal.accent.Alpha(0.14))) })).Label(t.Action)
+				pressPose(b)
+				b.Children(func() {
+					ui.Text(t.Action).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(w.pc(func(p *palette) style.Color { return p.accent })), style.SingleLine(true))
+				})
+			}
+			x := t.CloseButton().Style(style.Width(24), style.Height(24), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), hoverFade,
+				frameStyle(func() style.Attr { return style.Hover(style.Background(w.pal.hover)) })).Label(locales.PrefsDismiss())
+			x.Children(func() {
+				ui.Icon(iconX).Style(style.FontSize(11), style.TextColor(w.pc(func(p *palette) style.Color { return p.faint })))
 			})
-		}
+		})
 	})
 }
 

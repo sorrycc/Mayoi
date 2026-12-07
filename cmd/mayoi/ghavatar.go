@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -146,15 +147,15 @@ func startGitHubAvatars() {
 // ghAvatar is the picture of login, size across, round: their initials on
 // a circle of their color while it comes, or if it cannot, which the
 // picture fades in over as it comes.
-func (a *app) ghAvatar(c *ui.Context, login, url string, size float32, now time.Time) ui.Element {
+func (a *app) ghAvatar(login, url string, size float32, now time.Time) ui.Element {
 	p := a.pal
 	bm, at := a.ghAvatarBitmap(url, now)
 	k := float32(1)
 	if since := now.Sub(at); bm != nil && since >= 0 && since < motionShow {
 		k = ui.EaseOut(float32(since) / float32(motionShow))
-		c.AnimationFrame()
+		animationFrame()
 	}
-	box := ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Label(login)
+	box := ui.Box().Style(s.Width(size), s.Height(size)).Style(s.NoShrink(true), s.Radius(size/2)).Label(login)
 	if bm == nil || k < 1 {
 		col := avatarColor(p, login)
 		box.Draw(func(pt *ui.Painter, b ui.Rect) {
@@ -166,11 +167,11 @@ func (a *app) ghAvatar(c *ui.Context, login, url string, size float32, now time.
 		// A hairline ring keeps a picture as light as what is behind it
 		// round.
 		box.Children(func() {
-			img := ui.Image(c, bm).Fit(ui.Cover).Size(size, size).Radius(size / 2)
-			ring := ui.Box(c).Absolute().Left(0).Top(0).Size(size, size).Radius(size/2).Border(1, p.text.Alpha(0.1))
+			img := ui.Image(bm).Fit(ui.Cover).Style(s.Width(size), s.Height(size)).Style(s.Radius(size / 2))
+			ring := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Radius(size/2), s.BorderWidth(1), s.BorderColor(p.text.Alpha(0.1))).Style(s.Width(size), s.Height(size))
 			if k < 1 {
-				img.Opacity(k)
-				ring.Opacity(k)
+				img.Style(ui.LiveOpacity(k))
+				ring.Style(ui.LiveOpacity(k))
 			}
 		})
 	}

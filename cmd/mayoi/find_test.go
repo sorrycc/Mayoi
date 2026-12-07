@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/locales"
@@ -21,13 +22,13 @@ func TestFindCountFits(t *testing.T) {
 		i18n.SetLocaleFunc(func() string { return loc })
 		m := locales.In(loc)
 		a := &app{}
-		ui.NewTester(func(c *ui.Context) {
-			w := a.findCountWidth(c)
+		ui.NewTester(func() {
+			w := a.findCountWidth()
 			for _, s := range []string{
 				m.FindCount(1, 5), m.FindCount(19999, 19999), m.FindCountMore(maxMatches, maxMatches),
 				m.FindInvalid(), m.FindNoResults(),
 			} {
-				if tw, _ := c.MeasureText(0, ui.Span{Text: s, Size: findCountSize}); tw > w {
+				if tw, _ := spanSize(ui.Span{Text: s, Style: style.FontSize(findCountSize)}); tw > w {
 					t.Errorf("%s: %q is %.1f wide, the count %.1f", loc, s, tw, w)
 				}
 			}

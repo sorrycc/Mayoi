@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,7 +25,7 @@ type mascot struct {
 	size func(cell float32) (w, h float32)
 	// draw paints it in the colors of pal, in r, centered, in cells of a
 	// width, in a pose, on bg.
-	draw func(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, bg ui.Color, p mascotPose)
+	draw func(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, bg s.Color, p mascotPose)
 }
 
 var (
@@ -190,21 +191,21 @@ func (a *app) mascotBusy() bool {
 // drawMascot paints m in r, centered, in cells of a width, on bg, with
 // its prop when props. still holds it standing, asking for no more
 // frames but the one that puts its prop down.
-func (a *app) drawMascot(pt *ui.Painter, m *mascot, r ui.Rect, cell float32, bg ui.Color, still, props bool) {
+func (a *app) drawMascot(pt *ui.Painter, m *mascot, r ui.Rect, cell float32, bg s.Color, still, props bool) {
 	busy := a.mascotBusy()
 	var p mascotPose
 	a.mascot.moving, a.mascot.hopping = !still, !still && busy
 	if !still {
 		var hold time.Duration
 		p, hold = poseAt(pt.Now(), busy)
-		pt.After(hold)
+		pt.RepaintAfter(hold)
 	}
 	if props {
 		var left time.Duration
 		p.prop, left = a.mascotPropAt(pt.Now())
 		a.mascot.prop = p.prop
 		if left > 0 {
-			pt.After(left)
+			pt.RepaintAfter(left)
 		}
 	}
 	p.level = wantedLevel(a.repository().changeCount())
@@ -213,7 +214,8 @@ func (a *app) drawMascot(pt *ui.Painter, m *mascot, r ui.Rect, cell float32, bg 
 
 // mascotStill reports whether the character holds still in the window
 // now.
-func (a *app) mascotStill(c *ui.Context) bool {
+func (a *app) mascotStill() bool {
+	c := ui.Current()
 	return a.blurred || c.Preferences().ReduceMotion
 }
 
@@ -229,24 +231,24 @@ func (a *app) mascotTip(m *mascot) string {
 }
 
 // statusMascot is the character at the start of the status bar.
-func (a *app) statusMascot(c *ui.Context, m *mascot) {
+func (a *app) statusMascot(m *mascot) {
 	const cell = 1
 	w, h := m.size(cell)
-	still := a.mascotStill(c)
+	still := a.mascotStill()
 	bg := a.pal.status
-	ui.Row(c.Key("status:mascot")).Size(w+12, statusBarH).Tooltip(a.mascotTip(m)).Draw(func(pt *ui.Painter, r ui.Rect) {
+	ui.Row().Key("status:mascot").Style(s.Width(w+12), s.Height(statusBarH)).Tooltip(a.mascotTip(m)).Draw(func(pt *ui.Painter, r ui.Rect) {
 		a.drawMascot(pt, m, ui.Rect{X: r.X + 6, Y: r.Y + (r.H-h)/2, W: w, H: h}, cell, bg, still, true)
 	})
 }
 
 // welcomeMascot is the character in the logo's place on the welcome
 // page.
-func (a *app) welcomeMascot(c *ui.Context, m *mascot) {
+func (a *app) welcomeMascot(m *mascot) {
 	const cell = 4
 	w, h := m.size(cell)
-	still := a.mascotStill(c)
+	still := a.mascotStill()
 	bg := a.pal.editor
-	ui.Row(c.Key("welcome:mascot")).Size(w, h).Tooltip(a.mascotTip(m)).Draw(func(pt *ui.Painter, r ui.Rect) {
+	ui.Row().Key("welcome:mascot").Style(s.Width(w), s.Height(h)).Tooltip(a.mascotTip(m)).Draw(func(pt *ui.Painter, r ui.Rect) {
 		a.drawMascot(pt, m, r, cell, bg, still, false)
 	})
 }

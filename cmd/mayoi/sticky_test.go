@@ -14,7 +14,6 @@ func f(
 	a int,
 ) {
 	if a > 0 {
-
 		g()
 	} else {
 		h()

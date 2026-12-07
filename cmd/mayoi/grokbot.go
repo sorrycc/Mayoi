@@ -1,6 +1,7 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,8 +17,8 @@ import (
 const grokBotSpan = 30
 
 var (
-	grokBotLight = ui.Hex("#f5f5f5")
-	grokBotDark  = ui.Hex("#1c1c1c")
+	grokBotLight = s.Hex("#f5f5f5")
+	grokBotDark  = s.Hex("#1c1c1c")
 )
 
 // grokBotSize is the size of the face drawn in cells of a width, with two
@@ -29,7 +30,7 @@ func grokBotSize(cell float32) (w, h float32) {
 
 // drawGrokBot paints the face in r, centered, in cells of a width, in a
 // pose, on bg.
-func drawGrokBot(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, bg ui.Color, p mascotPose) {
+func drawGrokBot(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, bg s.Color, p mascotPose) {
 	u := cell / 2
 	w, h := grokBotSize(cell)
 	x0, y0 := r.X+(r.W-w)/2, r.Y+(r.H-h)/2+2*cell*(1-p.lift)

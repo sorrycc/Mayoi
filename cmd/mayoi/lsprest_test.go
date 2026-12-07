@@ -11,6 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// ptOf is (x, y) as the point the Tester takes, so a call can pass the
+// two values a helper returns straight on: tt.MoveTo(ptOf(restAt(…))).
+func ptOf(x, y float32) ui.Point { return ui.Point{X: x, Y: y} }
+
 // restAt is where, in the window, the pointer rests on rune at of d: a
 // little into its glyph, halfway down its row.
 func restAt(t testing.TB, hs *harness, d *editor, at int) (float32, float32) {
@@ -34,7 +38,7 @@ func pastEnd(t testing.TB, hs *harness, d *editor, at int) (float32, float32) {
 // card to be asked for, and the answer to come.
 func rest(hs *harness, x, y float32) {
 	hs.t.Helper()
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	step(hs.tt)
 	hs.tt.Advance(hoverDwell)
 	hs.settle()
@@ -58,14 +62,14 @@ func TestRestHoverDwell(t *testing.T) {
 	asked := a.restAsked
 
 	x, y := restAt(t, hs, d, 10) // "one"
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	step(hs.tt)
 	hs.tt.Advance(hoverDwell - 60*time.Millisecond)
 	if a.restAsked != asked || a.hover != nil {
 		t.Fatal("asked before the pointer rested")
 	}
 	x2, _ := restAt(t, hs, d, 11)
-	hs.tt.Move(x2, y)
+	hs.tt.MoveTo(ui.Point{X: x2, Y: y})
 	step(hs.tt)
 	hs.tt.Advance(60 * time.Millisecond)
 	hs.settle()
@@ -87,13 +91,13 @@ func TestRestHoverDwell(t *testing.T) {
 
 	// To "use", which drops the card, then back to "one" before the pause.
 	ux, uy := restAt(t, hs, d, 1)
-	hs.tt.Move(ux, uy)
+	hs.tt.MoveTo(ui.Point{X: ux, Y: uy})
 	step(hs.tt)
 	if a.hover != nil {
 		t.Fatal("the card stayed as the pointer went to another name")
 	}
 	hs.tt.Advance(hoverDwell / 2)
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	step(hs.tt)
 	hs.tt.Advance(hoverDwell / 2)
 	if a.restAsked != asked+1 {
@@ -141,9 +145,9 @@ func TestRestHoverAnswerTooLate(t *testing.T) {
 		t.Helper()
 		// Moved, as what went on from a name asks again only then.
 		x, y := restAt(t, hs, d, 5) // "late"
-		hs.tt.Move(x+1, y)
+		hs.tt.MoveTo(ui.Point{X: x + 1, Y: y})
 		step(hs.tt)
-		hs.tt.Move(x, y)
+		hs.tt.MoveTo(ui.Point{X: x, Y: y})
 		step(hs.tt)
 		hs.tt.Advance(hoverDwell)
 		holdLate(hs)
@@ -168,7 +172,7 @@ func TestRestHoverAnswerTooLate(t *testing.T) {
 	}
 
 	ctx := ask()
-	hs.tt.Move(pastEnd(t, hs, d, 12))
+	hs.tt.MoveTo(ptOf(pastEnd(t, hs, d, 12)))
 	step(hs.tt)
 	gone("moved off the name", ctx)
 
@@ -179,7 +183,7 @@ func TestRestHoverAnswerTooLate(t *testing.T) {
 
 	ctx = ask()
 	x, y := restAt(t, hs, d, 5)
-	hs.tt.Scroll(x, y, 0, 60)
+	hs.tt.Scroll(ui.Point{X: x, Y: y}, 0, 60)
 	step(hs.tt)
 	gone("a scroll", ctx)
 	hs.scrollEditor(d, 0)
@@ -230,21 +234,21 @@ func TestRestHoverCard(t *testing.T) {
 	}
 	// Across the gap into the card, and down it.
 	r := h.rect
-	hs.tt.Move(x, r.Y+2)
+	hs.tt.MoveTo(ui.Point{X: x, Y: r.Y + 2})
 	step(hs.tt)
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	hs.tt.Move(cx, cy)
+	hs.tt.MoveTo(ui.Point{X: cx, Y: cy})
 	hs.settle()
 	if a.hover != h {
 		t.Fatal("the card went as the pointer went into it")
 	}
-	hs.tt.Scroll(cx, cy, 0, 120)
+	hs.tt.Scroll(ui.Point{X: cx, Y: cy}, 0, 120)
 	hs.settle()
 	if a.hover != h || h.scroll.Y <= 0 || d.vscroll.Y != 0 {
 		t.Fatalf("scrolled the card %v, the editor %v, card kept %v", h.scroll.Y, d.vscroll.Y, a.hover == h)
 	}
 	// Out of the card, onto lines past their end.
-	hs.tt.Move(r.X+r.W+60, cy)
+	hs.tt.MoveTo(ui.Point{X: r.X + r.W + 60, Y: cy})
 	step(hs.tt)
 	if a.hover != nil {
 		t.Fatal("the card stayed as the pointer left it")
@@ -293,7 +297,7 @@ func TestRestHoverGestures(t *testing.T) {
 	x, y := restAt(t, hs, d, 10)
 
 	// A pointer event carries the modifiers held, as the Tester's do not.
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	hs.tt.HoldModifiers(ui.Cmd)
 	step(hs.tt)
 	hs.tt.Advance(hoverDwell)
@@ -313,9 +317,9 @@ func TestRestHoverGestures(t *testing.T) {
 	still("after a drag")
 
 	// Moved first, past what the drag hushed, then a click that stays.
-	hs.tt.Move(ux, y)
+	hs.tt.MoveTo(ui.Point{X: ux, Y: y})
 	step(hs.tt)
-	hs.tt.ClickAt(x+1, y)
+	hs.tt.ClickAt(ui.Point{X: x + 1, Y: y})
 	hs.tt.Advance(hoverDwell)
 	hs.settle()
 	still("after a click")
@@ -371,7 +375,7 @@ func TestRestHoverGeometry(t *testing.T) {
 		for to < len(runes) && isWordRune(runes[to]) {
 			to++
 		}
-		hs.tt.Move(restAt(t, hs, d, i))
+		hs.tt.MoveTo(ptOf(restAt(t, hs, d, i)))
 		step(hs.tt)
 		step(hs.tt)
 		if r := a.rest; r.ed != d || r.word != [2]int{from, to} {
@@ -435,7 +439,7 @@ func TestRestHoverGeometry(t *testing.T) {
 	check("the left editor, without the keyboard", d, at("after", 0))
 
 	// Past a line's end, and in the gutter, none.
-	hs.tt.Move(pastEnd(t, hs, d, at("after = 1", 9)))
+	hs.tt.MoveTo(ptOf(pastEnd(t, hs, d, at("after = 1", 9))))
 	step(hs.tt)
 	if a.rest.ed != nil {
 		t.Fatal("found a name past the line's end")

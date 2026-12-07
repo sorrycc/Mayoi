@@ -244,8 +244,8 @@ func (c *cloud) info() syncInfo {
 
 // notify repaints the windows, which show how settings sync is.
 func (c *cloud) notify() {
-	for _, h := range c.m.wins {
-		h.f.win.Invalidate()
+	for range c.m.wins {
+		requestFrame()
 	}
 }
 

@@ -240,7 +240,7 @@ func TestLanguageChangeDiscardsPendingLSPAnswer(t *testing.T) {
 			if kind == "caret" {
 				a.showHover()
 			} else {
-				hs.tt.Move(restAt(t, hs, d, 1))
+				hs.tt.MoveTo(ptOf(restAt(t, hs, d, 1)))
 				step(hs.tt)
 				hs.tt.Advance(hoverDwell)
 			}

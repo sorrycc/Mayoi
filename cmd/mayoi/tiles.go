@@ -22,7 +22,7 @@ type tile struct {
 	// the others: a column's is the column's own.
 	weight float32
 	// view is where a group is, whose room its splitters share out.
-	view ui.Handle
+	view ui.Element
 }
 
 func (p *tile) share() float32 {

@@ -17,38 +17,38 @@ type commitTools struct {
 
 func (a *gitContext) commitToolsMenu(m *ui.Menu, cm git.Commit, head bool, action *func()) {
 	m.Separator()
-	if m.Item(locales.CommitCreatePatch()).Chosen() {
-		*action = func() { a.commitPatch(cm, true) }
-	}
-	if m.Item(locales.CommitCopyPatch()).Chosen() {
-		*action = func() { a.commitPatch(cm, false) }
-	}
+	m.Item(locales.CommitCreatePatch()).OnClick(func() {
+		a.post(func() { a.commitPatch(cm, true) })
+	})
+	m.Item(locales.CommitCopyPatch()).OnClick(func() {
+		a.post(func() { a.commitPatch(cm, false) })
+	})
 	m.Separator()
 	// HEAD compared with itself, or a commit with itself, has nothing to show.
-	if m.Item(locales.CommitCompareHeadToHere()).Disabled(head).Chosen() {
-		*action = func() { a.compareRevisions("HEAD", cm.Hash) }
-	}
-	if m.Item(locales.CommitCompareHereToHead()).Disabled(head).Chosen() {
-		*action = func() { a.compareRevisions(cm.Hash, "HEAD") }
-	}
+	m.Item(locales.CommitCompareHeadToHere()).Disabled(head).OnClick(func() {
+		a.post(func() { a.compareRevisions("HEAD", cm.Hash) })
+	})
+	m.Item(locales.CommitCompareHereToHead()).Disabled(head).OnClick(func() {
+		a.post(func() { a.compareRevisions(cm.Hash, "HEAD") })
+	})
 	if paths := a.git.historyPaths; len(paths) == 1 && a.fileOf(cm.Hash) != "" && !a.app.isDir(paths[0]) {
-		if m.Item(locales.CommitCompareWithLocal()).Chosen() {
-			*action = func() { a.compareWithLocal(cm, paths[0]) }
-		}
+		m.Item(locales.CommitCompareWithLocal()).OnClick(func() {
+			a.post(func() { a.compareWithLocal(cm, paths[0]) })
+		})
 	}
-	if m.Item(locales.CommitSelectForCompare()).Chosen() {
+	m.Item(locales.CommitSelectForCompare()).OnClick(func() {
 		a.app.commitTools = commitTools{repo: a.git.repo, selected: cm.Hash}
-	}
+	})
 	selected := a.app.commitTools
 	if selected.repo == a.git.repo && selected.selected != "" {
-		if m.Item(locales.CommitCompareWithSelected(git.ShortHash(selected.selected))).Disabled(selected.selected == cm.Hash).Chosen() {
-			*action = func() { a.compareRevisions(selected.selected, cm.Hash) }
-		}
+		m.Item(locales.CommitCompareWithSelected(git.ShortHash(selected.selected))).Disabled(selected.selected == cm.Hash).OnClick(func() {
+			a.post(func() { a.compareRevisions(selected.selected, cm.Hash) })
+		})
 	}
 	m.Separator()
-	if m.Item(locales.CommitOpenOnRemote()).Chosen() {
-		*action = func() { a.commitRemote(cm) }
-	}
+	m.Item(locales.CommitOpenOnRemote()).OnClick(func() {
+		a.post(func() { a.commitRemote(cm) })
+	})
 }
 
 // compareRevisions opens the changes from one commit to another in a

@@ -99,7 +99,7 @@ func featHarness(t *testing.T, dark bool, o featOpts) *harness {
 	if o.w == 0 {
 		o.w, o.h = featW, featH
 	}
-	tt := ui.NewTester(a.view, o.w, o.h)
+	tt := ui.NewTester(a.view, float32(o.w), float32(o.h))
 	tt.SetDark(dark)
 	tt.SetScale(2)
 	hs := &harness{t: t, a: a, h: h, tt: tt, root: root}
@@ -233,7 +233,7 @@ func TestFeatExplorer(t *testing.T) {
 		a := hs.a
 		a.openFile(hs.path("docs/ROADMAP.md"), true)
 		hs.settleGit()
-		hs.tt.Move(120, 400)
+		hs.tt.MoveTo(ui.Point{X: 120, Y: 400})
 		hs.settle()
 		hs.fshot("02-explorer", dark)
 	})
@@ -368,7 +368,7 @@ func TestFeatSourceControl(t *testing.T) {
 			for i, r := range v.rows {
 				if r.changed() && v.files[r.file].path == hs.path("cmd/mayoi/wrap.go") {
 					y := titleBarH + tabStripH + crumbsH + editorPadY + float32(v.tops[i])*a.font.lineH - v.scroll.Y + a.font.lineH/2
-					hs.tt.Move(a.window.SidebarWidth+400, y)
+					hs.tt.MoveTo(ui.Point{X: a.window.SidebarWidth + 400, Y: y})
 					break
 				}
 			}
@@ -379,7 +379,7 @@ func TestFeatSourceControl(t *testing.T) {
 		hs.settle()
 		hs.fshot("08-scm-diff-split", dark)
 		a.settings.ScmTree = true
-		hs.tt.Move(150, 300)
+		hs.tt.MoveTo(ui.Point{X: 150, Y: 300})
 		hs.settle()
 		hs.fshot("08-scm-tree", dark)
 		a.settings.ScmTree = false
@@ -658,7 +658,7 @@ func TestFeatProjectTabs(t *testing.T) {
 		hs[2].a.alert = "Bell from zsh"
 		hs[3].a.openFile(filepath.Join(dirs[3], "README.md"), true)
 		r, _ := tt.Find("website")
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		for range 40 {
 			step(tt)
 			time.Sleep(10 * time.Millisecond)
@@ -996,7 +996,7 @@ func TestFeatLivePreviewDetails(t *testing.T) {
 			hs.tt.HoldModifiers(ui.Cmd)
 			y = d.liveAt.Y + editorPadY + y + h/2 - d.vscroll.Y
 			for x := d.liveAt.X; x < d.liveAt.X+1000 && d.liveHover != link; x += 6 {
-				hs.tt.Move(x, y)
+				hs.tt.MoveTo(ui.Point{X: x, Y: y})
 				step(hs.tt)
 			}
 			hs.settle()

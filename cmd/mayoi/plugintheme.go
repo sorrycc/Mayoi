@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"mayoi/internal/highlight"
 	"mayoi/internal/keymap"
@@ -242,17 +242,17 @@ func loadPluginTheme(t pluginTheme, window bool) *palette {
 }
 
 // parseThemeColor reads #rgb, #rrggbb or #rrggbbaa.
-func parseThemeColor(s string) (ui.Color, bool) {
+func parseThemeColor(s string) (style.Color, bool) {
 	s = strings.TrimSpace(s)
 	if !strings.HasPrefix(s, "#") {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	h := s[1:]
 	switch len(h) {
 	case 3, 6:
-		return ui.Hex(s), true
+		return style.Hex(s), true
 	case 8:
-		c := ui.Hex("#" + h[:6])
+		c := style.Hex("#" + h[:6])
 		var a int
 		for _, r := range h[6:] {
 			a <<= 4
@@ -267,12 +267,12 @@ func parseThemeColor(s string) (ui.Color, bool) {
 		}
 		return c.Alpha(float32(a) / 255), true
 	}
-	return ui.Color{}, false
+	return style.Color{}, false
 }
 
 // themeField is the color of a palette a theme file names, as "editor",
 // nil for a name it does not have.
-func themeField(p *palette, name string) *ui.Color {
+func themeField(p *palette, name string) *style.Color {
 	switch name {
 	case "editor":
 		return &p.editor

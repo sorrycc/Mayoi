@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/agents"
@@ -58,9 +60,13 @@ type sessionsState struct {
 	// archived shows the sessions archived, which the list leaves out
 	// otherwise.
 	archived bool
-	input    ui.Handle
-	list     ui.ListState
+	input    ui.Element
+	list     listState
 	row      int
+	// frameRows are the rows the frame shows, and queryKeys tells the
+	// query has the keyboard.
+	frameRows []sessionLine
+	queryKeys bool
 	// rowKey is the key of the session chosen, which the choice stays on
 	// as the sessions are read again and move.
 	rowKey string
@@ -68,7 +74,7 @@ type sessionsState struct {
 	// keys, none for the session chosen alone; anchor is the one Shift
 	// chooses from, and cursor the choice they were chosen with, which,
 	// moved otherwise, lets them go.
-	selection      ui.Selection[string]
+	selection      keySet[string]
 	anchor, cursor string
 	// glide is the choice's background on its way from the row it was on,
 	// and listH how tall the list was, a page for Page Up and Page Down.
@@ -788,16 +794,17 @@ func (st *sessionsState) lineShown(l sessionLine, now time.Time) float32 {
 // openShut has the row of line l open as far as it shows at now, of
 // height h: it fades, and grows or shrinks to its height, which moves
 // the rows under it along; with less motion, it only fades.
-func (a *app) openShut(c *ui.Context, row ui.Element, l sessionLine, h float32, now time.Time) {
+func (a *app) openShut(row ui.Element, l sessionLine, h float32, now time.Time) {
+	c := ui.Current()
 	k := a.sessions.lineShown(l, now)
 	if k >= 1 {
 		return
 	}
-	row.Opacity(k)
+	row.Style(ui.LiveOpacity(k))
 	if !c.Preferences().ReduceMotion {
-		row.Height(h * k).ClipY()
+		row.Style(style.Height(h * k)).Style(style.Overflow(style.ClipY))
 	}
-	c.AnimationFrame()
+	animationFrame()
 }
 
 // sessionKeys moves the choice among rows by the keys shortcut reports:
@@ -971,169 +978,76 @@ func (st *sessionsState) noteChoice(lines []sessionLine) {
 
 // sessionsView is the Sessions view: the query, which folders, and the
 // sessions.
-func (a *app) sessionsView(c *ui.Context) {
-	p := a.pal
+func (a *app) sessionsView() {
+	c := ui.Current()
 	st := &a.sessions
 	a.readSessions()
 	if !st.loaded {
-		ui.Progress(c.Key("sessions-activity"), -1).Height(2).Radius(0).Label(locales.SessionsReading())
+		ui.ProgressBar(-1).Key("sessions-activity").Style(style.Height(2), style.Radius(0)).Label(locales.SessionsReading())
 	} else {
-		ui.Box(c.Key("sessions-activity")).Height(2)
+		ui.Box().Key("sessions-activity").Style(style.Height(2))
 	}
 	now := c.Now()
 	rows := a.keepChoice(a.sessionLines(a.sessionRows(), now), now)
+	st.frameRows = rows
 	a.sessionLooks()
-	queryKeys := false
-	ui.Column(c).Padding(0, 12, 6, 12).Gap(6).Children(func() {
-		in := a.searchField(c, "sessions-query", &st.query, locales.SessionsFind(), &st.input, nil)
-		queryKeys = in.Focused()
-		in.OnTextKey(func(k ui.TextKey) bool {
-			if (k.Key != ui.KeyHome && k.Key != ui.KeyEnd) || k.Mods != endsMods() {
-				return false
-			}
-			st.endKey = k.Key
-			a.invalidate()
-			return true
+	ui.Column().Style(style.Padding(0, 12, 6, 12), style.Gap(6)).Children(func() {
+		in := a.searchField("sessions-query", &st.query, locales.SessionsFind(), &st.input, nil, func(in *ui.TextInputElement) {
+			in.OnTextKey(func(k ui.TextKey) bool {
+				if (k.Key != ui.KeyHome && k.Key != ui.KeyEnd) || k.Mods != endsMods() {
+					return false
+				}
+				st.endKey = k.Key
+				a.sessionKeys(st.frameRows, func(ui.Modifiers, ui.Key) bool { return false }, true)
+				a.invalidate()
+				return true
+			})
+			in.OnChange(func() { st.row, st.rowKey, st.reveal = 0, "", "" })
+			in.OnSubmit(func() {
+				if rows := st.frameRows; len(rows) > 0 {
+					if i := sessionAt(rows, st.row); i >= 0 {
+						a.resumeSession(rows[i].s)
+					}
+				}
+			})
+			// Up and Down, Page Up and Page Down, and Home and End move
+			// the choice, as in Quick Open, with the keyboard left in the
+			// query.
+			in.OnKey(func(ev ui.KeyEvent) bool {
+				if !sessionMoveKey(ev) {
+					return false
+				}
+				a.sessionKeys(st.frameRows, keyIs(ev), true)
+				a.invalidate()
+				return true
+			})
 		})
-		if in.Changed() {
-			st.row, st.rowKey, st.reveal = 0, "", ""
-		}
-		if in.Submitted() && len(rows) > 0 {
-			if i := sessionAt(rows, st.row); i >= 0 {
-				a.resumeSession(rows[i].s)
-			}
-		}
-		// Up and Down, Page Up and Page Down, and Home and End move the
-		// choice, as in Quick Open, with the keyboard left in the query.
-		a.sessionKeys(rows, in.Shortcut, true)
+		st.queryKeys = in.Focused()
 		if a.root != "" {
-			ui.Segmented(c.Key("sessions-scope"), &st.all, locales.SessionsThisProject(), locales.SessionsAllProjects())
+			ui.Keep(fmt.Sprintf("sessions-scope-%p", st), func() ui.Element {
+				return ui.Segmented(bound(&st.all), locales.SessionsThisProject(), locales.SessionsAllProjects()).Key("sessions-scope")
+			})
 		}
 	})
 	if !st.loaded {
-		a.sessionsSkeleton(c)
+		a.sessionsSkeleton()
 		return
 	}
 	if len(rows) == 0 {
-		a.sessionsEmpty(c)
+		a.sessionsEmpty()
 		return
 	}
 	if st.skeleton {
 		// The rows take the place of their shapes, and fade in over them.
 		st.skeleton, st.shownAt = false, now
 	}
-	st.list.Selected = &st.row
-	st.list.Header = func(i int) bool { return i < len(rows) && rows[i].head }
-	st.list.Key = func(i int) any {
-		if i >= len(rows) {
-			return i
-		}
-		return rows[i].key()
-	}
-	st.list.Label = func(i int) string {
-		if i >= len(rows) || rows[i].head {
-			return ""
-		}
-		return rows[i].s.Label()
-	}
-	base := c.Theme()
-	quiet := *base
-	// The rows paint their hover themselves, to fade it with their
-	// buttons, and the choice, to glide it between them.
-	quiet.Accent, quiet.AccentText, quiet.SurfaceHover = ui.Color{}, p.text, ui.Color{}
-	c.SetTheme(&quiet)
-	var action func()
-	pre := st.row
-	// Page Up and Page Down only scroll a list of macOS, and elsewhere put
-	// its choice at the edge of what shows, under the pinned head at the
-	// top; here they move the choice by a page, as from the query. They
-	// are taken as the first row builds, before the list moves by them.
-	var up, down, paged bool
-	out := ui.List(c.Key("sessions"), &st.list, len(rows), func(i int) {
-		if !paged {
-			paged = true
-			up, down = st.list.Shortcut(c, 0, ui.KeyPageUp), st.list.Shortcut(c, 0, ui.KeyPageDown)
-		}
-		a.skipGone(rows, pre)
-		if r := rows[i]; r.head {
-			a.sessionsHead(c, r, now)
-		} else {
-			// The chosen row shows its buttons while the list has the
-			// keyboard, as the keys that run them do.
-			var choice *sessionChoice
-			if i == st.row {
-				listKeys := st.list.FocusWithin(c)
-				loose := st.selection.Len() > 0 && !st.selection.Has(r.key())
-				choice = &sessionChoice{keyed: listKeys, held: listKeys || queryKeys, loose: loose}
-				choice.y, choice.there = a.glideTo(rows, i, now, c.Preferences().ReduceMotion)
-			}
-			row := a.sessionRow(c, r, now, choice, &action)
-			if choice != nil {
-				st.choiceHovered = row.Hovered()
-			}
-			// Taking the drag of its transcript, the row takes the clicks
-			// from the list too: one chooses it, two resume it.
-			// One click on a session open in a terminal shows that
-			// terminal, in its project.
-			o, open := st.open[liveKey(r.s.Harness, r.s.ID)]
-			switch double, clicked := row.DoubleClicked(), row.Clicked(); {
-			case action != nil:
-			case double:
-				action = func() { a.resumeSession(r.s) }
-			case clicked && open && row.ClickModifiers() == 0:
-				a.selectSessionRow(rows, i, 0)
-				action = func() {
-					if !a.showOpen(o, r.s.Key()) {
-						a.resumeSession(r.s)
-					}
-				}
-			case clicked:
-				a.selectSessionRow(rows, i, row.ClickModifiers())
-				st.list.Focus(c)
-			}
-		}
-	}).Grow(1).Padding(0, 6, 8, 6).Gap(sessionRowGap).FocusRing(false) // the choice rings itself
-	st.listH = out.Bounds().H
-	if up || down {
-		a.sessionKeys(rows, func(m ui.Modifiers, k ui.Key) bool {
-			return m == 0 && (k == ui.KeyPageUp && up || k == ui.KeyPageDown && down)
-		}, false)
-	}
-	a.skipGone(rows, pre)
-	if st.row != pre && !st.choiceHovered {
-		// The keys of the list moved it: the row past it shows too.
-		st.showChoice(rows, cmp.Compare(st.row, pre))
-	}
-	// Shift with Up, Down, Home and End chooses the sessions from the
-	// anchor to the row it moves to.
-	for _, k := range []ui.Key{ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd} {
-		if !out.Shortcut(ui.Shift, k) {
-			continue
-		}
-		to, d := sessionStep(rows, st.row, 1), 1
-		switch k {
-		case ui.KeyUp:
-			to, d = sessionStep(rows, st.row, -1), -1
-		case ui.KeyHome:
-			to, d = sessionAt(rows, 0), -1
-		case ui.KeyEnd:
-			to, d = sessionStep(rows, len(rows), -1), 1
-		}
-		a.selectSessionRow(rows, to, ui.Shift)
-		st.showChoice(rows, d)
-	}
+	ui.Keep(fmt.Sprintf("sessions-list-%p", st), a.sessionsList)
+	st.listH = st.list.el.Bounds().H
+	a.skipGone(rows, st.row)
 	if st.row >= 0 && st.row < len(rows) {
 		// The list's keys and clicks move the choice after its rows are
 		// built: it glides from the next frame on.
 		a.glideTo(rows, st.row, now, c.Preferences().ReduceMotion)
-	}
-	if since := now.Sub(st.shownAt); since < motionShow {
-		out.Opacity(ui.EaseOut(float32(since) / float32(motionShow)))
-		c.AnimationFrame()
-	}
-	c.SetTheme(base)
-	if out.Changed() {
-		st.noteChoice(rows)
 	}
 	if n := st.selection.Len(); n > 0 {
 		st.keepSelection(rows)
@@ -1141,36 +1055,172 @@ func (a *app) sessionsView(c *ui.Context) {
 			a.invalidate()
 		}
 	}
-	// Delete and Backspace archive the sessions chosen, or bring them back
-	// of those archived, as the row's menu does.
-	if (st.list.Shortcut(c, 0, ui.KeyBackspace) || st.list.Shortcut(c, 0, ui.KeyDelete)) &&
-		st.row >= 0 && st.row < len(rows) && rows[st.row].session() && action == nil {
-		picked := st.pickedSessions(rows, rows[st.row])
-		action = func() { a.archiveSessions(picked, st.archived) }
+}
+
+// sessionMoveKey reports whether ev is a key that moves the choice of the
+// sessions from the query: Up and Down, Page Up and Page Down.
+func sessionMoveKey(ev ui.KeyEvent) bool {
+	switch ev.Key {
+	case ui.KeyUp, ui.KeyDown, ui.KeyPageUp, ui.KeyPageDown:
+		return ev.Mods == 0
 	}
-	if st.list.Shortcut(c, 0, ui.KeyEscape) {
-		// The sessions chosen go first, then the keyboard.
-		if st.selection.Len() > 0 {
-			st.selection.Clear()
-		} else {
-			st.input.Focus()
+	return false
+}
+
+// sessionsList is the list of the sessions, made once: each row shows
+// what the frame has of it.
+func (a *app) sessionsList() ui.Element {
+	st := &a.sessions
+	rowOf := func(key string) (sessionLine, int, bool) {
+		for i, r := range st.frameRows {
+			if r.key() == key {
+				return r, i, true
+			}
 		}
+		return sessionLine{}, -1, false
 	}
-	// Copy of the Edit menu, which takes ⌘C, copies the transcripts of the
-	// sessions chosen while the list has the keyboard, as a drag of them
-	// does, and
-	// Select All, which takes ⌘A, chooses every session.
-	out.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputCommand {
+	sel := ui.NewSignal("")
+	ui.Effect(func() {
+		tick()
+		want := ""
+		if rows := st.frameRows; st.row >= 0 && st.row < len(rows) {
+			want = rows[st.row].key()
+		}
+		if want != sel.Peek() {
+			sel.Set(want)
+		}
+	})
+	ui.Watch(sel.Get, func(key, _ string) {
+		_, i, ok := rowOf(key)
+		if !ok || i == st.row {
+			return
+		}
+		pre := st.row
+		st.row = i
+		rows := st.frameRows
+		a.skipGone(rows, pre)
+		if !st.choiceHovered {
+			// The keys of the list moved it: the row past it shows too.
+			st.showChoice(rows, cmp.Compare(st.row, pre))
+		}
+		st.noteChoice(rows)
+		a.invalidate()
+	})
+	// The rows paint their hover themselves, to fade it with their
+	// buttons, and the choice, to glide it between them.
+	themed := ui.Themed(func() *ui.Theme {
+		tick()
+		t := *ui.Current().Theme()
+		t.Accent, t.AccentText, t.SurfaceHover = style.Transparent, a.pal.text, style.Transparent
+		return &t
+	}).Style(style.Background(style.Transparent), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Direction(style.Vertical))
+	themed.Children(func() {
+		list := ui.List(follow(func() []sessionLine { return st.frameRows }), sessionLine.key, func(r sessionLine, _ ui.ListRow) {
+			key := r.key()
+			live(func() { a.sessionListRow(rowOf(key)) })
+		}).Header(func(r sessionLine) bool { return r.head }).
+			RowLabel(func(r sessionLine) string {
+				if r.head {
+					return ""
+				}
+				return r.s.Label()
+			}).
+			Select(sel).
+			Style(style.Grow(1), style.Padding(0, 6, 8, 6), style.Gap(sessionRowGap), frameStyle(func() style.Attr {
+				if since := ui.Current().Now().Sub(st.shownAt); since < motionShow {
+					animationFrame()
+					return style.Opacity(ui.EaseOut(float32(since) / float32(motionShow)))
+				}
+				return style.Attr{}
+			}))
+		list.Key("sessions").FocusRing(false) // the choice rings itself
+		st.list.bind(list, list.Element)
+		list.OnInput(func(ev ui.InputEvent) bool {
+			if a.sessionsListInput(ev) {
+				a.invalidate()
+				return true
+			}
 			return false
+		})
+	})
+	return themed
+}
+
+// sessionListRow is the row of the list r, the i-th, while ok.
+func (a *app) sessionListRow(r sessionLine, i int, ok bool) {
+	st := &a.sessions
+	if !ok {
+		return
+	}
+	c := ui.Current()
+	now := c.Now()
+	rows := st.frameRows
+	if r.head {
+		a.sessionsHead(r, now)
+		return
+	}
+	// The chosen row shows its buttons while the list has the keyboard,
+	// as the keys that run them do.
+	var choice *sessionChoice
+	if i == st.row {
+		listKeys := st.list.FocusWithin()
+		loose := st.selection.Len() > 0 && !st.selection.Has(r.key())
+		choice = &sessionChoice{keyed: listKeys, held: listKeys || st.queryKeys, loose: loose}
+		choice.y, choice.there = a.glideTo(rows, i, now, c.Preferences().ReduceMotion)
+	}
+	var action func()
+	row := a.sessionRow(r, now, choice, &action)
+	key := fmt.Sprintf("session-%p-%s", st, r.key())
+	if choice != nil {
+		st.choiceHovered = hovered(row, key)
+	}
+	// Taking the drag of its transcript, the row takes the clicks from
+	// the list too: one chooses it, two resume it. One click on a session
+	// open in a terminal shows that terminal, in its project.
+	row.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+			a.post(func() { a.resumeSession(r.s) })
 		}
+	})
+	row.OnClick(func() {
+		rows := st.frameRows
+		i := slices.IndexFunc(rows, func(x sessionLine) bool { return x.key() == r.key() })
+		mods := ui.Current().Modifiers()
+		if o, open := st.open[liveKey(r.s.Harness, r.s.ID)]; open && mods == 0 {
+			a.selectSessionRow(rows, i, 0)
+			a.post(func() {
+				if !a.showOpen(o, r.s.Key()) {
+					a.resumeSession(r.s)
+				}
+			})
+			return
+		}
+		a.selectSessionRow(rows, i, mods)
+		st.list.Focus()
+		a.invalidate()
+	})
+}
+
+// sessionsListInput takes the keys of the list of the sessions, and
+// reports whether it did: Page Up and Page Down move the choice by a page;
+// Shift with Up, Down, Home and End chooses the sessions from the anchor
+// to the row it moves to; Delete and Backspace archive the sessions
+// chosen, or bring them back of those archived, as the row's menu does;
+// Escape lets the sessions chosen go, then the keyboard; Enter resumes the
+// session chosen; and Copy and Select All of the Edit menu, which take ⌘C
+// and ⌘A, copy the transcripts of the sessions chosen, as a drag of them
+// does, and choose every session.
+func (a *app) sessionsListInput(ev ui.InputEvent) bool {
+	st := &a.sessions
+	rows := st.frameRows
+	in := st.row >= 0 && st.row < len(rows)
+	if ev.Kind == ui.InputCommand {
 		switch ev.Text {
 		case "selectAll":
 			a.selectAllSessions(rows)
-			a.invalidate()
 			return true
 		case "copy":
-			if st.row < 0 || st.row >= len(rows) || !rows[st.row].session() {
+			if !in || !rows[st.row].session() {
 				return false
 			}
 			paths := transcriptsOf(st.pickedSessions(rows, rows[st.row]))
@@ -1181,14 +1231,45 @@ func (a *app) sessionsView(c *ui.Context) {
 			return true
 		}
 		return false
-	})
-	if action != nil {
-		action()
 	}
-	if out.Submitted() && st.row >= 0 && st.row < len(rows) && rows[st.row].session() {
-		// Enter, or a double click.
+	if ev.Kind != ui.InputKeyDown {
+		return false
+	}
+	switch {
+	case ev.Mods == 0 && (ev.Key == ui.KeyPageUp || ev.Key == ui.KeyPageDown):
+		// Page Up and Page Down only scroll a list of macOS, and
+		// elsewhere put its choice at the edge of what shows, under the
+		// pinned head at the top; here they move the choice by a page, as
+		// from the query.
+		a.sessionKeys(rows, keyIs(ui.KeyEvent{Key: ev.Key, Mods: ev.Mods}), false)
+	case ev.Mods == ui.Shift && (ev.Key == ui.KeyUp || ev.Key == ui.KeyDown || ev.Key == ui.KeyHome || ev.Key == ui.KeyEnd):
+		to, d := sessionStep(rows, st.row, 1), 1
+		switch ev.Key {
+		case ui.KeyUp:
+			to, d = sessionStep(rows, st.row, -1), -1
+		case ui.KeyHome:
+			to, d = sessionAt(rows, 0), -1
+		case ui.KeyEnd:
+			to, d = sessionStep(rows, len(rows), -1), 1
+		}
+		a.selectSessionRow(rows, to, ui.Shift)
+		st.showChoice(rows, d)
+	case ev.Mods == 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete) && in && rows[st.row].session():
+		picked := st.pickedSessions(rows, rows[st.row])
+		a.post(func() { a.archiveSessions(picked, st.archived) })
+	case ev.Mods == 0 && ev.Key == ui.KeyEscape:
+		// The sessions chosen go first, then the keyboard.
+		if st.selection.Len() > 0 {
+			st.selection.Clear()
+		} else {
+			st.input.Focus()
+		}
+	case ev.Mods == 0 && ev.Key == ui.KeyEnter && in && rows[st.row].session():
 		a.resumeSession(rows[st.row].s)
+	default:
+		return false
 	}
+	return true
 }
 
 // sessionsHeadH is the height of the head of a day, and sessionRowH of a
@@ -1210,16 +1291,15 @@ const (
 // sessionsHead heads the sessions of a day, with how many there are. It
 // stays at the top as they scroll under it, and comes and goes with the
 // day's rows, as a reading brings the first or drops the last.
-func (a *app) sessionsHead(c *ui.Context, r sessionLine, now time.Time) {
+func (a *app) sessionsHead(r sessionLine, now time.Time) {
 	p := a.pal
-	head := ui.Row(c).Grow(1).Height(sessionsHeadH).Padding(4, 6, 0, 6).AlignItems(ui.Center).Gap(6).Background(p.chrome)
-	a.openShut(c, head, r, sessionsHeadH, now)
+	head := ui.Row().Style(style.Grow(1), style.Height(sessionsHeadH), style.Padding(4, 6, 0, 6), style.Align(style.Center), style.Gap(6), style.Background(p.chrome))
+	a.openShut(head, r, sessionsHeadH, now)
 	head.Children(func() {
 		size, spacing := p.titleLook(10.5, 0.4)
-		ui.Text(c, p.title(r.day.name())).FontSize(size).FontWeight(600).LetterSpacing(spacing).
-			TextColor(p.muted).SingleLine().Shrink(1)
-		ui.Spacer(c)
-		ui.Text(c, strconv.Itoa(r.count)).FontSize(10.5).FontFeatures("tnum").TextColor(p.faint).SingleLine().Shrink(0).
+		ui.Text(p.title(r.day.name())).Style(style.FontSize(size), style.FontWeight(600), style.LetterSpacing(spacing), style.TextColor(p.muted), style.SingleLine(true), style.Shrink(1))
+		ui.Spacer()
+		ui.Text(strconv.Itoa(r.count)).Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(p.faint), style.SingleLine(true), style.NoShrink(true)).
 			ContentTransition(ui.ContentTransition{Numeric: true})
 	})
 }
@@ -1227,22 +1307,22 @@ func (a *app) sessionsHead(c *ui.Context, r sessionLine, now time.Time) {
 // sessionsSkeleton is what the view shows while it reads the sessions
 // the first time: the shapes of rows, where the rows will be, so that
 // nothing moves as they come.
-func (a *app) sessionsSkeleton(c *ui.Context) {
+func (a *app) sessionsSkeleton() {
 	p := a.pal
 	a.sessions.skeleton = true
 	bar := p.text.Alpha(0.07)
-	ui.Column(c.Key("sessions-skeleton")).Padding(0, 6, 8, 6).Gap(sessionRowGap).Grow(1).Children(func() {
-		ui.Row(c).Height(sessionsHeadH).Padding(4, 6, 0, 6).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(44, 7).Radius(3.5).Background(bar)
+	ui.Column().Key("sessions-skeleton").Style(style.Padding(0, 6, 8, 6), style.Gap(sessionRowGap), style.Grow(1)).Children(func() {
+		ui.Row().Style(style.Height(sessionsHeadH), style.Padding(4, 6, 0, 6), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(44), style.Height(7)).Style(style.Radius(3.5), style.Background(bar))
 		})
 		for i, w := range []float32{0.78, 0.6, 0.86, 0.52, 0.7} {
-			ui.Row(c.Key(i)).Height(sessionRowH).Padding(0, 6, 0, 6).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Gap(7).Children(func() {
-					ui.Box(c).WidthPercent(w * 100).Height(8).Radius(4).Background(bar)
-					ui.Row(c).Children(func() {
-						ui.Box(c).Size(70, 6).Radius(3).Background(bar)
-						ui.Spacer(c)
-						ui.Box(c).Size(36, 6).Radius(3).Background(bar)
+			ui.Row().Key(i).Style(style.Height(sessionRowH), style.Padding(0, 6, 0, 6), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Gap(7)).Children(func() {
+					ui.Box().Style(style.Width(style.Percent(w*100)), style.Height(8), style.Radius(4), style.Background(bar))
+					ui.Row().Children(func() {
+						ui.Box().Style(style.Width(70), style.Height(6)).Style(style.Radius(3), style.Background(bar))
+						ui.Spacer()
+						ui.Box().Style(style.Width(36), style.Height(6)).Style(style.Radius(3), style.Background(bar))
 					})
 				})
 			})
@@ -1253,11 +1333,11 @@ func (a *app) sessionsSkeleton(c *ui.Context) {
 // sessionsEmpty is what the view shows with no session to show: that
 // none matches the query, or that there are none, and which agents' it
 // lists.
-func (a *app) sessionsEmpty(c *ui.Context) {
+func (a *app) sessionsEmpty() {
 	p := a.pal
 	st := &a.sessions
 	if st.query != "" {
-		ui.Text(c, locales.SessionsNoMatch()).FontSize(12).TextColor(p.muted).Padding(10, 18, 0, 18)
+		ui.Text(locales.SessionsNoMatch()).Style(style.FontSize(12), style.TextColor(p.muted), style.Padding(10, 18, 0, 18))
 		return
 	}
 	msg, hint, icon := locales.SessionsNone(), locales.SessionsHint(), iconClock
@@ -1267,12 +1347,12 @@ func (a *app) sessionsEmpty(c *ui.Context) {
 	case st.all == 1 || a.root == "":
 		msg = locales.SessionsNoneAll()
 	}
-	ui.Column(c.Key("sessions-empty")).Padding(28, 20, 8, 20).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		popUp(ui.Box(c.Key("badge")).Size(44, 44).Radius(22).Background(p.text.Alpha(0.06)).Justify(ui.Center).AlignItems(ui.Center)).Children(func() {
-			ui.Icon(c, icon).FontSize(20).TextColor(p.muted)
+	ui.Column().Key("sessions-empty").Style(style.Padding(28, 20, 8, 20), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		popUp(ui.Box().Key("badge").Style(style.Width(44), style.Height(44)).Style(style.Radius(22), style.Background(p.text.Alpha(0.06)), style.Justify(style.Center), style.Align(style.Center))).Children(func() {
+			ui.Icon(icon).Style(style.FontSize(20), style.TextColor(p.muted))
 		})
-		ui.Text(c, msg).FontSize(13).FontWeight(600).TextColor(p.text).TextAlign(ui.Center).Margin(4, 0, 0, 0)
-		ui.Text(c, hint).FontSize(12).TextColor(p.muted).TextAlign(ui.Center).LineHeight(1.45)
+		ui.Text(msg).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(p.text), style.TextAlign(style.Center), style.Margin(4, 0, 0, 0))
+		ui.Text(hint).Style(style.FontSize(12), style.TextColor(p.muted), style.TextAlign(style.Center), style.LineHeight(1.45))
 	})
 }
 
@@ -1290,7 +1370,8 @@ func (a *app) sessionsEmpty(c *ui.Context) {
 // place, and the rows under it slide down; one a reading dropped fades out
 // as it closes its place, and they slide up. It drags the file of its
 // transcript while there is one.
-func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *sessionChoice, action *func()) ui.Element {
+func (a *app) sessionRow(l sessionLine, now time.Time, choice *sessionChoice, action *func()) ui.Element {
+	c := ui.Current()
 	p := a.pal
 	st := &a.sessions
 	s := l.s
@@ -1302,8 +1383,8 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 	if look.why != nil {
 		h += sessionWhyH
 	}
-	row := ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Height(h).Padding(0, 6, 0, 6).Tooltip(look.tip)
-	a.openShut(c, row, l, h, now)
+	row := ui.Row().Style(style.Grow(1), style.Gap(8), style.Align(style.Center), style.Height(h), style.Padding(0, 6, 0, 6)).Tooltip(look.tip)
+	a.openShut(row, l, h, now)
 	chosen, keyed := choice != nil, choice != nil && choice.keyed
 	// Of several chosen, those but the choice show the background of the
 	// choice too, without its ring.
@@ -1313,7 +1394,8 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 	// come with the choice the keys move, as it glides in. A row that goes
 	// shows none.
 	going := !l.gone.IsZero()
-	reveal := row.Animate("reveal", unit(row.Hovered() && !going), motionHover)
+	rowKey := fmt.Sprintf("session-%p-%s", st, l.key())
+	reveal := animate(rowKey+"-reveal", unit(hovered(row, rowKey) && !going), motionHover)
 	if keyed {
 		// As the choice comes, with it.
 		reveal = max(reveal, choice.there)
@@ -1322,37 +1404,37 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 		if going {
 			return
 		}
-		if m.Item(locales.SessionsResume()).Shortcut(0, ui.KeyEnter).Chosen() {
-			*action = func() { a.resumeSession(s) }
-		}
+		m.Item(locales.SessionsResume()).Shortcut(0, ui.KeyEnter).OnClick(func() {
+			a.post(func() { a.resumeSession(s) })
+		})
 		m.Separator()
-		if m.Item(locales.SessionsCopyCommand()).Chosen() {
+		m.Item(locales.SessionsCopyCommand()).OnClick(func() {
 			cmd := a.agentEnv().ResumeCommand(s)
-			*action = func() { a.copyText(cmd) }
-		}
+			a.post(func() { a.copyText(cmd) })
+		})
 		// Of several sessions chosen, the menu of one copies their IDs.
 		ids := st.pickedSessions(st.shown, l)
 		label := locales.SessionsCopyID()
 		if len(ids) > 1 {
 			label = locales.SessionsCopyIDs(len(ids))
 		}
-		if m.Item(label).Chosen() {
-			*action = func() { a.copySessionIDs(ids) }
-		}
+		m.Item(label).OnClick(func() {
+			a.post(func() { a.copySessionIDs(ids) })
+		})
 		// What was said in it, of an agent that keeps it in a file, and of
 		// several chosen, in theirs, as a drag of the row offers them.
 		m.Separator()
 		none := !isFile(s.Transcript)
 		paths := transcriptsOf(ids)
-		if m.Item(locales.SessionsCopyTranscript()).Shortcut(ui.Cmd, ui.KeyC).Disabled(len(paths) == 0).Chosen() {
-			*action = func() { a.copyTranscripts(paths) }
-		}
-		if m.Item(locales.SessionsOpenTranscript()).Disabled(none).Chosen() {
-			*action = func() { a.openFile(s.Transcript, true) }
-		}
-		if m.Item(revealLabel()).Disabled(none).Chosen() {
-			*action = func() { a.host.reveal(s.Transcript) }
-		}
+		m.Item(locales.SessionsCopyTranscript()).Shortcut(ui.Cmd, ui.KeyC).Disabled(len(paths) == 0).OnClick(func() {
+			a.post(func() { a.copyTranscripts(paths) })
+		})
+		m.Item(locales.SessionsOpenTranscript()).Disabled(none).OnClick(func() {
+			a.post(func() { a.openFile(s.Transcript, true) })
+		})
+		m.Item(revealLabel()).Disabled(none).OnClick(func() {
+			a.post(func() { a.host.reveal(s.Transcript) })
+		})
 		// Archive, or Restore of those archived, of the sessions chosen
 		// with it too.
 		m.Separator()
@@ -1365,10 +1447,10 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 		case len(ids) > 1:
 			label = locales.SessionsArchiveN(len(ids))
 		}
-		if m.Item(label).Shortcut(0, ui.KeyBackspace).Chosen() {
+		m.Item(label).Shortcut(0, ui.KeyBackspace).OnClick(func() {
 			restore := st.archived
-			*action = func() { a.archiveSessions(ids, restore) }
-		}
+			a.post(func() { a.archiveSessions(ids, restore) })
+		})
 	})
 	if !going && isFile(s.Transcript) {
 		f := &fileDrag{path: s.Transcript}
@@ -1388,25 +1470,25 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 		a.dragFile(row, f)
 	}
 	row.Children(func() {
-		var mark ui.Color
+		var mark style.Color
 		if chosen {
-			mark = a.choiceMark(c, choice, h)
+			mark = a.choiceMark(choice, h)
 		}
 		if picked {
-			ui.Box(c.Key("picked")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(6).Background(p.active)
+			ui.Box().Key("picked").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.Radius(6), style.Background(p.active))
 		}
 		if !chosen && reveal > 0 {
 			// The hover, under the rest, in step with the buttons: it never
 			// leaves them over a row gone plain, nor the other way round.
-			ui.Box(c.Key("hover")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(6).Background(p.hover).Opacity(reveal)
+			ui.Box().Key("hover").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.Radius(6), style.Background(p.hover), style.Opacity(reveal))
 		}
 		// The dot's place is kept for a session that runs in none, so
 		// that rows don't move as one starts or stops.
-		dot := ui.Box(c.Key("dot")).Size(7, 7).Shrink(0)
+		dot := ui.Box().Key("dot").Style(style.Width(7), style.Height(7)).Style(style.NoShrink(true))
 		if running {
 			dot.Children(func() {
-				on := ui.Box(c.Key("on")).Size(7, 7).Transition(dotPop).Tooltip(progLine(rec))
-				col := on.AnimateColor("col", a.progColor(rec.State), ui.Smooth)
+				on := ui.Box().Key("on").Style(style.Width(7), style.Height(7)).Style(dotPop).Tooltip(progLine(rec))
+				col := animateColor(fmt.Sprintf("session-dot-%p-%s", st, l.key()), a.progColor(rec.State), ui.Smooth)
 				// It breathes while the agent works, and calls for a
 				// while as it begins to wait for the user; it stays
 				// still for those who ask for less motion.
@@ -1425,33 +1507,32 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 				on.Draw(func(pt *ui.Painter, r ui.Rect) { liveDot(pt, r, col, pulse, breathe) })
 			})
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.RichText(c, look.title...).FontSize(12.5).SingleLine().ClipX()
-			ui.Row(c).Gap(5).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Spans(look.title).Style(style.FontSize(12.5), style.SingleLine(true), style.Overflow(style.ClipX))
+			ui.Row().Style(style.Gap(5), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 				// The agent's icon leads, and stays put as the rest moves.
-				ui.Box(c.Key("agent")).Size(sessionIconSize, sessionIconSize).Shrink(0).Children(func() {
-					ui.Icon(c, look.icon).FontSize(sessionIconSize).TextColor(look.tint)
+				ui.Box().Key("agent").Style(style.Width(sessionIconSize), style.Height(sessionIconSize)).Style(style.NoShrink(true)).Children(func() {
+					ui.Icon(look.icon).Style(style.FontSize(sessionIconSize), style.TextColor(look.tint))
 				})
 				// What a session does opens its room as it starts to run,
 				// and the agent and folder move over for it.
 				if running {
 					_, what := progParts(rec)
-					ui.Text(c.Key("state"), what).FontSize(11).TextColor(a.progColor(rec.State)).SingleLine().Shrink(0).Transition(wordIn)
+					ui.Text(what).Key("state").Style(style.FontSize(11), style.TextColor(a.progColor(rec.State)), style.SingleLine(true), style.NoShrink(true)).Style(wordIn)
 				}
-				ui.RichText(c.Key("meta"), look.meta...).FontSize(11).SingleLine().ClipX().Shrink(1).Transition(slideAlong)
-				ui.Spacer(c)
+				ui.Spans(look.meta).Key("meta").Style(style.FontSize(11), style.SingleLine(true), style.Overflow(style.ClipX), style.Shrink(1)).Style(slideAlong)
+				ui.Spacer()
 				if o, open := st.open[lk]; open && !going {
 					// A terminal of a project shows it, which a click shows:
 					// a chip that says where, a tab here or the project of
 					// another window, and stays as the buttons come.
-					a.sessionOpenChip(c, o)
+					a.sessionOpenChip(o)
 				}
-				ui.Text(c, look.agoAt(s.Updated, now)).FontSize(11).FontFeatures("tnum").TextColor(p.faint).SingleLine().Shrink(0).Padding(0, 0, 0, 6).
-					Opacity(1 - reveal)
+				ui.Text(look.agoAt(s.Updated, now)).Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(p.faint), style.SingleLine(true), style.NoShrink(true), style.Padding(0, 0, 0, 6), style.Opacity(1-reveal))
 			})
 			if look.why != nil {
 				// What the query found that the lines above don't show.
-				ui.RichText(c.Key("why"), look.why...).FontSize(11).SingleLine().ClipX()
+				ui.Spans(look.why).Key("why").Style(style.FontSize(11), style.SingleLine(true), style.Overflow(style.ClipX))
 			}
 		})
 		if reveal > 0 {
@@ -1464,10 +1545,10 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 			case picked:
 				bg = p.hover.Over(p.active.Over(p.chrome))
 			}
-			ui.Row(c.Key("actions")).Absolute().Right(0).Top(0).Bottom(0).Opacity(reveal).Children(func() {
-				ui.Box(c).Width(16).Gradient(bg.Alpha(0), bg, 90)
-				ui.Row(c).Gap(2).Padding(0, 6, 0, 2).AlignItems(ui.Center).Background(bg).Radius(0, 6, 6, 0).Children(func() {
-					a.sessionActions(c, s, action)
+			ui.Row().Key("actions").Style(style.Position(style.Absolute), style.Right(0), style.Top(0), style.Bottom(0), style.Opacity(reveal)).Children(func() {
+				ui.Box().Style(style.Width(16), ui.GradientFill(ui.LinearGradient{From: bg.Alpha(0), To: bg, Angle: 90}))
+				ui.Row().Style(style.Gap(2), style.Padding(0, 6, 0, 2), style.Align(style.Center), style.Background(bg), style.Radius(0, 6, 6, 0)).Children(func() {
+					a.sessionActions(s, action)
 				})
 			})
 		}
@@ -1494,20 +1575,21 @@ type sessionChoice struct {
 // it glides in rather than crossing the text of the rows on its way. It
 // fades between them over motionHover, also with less motion.
 // It returns its color, for the buttons to sit on.
-func (a *app) choiceMark(c *ui.Context, choice *sessionChoice, h float32) ui.Color {
+func (a *app) choiceMark(choice *sessionChoice, h float32) style.Color {
 	p := a.pal
-	box := ui.Box(c.Key("choice")).Absolute().Left(0).Right(0).Top(0).Height(h).Radius(6)
-	held := box.Animate("held", unit(choice.held), motionHover)
-	keyed := box.Animate("keyed", unit(choice.keyed), motionHover)
-	loose := box.Animate("loose", unit(choice.loose), motionHover)
+	box := ui.Box().Key("choice").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Height(h), style.Radius(6))
+	key := fmt.Sprintf("choice-%p", a)
+	held := animate(key+"-held", unit(choice.held), motionHover)
+	keyed := animate(key+"-keyed", unit(choice.keyed), motionHover)
+	loose := animate(key+"-loose", unit(choice.loose), motionHover)
 	col := p.active.Alpha((0.5 + 0.5*held) * (1 - loose) * (1 - choice.fade))
-	box.Background(col)
+	box.Style(style.Background(col))
 	if keyed > 0 {
-		box.Border(1, p.accent.Alpha(0.45*keyed*choice.there*choice.there))
+		box.Style(style.BorderWidth(1), style.BorderColor(p.accent.Alpha(0.45*keyed*choice.there*choice.there)))
 	}
 	if choice.y != 0 || choice.fade > 0 {
-		box.Translate(0, choice.y)
-		c.AnimationFrame()
+		box.Style(style.Y(choice.y))
+		animationFrame()
 	}
 	return col
 }
@@ -1516,7 +1598,7 @@ func (a *app) choiceMark(c *ui.Context, choice *sessionChoice, h float32) ui.Col
 // the colors, which change as the theme fades to another.
 type lookKey struct {
 	rows                       sessionsKey
-	text, accent, faint, muted ui.Color
+	text, accent, faint, muted style.Color
 	locale                     string
 }
 
@@ -1530,7 +1612,7 @@ type sessionLook struct {
 	tip, live        string
 	// icon is the icon of its agent, in tint.
 	icon *ui.SVG
-	tint ui.Color
+	tint style.Color
 	// ago is how long ago the session was used, which holds from agoFrom
 	// until agoUntil, the minute it counts.
 	ago               string
@@ -1609,7 +1691,7 @@ func (a *app) sessionLook(l sessionLine) *sessionLook {
 // pulse, unless it is zero, it calls as a terminal's badge does as its
 // program begins to wait. The window paints them without building the
 // view.
-func liveDot(pt *ui.Painter, r ui.Rect, col ui.Color, pulse time.Time, breathe bool) {
+func liveDot(pt *ui.Painter, r ui.Rect, col style.Color, pulse time.Time, breathe bool) {
 	if !beacon(pt, r, col, pulse, 0.9, 0.45) && breathe {
 		beat := 2 * pulseBeat
 		ring(pt, r, col, float32(pt.Now().UnixNano()%int64(beat))/float32(beat), 0.7, 0.3)
@@ -1677,40 +1759,41 @@ func snippetAt(text string, i, n int) string {
 // sessionOpenChip says that the terminal o shows a session: "In tab" for
 // one of this project, or the name of the project of another window, with
 // a tip that says a click shows it. It tints as the pointer comes.
-func (a *app) sessionOpenChip(c *ui.Context, o openTerm) {
+func (a *app) sessionOpenChip(o openTerm) {
 	p := a.pal
 	label, tip := locales.SessionsInTab(), locales.SessionsTerminalOpen()
 	if dir := o.owner.folder(); o.owner != a && dir != "" {
 		name := filepath.Base(dir)
 		label, tip = name, locales.SessionsTerminalOpenIn(name)
 	}
-	chip := ui.Row(c.Key("open")).Gap(3).AlignItems(ui.Center).Padding(1, 5, 1, 4).Radius(4).Shrink(0).
-		Tooltip(tip).Transition(wordIn)
-	hover := chip.Animate("hover", unit(chip.Hovered()), motionHover)
-	chip.Background(p.text.Alpha(0.06).Mix(p.hover, hover)).Children(func() {
-		ui.Icon(c, iconTerminal).FontSize(11).TextColor(p.muted)
-		ui.Text(c, label).FontSize(11).TextColor(p.muted).SingleLine()
+	chip := ui.Row().Key("open").Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 5, 1, 4), style.Radius(4), style.NoShrink(true)).
+		Tooltip(tip).Style(wordIn)
+	key := fmt.Sprintf("session-open-%p-%p", a, o.owner)
+	hover := animate(key, unit(hovered(chip, key)), motionHover)
+	chip.Style(style.Background(p.text.Alpha(0.06).Mix(p.hover, hover))).Children(func() {
+		ui.Icon(iconTerminal).Style(style.FontSize(11), style.TextColor(p.muted))
+		ui.Text(label).Style(style.FontSize(11), style.TextColor(p.muted), style.SingleLine(true))
 	})
 }
 
 // sessionActions are the buttons of a session's row: one resumes it,
 // one copies the command that does, and one archives it, or restores it
 // of those archived.
-func (a *app) sessionActions(c *ui.Context, s agents.Session, action *func()) {
-	if a.smallButton(c, iconTerminal, locales.SessionsResume()) {
-		*action = func() { a.resumeSession(s) }
-	}
-	if a.smallButton(c, iconCopy, locales.SessionsCopyCommand()) {
+func (a *app) sessionActions(s agents.Session, action *func()) {
+	a.smallButton(iconTerminal, locales.SessionsResume(), func() {
+		a.post(func() { a.resumeSession(s) })
+	})
+	a.smallButton(iconCopy, locales.SessionsCopyCommand(), func() {
 		cmd := a.agentEnv().ResumeCommand(s)
-		*action = func() { a.copyText(cmd) }
-	}
+		a.post(func() { a.copyText(cmd) })
+	})
 	icon, label, restore := iconArchive, locales.SessionsArchive(), a.sessions.archived
 	if restore {
 		icon, label = iconUnarchive, locales.SessionsRestore()
 	}
-	if a.smallButton(c, icon, label) {
-		*action = func() { a.archiveSessions([]agents.Session{s}, restore) }
-	}
+	a.smallButton(icon, label, func() {
+		a.post(func() { a.archiveSessions([]agents.Session{s}, restore) })
+	})
 }
 
 // sessionRef is what tells the session s apart as it is archived: its
@@ -1791,24 +1874,24 @@ func (a *app) toggleArchivedSessions() {
 
 // sessionsTitleActions are the buttons of the Sessions view's title: one
 // shows the sessions archived, or the others again, marked while it does.
-func (a *app) sessionsTitleActions(c *ui.Context) {
+func (a *app) sessionsTitleActions() {
 	st := &a.sessions
-	b := a.iconButton(c, iconArchive, a.withKey(locales.CmdViewArchivedSessions(), "view.archivedSessions"), st.archived)
+	b := a.iconButton(iconArchive, a.withKey(locales.CmdViewArchivedSessions(), "view.archivedSessions"), st.archived)
 	if st.archived {
 		// On while it shows them, as a switch of the sidebar is.
-		b.Background(a.pal.active)
+		b.Style(style.Background(a.pal.active))
 	}
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.post(a.toggleArchivedSessions)
-	}
+	})
 }
 
 // wordSpans is text in spans of normal, with each run of it that one of
 // words, in lower case, finds, ignoring case, in hit and a heavier weight.
 // With no words, it is the one span of text.
-func wordSpans(text string, words []string, normal, hit ui.Color) []ui.Span {
+func wordSpans(text string, words []string, normal, hit style.Color) []ui.Span {
 	if len(words) == 0 {
-		return []ui.Span{{Text: text, Color: normal}}
+		return []ui.Span{{Text: text, Style: style.TextColor(normal)}}
 	}
 	// low is text in lower case, and at where each of its bytes came
 	// from in text, as a rune's lower case can be longer or shorter.
@@ -1843,9 +1926,9 @@ func wordSpans(text string, words []string, normal, hit ui.Color) []ui.Span {
 		if i < len(text) && on[i] == on[start] {
 			continue
 		}
-		sp := ui.Span{Text: text[start:i], Color: normal}
+		sp := ui.Span{Text: text[start:i], Style: style.TextColor(normal)}
 		if on[start] {
-			sp.Color, sp.Weight = hit, 650
+			sp.Style = style.Of(style.TextColor(hit), style.FontWeight(650))
 		}
 		spans = append(spans, sp)
 		start = i

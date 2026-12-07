@@ -645,14 +645,14 @@ func (a *app) pluginMenuItems(m *ui.Menu, where, arg string, origins ...*plugin.
 	for _, p := range plugins.enabled() {
 		for _, mc := range p.Contributes.Menus[where] {
 			if label, ok := labels[mc.Command]; ok {
-				if m.Item(label).Chosen() {
+				m.Item(label).OnClick(func() {
 					id := mc.Command
 					origin := a.pluginContext(where, nil)
 					if len(origins) > 0 {
 						origin = origins[0]
 					}
 					a.post(func() { plugins.runCommandContext(a, id, arg, origin) })
-				}
+				})
 				added = true
 			}
 		}

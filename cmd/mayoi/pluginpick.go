@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/workspace"
@@ -38,9 +39,11 @@ type pluginPicker struct {
 	shown       string
 	stale       bool
 	icon        *ui.SVG
-	list        ui.ListState
-	shook       time.Time
-	done        func(i int) // the item's index, -1 for none
+	list        listState
+	// keys are what the keys of its field do.
+	keys  func(ui.KeyEvent) bool
+	shook time.Time
+	done  func(i int) // the item's index, -1 for none
 }
 
 // openPluginPicker shows a plugin's items; done gets the index of the one
@@ -78,11 +81,42 @@ func (a *app) closePluginPicker(chosen int) {
 	}
 }
 
-func (a *app) pluginPickerView(c *ui.Context) {
+func (a *app) pluginPickerView() {
 	pk := &a.pluginPick
-	if !pk.open {
-		return
-	}
+	// As the command palette, whose look it has.
+	ui.Show(follow(func() bool { return pk.open }), func() {
+		ui.Overlay(func() {
+			back := a.dialogBack()
+			back.Children(func() {
+				box := a.floating(ui.Column().Style(s.Width(600), s.MaxWidth(s.Percent(92)), s.Margin(titleBarH+8, 0, 0, 0), s.Radius(10)), true).Style(s.Overflow(s.Clip), shaking(&pk.shook))
+				box.Role(ui.RoleDialog).Label(follow(func() string { return pk.placeholder }))
+				box.Children(func() {
+					ui.Row().Style(s.Padding(10, 14), s.Gap(10), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(follow(func() s.Color { return a.pal.border }))).Children(func() {
+						liveOn(func() *ui.SVG { return pk.icon }, func(icon *ui.SVG) {
+							ui.Icon(icon).Style(s.FontSize(15), s.TextColor(follow(func() s.Color { return a.pal.muted })))
+						})
+						in := a.pickerField("plugin-pick-input", &pk.query, pk.placeholder, pk.placeholder, &pk.keys, nil)
+						in.Placeholder(follow(func() string { return pk.placeholder }))
+					})
+					live(a.pluginPickResults)
+					ui.Show(follow(func() bool { return len(pk.results) > 0 }), func() {
+						a.pluginPickList()
+					})
+					live(func() { a.quickFooter(false, locales.QuickChooseAction(), "", false, false) })
+				})
+				box.OnPressOutside(func() { a.closePluginPicker(-1) })
+				back.OverlayShortcut(0, ui.KeyEscape, func() { a.closePluginPicker(-1) })
+			})
+		})
+	})
+}
+
+// pluginPickResults works out the items the box lists for the query, as
+// the frame shows it, and the keys of its field; it says when none are
+// found.
+func (a *app) pluginPickResults() {
+	c := ui.Current()
+	pk := &a.pluginPick
 	p := a.pal
 	if pk.stale || pk.shown != pk.query {
 		q := strings.TrimSpace(pk.query)
@@ -107,93 +141,81 @@ func (a *app) pluginPickerView(c *ui.Context) {
 		}
 		a.closePluginPicker(pk.results[i].Index)
 	}
-	// As the command palette, whose look it has.
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(600).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip()
-			shake(c, box, pk.shook)
-			box.Role(ui.RoleDialog).Label(pk.placeholder)
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					ui.Icon(c, pk.icon).FontSize(15).TextColor(p.muted)
-					in := a.textKeys(ui.TextInputBase(c.Key("plugin-pick-input"), &pk.query)).Grow(1).FontSize(14).AutoFocus().
-						Placeholder(pk.placeholder).Label(pk.placeholder)
-					if in.Shortcut(0, ui.KeyDown) {
-						pk.sel, pk.moved = min(pk.sel+1, len(pk.results)-1), true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						pk.sel, pk.moved = max(pk.sel-1, 0), true
-					}
-					if in.Submitted() {
-						sel := pk.sel
-						a.post(func() { choose(sel) })
-					}
-				})
-				if len(pk.results) == 0 {
-					ui.Text(c, locales.PluginPickNoMatches()).FontSize(13).TextColor(p.muted).Padding(12, 16)
-				} else if len(pk.results) > 200 {
-					if pk.moved {
-						pk.list.ScrollIntoView(pk.sel)
-					}
-					ui.List(c.Key("plugin-pick-large-results"), &pk.list, len(pk.results), func(i int) {
-						a.pluginPickRow(c, i, pk.results[i])
-					}).Height(380).Padding(6)
-				} else {
-					ui.Scroll(c.Key("plugin-pick-results")).MaxHeight(380).Padding(6).Children(func() {
-						for i, m := range pk.results {
-							a.pluginPickRow(c, i, m)
-						}
-					})
-				}
-				pk.moved = false
-				a.quickFooter(c, false, locales.QuickChooseAction(), "", false, false)
-			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				a.closePluginPicker(-1)
+	pk.keys = func(ev ui.KeyEvent) bool {
+		switch {
+		case ev.Mods == 0 && ev.Key == ui.KeyDown:
+			pk.sel, pk.moved = min(pk.sel+1, len(pk.results)-1), true
+		case ev.Mods == 0 && ev.Key == ui.KeyUp:
+			pk.sel, pk.moved = max(pk.sel-1, 0), true
+		case ev.Mods == 0 && ev.Key == ui.KeyEnter:
+			sel := pk.sel
+			a.post(func() { choose(sel) })
+		default:
+			return false
+		}
+		if pk.moved {
+			pk.list.ScrollIntoView(pk.sel)
+		}
+		return true
+	}
+	if len(pk.results) == 0 {
+		ui.Text(locales.PluginPickNoMatches()).Style(s.FontSize(13), s.TextColor(p.muted), s.Padding(12, 16))
+	}
+}
+
+// pluginPickList is the list of the items the box found, made once.
+func (a *app) pluginPickList() {
+	pk := &a.pluginPick
+	list := ui.List(follow(func() []workspace.Match { return pk.results }), func(m workspace.Match) int { return m.Index }, func(m workspace.Match, r ui.ListRow) {
+		live(func() {
+			i := r.Index()
+			if i < len(pk.results) {
+				a.pluginPickRow(i, pk.results[i])
 			}
+			pk.moved = false
 		})
-	})
+	}).Style(s.MaxHeight(380), s.Padding(6))
+	list.Key("plugin-pick-results")
+	pk.list.bind(list, list.Element)
 }
 
 // pluginPickRow is an item of a plugin's pick box, the i-th found, as a
 // command of the palette is: its icon, its label with the characters the
 // query matched in the accent color, what it says beside it, and its
 // detail below.
-func (a *app) pluginPickRow(c *ui.Context, i int, m workspace.Match) {
+func (a *app) pluginPickRow(i int, m workspace.Match) {
 	p := a.pal
 	pk := &a.pluginPick
 	it := &pk.items[m.Index]
-	row := ui.ButtonBase(c.Key(m.Index)).MinHeight(30).Padding(5, 10).Gap(10).Radius(6).
-		Justify(ui.Start).AlignItems(ui.Center).Label(it.Label)
-	if i != pk.sel && row.Hovered() {
-		row.Background(p.hover)
+	row := ui.ButtonBase().Key(m.Index).Style(s.MinHeight(30), s.Padding(5, 10), s.Gap(10), s.Radius(6), s.Justify(s.Start), s.Align(s.Center)).Label(it.Label)
+	if i != pk.sel {
+		row.Style(s.Hover(s.Background(p.hover)))
 	}
 	if i == pk.sel && pk.moved {
-		row.ScrollIntoView()
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.post(func() { a.closePluginPicker(m.Index) })
-	}
-	row.Transition(hoverFade)
+	})
+	row.Style(hoverFade)
 	row.Children(func() {
-		a.pickMark(c, i == pk.sel)
+		a.pickMark(i == pk.sel)
 		if it.icon != nil {
-			ui.Icon(c, it.icon).FontSize(14).TextColor(p.muted).Shrink(0)
+			ui.Icon(it.icon).Style(s.FontSize(14), s.TextColor(p.muted), s.NoShrink(true))
 		}
-		ui.Column(c).Gap(1).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Baseline).Children(func() {
-				ui.RichText(c, a.matchSpans(it.Label, 0, m.Positions, p.text)...).FontSize(13).SingleLine().Shrink(0)
+		ui.Column().Style(s.Gap(1), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Baseline)).Children(func() {
+				ui.Spans(a.matchSpans(it.Label, 0, m.Positions, p.text)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 				if it.Description != "" {
-					ui.Text(c, it.Description).FontSize(12).TextColor(p.faint).SingleLine().Shrink(1).MinWidth(0)
+					ui.Text(it.Description).Style(s.FontSize(12), s.TextColor(p.faint), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 				}
 			})
 			if it.Detail != "" {
-				ui.Text(c, it.Detail).FontSize(11.5).TextColor(p.muted).SingleLine()
+				ui.Text(it.Detail).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
 			}
 		})
 		if it.current {
-			ui.Icon(c, iconCheck).FontSize(14).TextColor(p.accent).Shrink(0)
+			ui.Icon(iconCheck).Style(s.FontSize(14), s.TextColor(p.accent), s.NoShrink(true))
 		}
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/locales"
@@ -34,7 +35,7 @@ type liveCell struct {
 	// key is the key of the table's view, which the view keeps as the
 	// table's source changes under the cell.
 	key string
-	box ui.Handle
+	box ui.Element
 	// focus asks the input for the keyboard, focused is set once it has
 	// it, and caret is where its caret goes, -1 for nowhere new.
 	focus, focused bool
@@ -420,17 +421,17 @@ func (a *app) liveCellHooks(d *editor, m *markdownPreview, first, last int) {
 			if cell.row == 0 {
 				f.Weight = 700
 			}
-			w, _ := ui.ShapeText(cell.source+" ", f, 0).Size()
+			w := ui.ShapeText(cell.source+" ", fontAttrs(f), 0).Width
 			size := font.Size
 			cell.width = clamp(w, size*2, size*24) + size*1.5 + 2
 		}
 		return cell.col, cell.width
 	}
-	m.cellInput = func(c *ui.Context, align ui.Align, size float32) {
+	m.cellInput = func(align style.Alignment, size float32) {
 		cell := &d.liveCell
 		label := locales.LiveCellLabel(strconv.Itoa(cell.row+1), strconv.Itoa(cell.col+1))
-		in := ui.TextInputBase(c.Key("live-cell"), &cell.text).Bind(&cell.box).WidthPercent(100).FontSize(size).
-			LineHeight(a.settings.LineHeight).TextAlign(align).TextColor(a.pal.text).Label(label)
+		tin := ui.TextInputBase(bound(&cell.text))
+		in := tin.Element.Key("live-cell").Ref(&cell.box).Style(style.Width(style.Percent(100)), style.FontSize(size), style.LineHeight(a.settings.LineHeight), style.TextAlign(align), style.TextColor(a.pal.text)).Label(label)
 		if a.chording() {
 			in.ReadOnly(true)
 		}
@@ -443,7 +444,7 @@ func (a *app) liveCellHooks(d *editor, m *markdownPreview, first, last int) {
 			menu.Separator()
 			menu.EditItems()
 		})
-		in.HandleInput(func(ev ui.InputEvent) bool {
+		in.OnInput(func(ev ui.InputEvent) bool {
 			if a.liveCellKey(d, ev) || m.passScroll(ev) {
 				return true
 			}
@@ -455,13 +456,13 @@ func (a *app) liveCellHooks(d *editor, m *markdownPreview, first, last int) {
 		})
 		if cell.focus {
 			cell.focus = false
-			cell.box.Focus(c)
+			cell.box.Focus()
 		}
 		if cell.caret >= 0 {
-			in.SetTextSelection(cell.caret, cell.caret)
+			tin.SetTextSelection(cell.caret, cell.caret)
 			cell.caret = -1
 		}
-		cell.typed, _ = in.TextSelection()
+		cell.typed, _ = tin.TextSelection()
 		if cell.text != cell.seen {
 			cell.seen = cell.text
 			if cell.wait != nil {
@@ -474,13 +475,13 @@ func (a *app) liveCellHooks(d *editor, m *markdownPreview, first, last int) {
 
 // keepLiveCell notes whether the input of the cell edited has the keyboard,
 // and stops editing the cell once it lost it, as to a click elsewhere.
-func (a *app) keepLiveCell(c *ui.Context, d *editor) {
+func (a *app) keepLiveCell(d *editor) {
 	cell := &d.liveCell
 	if !cell.on || cell.focus {
 		return
 	}
 	switch {
-	case cell.box.Focused(c):
+	case cell.box.Focused():
 		cell.focused = true
 	case cell.focused:
 		a.closeLiveCell(d)
@@ -638,9 +639,9 @@ func (a *app) liveTableMenu(m *ui.Menu, d *editor, first, last, r, k int) {
 		if i == 3 {
 			m.Separator()
 		}
-		if m.Item(it.label).Disabled(!tableCanDo(it.op, rows, cols, r, k)).Chosen() {
+		m.Item(it.label).Disabled(!tableCanDo(it.op, rows, cols, r, k)).OnClick(func() {
 			chosen = it.op
-		}
+		})
 	}
 	now := liveTableTarget{first, r, k, rows, cols}
 	if chosen < 0 {

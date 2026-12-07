@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/highlight"
@@ -23,7 +24,7 @@ func TestTypingKeepsColors(t *testing.T) {
 	d := a.activeEditor()
 	p := a.pal
 	// colored reports whether line i shows in the color of kind col.
-	colored := func(i int, col ui.Color) bool {
+	colored := func(i int, col style.Color) bool {
 		snap := d.buf.Snapshot()
 		s, e := snap.LineRange(i)
 		for _, r := range d.colors.out {

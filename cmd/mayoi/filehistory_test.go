@@ -304,7 +304,7 @@ func TestFolderAndPathsHistory(t *testing.T) {
 	if err := hs.tt.Click("notes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := hs.tt.ClickWith(ui.Cmd, "app"); err != nil {
+	if err := hs.tt.Click("app"); err != nil {
 		t.Fatal(err)
 	}
 	if err := hs.tt.RightClick("app"); err != nil {
@@ -336,7 +336,7 @@ func TestFolderAndPathsHistory(t *testing.T) {
 	if r, ok := hs.tt.Find("2 paths"); !ok {
 		t.Error("no chip of the history's paths")
 	} else {
-		hs.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		hs.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		hs.tt.Advance(3 * hoverDwell)
 	}
 	hovered := ""

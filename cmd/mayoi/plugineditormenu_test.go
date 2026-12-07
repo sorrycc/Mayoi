@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"mayoi/locales"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // A plugin command in editor/context shows in the editor's right-click
@@ -29,7 +31,7 @@ commands.register("menu.editor", () => workspace.writeFile("ran.txt", "yes"));
 	if !ok {
 		t.Fatal("no editor area")
 	}
-	hs.tt.RightClickAt(area.X+d.gutterW+60, area.Y+editorPadY+hs.a.font.lineH/2)
+	hs.tt.RightClickAt(ui.Point{X: area.X + d.gutterW + 60, Y: area.Y + editorPadY + hs.a.font.lineH/2})
 	menu := hs.tt.Menu()
 	if !slices.Contains(menu, "Editor Command") {
 		t.Fatalf("menu %q has no plugin command", menu)

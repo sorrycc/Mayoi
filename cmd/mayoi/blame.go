@@ -11,6 +11,7 @@ import (
 	"mayoi/locales"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -91,22 +92,22 @@ func (a *app) blameLine(d *editor, line int, version uint64, focused bool) strin
 // shows, as the pointer rests there. It hangs from marker, which takes no
 // pointer; area, which takes it, keeps the I-beam, the clicks and the
 // drags the tip is for.
-func (a *app) blameTip(c *ui.Context, area, marker ui.Element, text string) {
+func (a *app) blameTip(area *frameArea, marker ui.Element, text string) {
+	c := ui.Current()
 	t := c.Theme()
-	fill, fg := t.Inverse, t.InverseText
-	if fill == ui.Transparent {
-		fill = t.Text
+	fill, fg := style.Palette.Inverse, style.Palette.InverseText
+	if fill == style.Transparent {
+		fill = style.Palette.Text
 	}
-	if fg == ui.Transparent {
-		fg = t.Background
+	if fg == style.Transparent {
+		fg = style.Palette.Background
 	}
-	ui.TooltipBase(c, area, func(tip ui.Element) {
-		tip.MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).Radius(t.Space(1.25)).
-			Background(fill).TextColor(fg).FontSize(t.FontSize - 1)
+	ui.TooltipBase(area.Element, text, func(tip ui.Element) {
+		tip.Style(style.MaxWidth(t.Space(80)), style.Padding(t.Space(1.25), t.Space(2)), style.Radius(t.Space(1.25)),
+			style.Background(fill), style.TextColor(fg), style.FontSize(t.FontSize-1))
 		// The toolkit's own tip's shadow, so this tip looks as every other.
-		tip.Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2))
-		tip.Children(func() { ui.Text(c, text) })
-		tip.AttachTo(marker, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, t.Space(1.5), 0)
+		tip.Style(style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: 0, Color: style.RGBA(0, 0, 0, 0.2)}))
+		tip.Children(func() { ui.Text(text) })
 	})
 }
 

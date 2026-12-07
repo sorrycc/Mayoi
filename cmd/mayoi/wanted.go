@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/bits"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,7 +24,7 @@ const (
 	wantedMinCell = 1.6
 )
 
-var wantedFlash = ui.Hex("#7d8796")
+var wantedFlash = s.Hex("#7d8796")
 
 // wantedLevel is how many stars n files that differ from HEAD light.
 func wantedLevel(n int) int {
@@ -44,7 +45,7 @@ func wantedSize(cell float32) (w, h float32) {
 // drawWanted paints the stars in r, centered, in cells of a width, in a
 // pose: white for those lit, faint for the others, and grey at the
 // second step of the hop for those that flash.
-func drawWanted(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ ui.Color, p mascotPose) {
+func drawWanted(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ s.Color, p mascotPose) {
 	cell = wantedCell(cell)
 	fw, fh := float32(wantedCols)*cell, float32(wantedRows)*cell
 	x0, y0 := r.X+(r.W-fw)/2, r.Y+(r.H-fh)/2

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/remote"
@@ -20,7 +21,10 @@ import (
 // quickOpen is the state of the quick open box: files by fuzzy name or
 // by path, ":n" for a line of the document shown, or "@" for its symbols.
 type quickOpen struct {
-	syms    symbolCache
+	syms symbolCache
+	// submit is what Enter does, to the side with Cmd, as the frame shows
+	// the box.
+	submit  func(side bool)
 	open    bool
 	query   string
 	results []workspace.Match
@@ -115,23 +119,130 @@ func quickPathName(root, query string) string {
 	return remote.Clean(name)
 }
 
-func (a *app) quickOpenView(c *ui.Context) {
+// quickMode is what quick open looks for, by what the query starts with:
+// files, or a line with ":", symbols with "@", commands with ">".
+type quickMode int
+
+const (
+	quickFiles quickMode = iota
+	quickLine
+	quickSymbolsMode
+	quickCommandsMode
+)
+
+// quickMode is what quick open looks for now.
+func (a *app) quickMode() quickMode {
 	q := &a.quick
-	a.refreshQuickPath()
-	if !q.open {
-		return
+	trimmed := strings.TrimLeft(q.query, " ")
+	switch {
+	case strings.HasPrefix(trimmed, "@"):
+		return quickSymbolsMode
+	case strings.HasPrefix(trimmed, ">"):
+		return quickCommandsMode
 	}
-	p := a.pal
+	if _, _, ok := gotoLine(q.query); ok {
+		return quickLine
+	}
+	return quickFiles
+}
+
+func (a *app) quickOpenView() {
+	q := &a.quick
+	live(a.refreshQuickPath)
+	ui.Show(follow(func() bool { return q.open }), a.quickBox)
+}
+
+// quickBox is the box of quick open, made as it opens: its field and its
+// keys are made once, what it lists anew each frame, for what the query
+// looks for.
+func (a *app) quickBox() {
+	q := &a.quick
+	ui.Overlay(func() {
+		back := a.dialogBack()
+		back.Children(func() {
+			box := a.floating(ui.Column().Style(style.Width(600), style.MaxWidth(style.Percent(92)), style.Margin(titleBarH+8, 0, 0, 0), style.Radius(10)), true).
+				Style(style.Overflow(style.Clip), shaking(&q.shook))
+			box.Role(ui.RoleDialog).Label(follow(func() string {
+				switch a.quickMode() {
+				case quickSymbolsMode:
+					return locales.SymbolLabel()
+				case quickCommandsMode:
+					return locales.PaletteLabel()
+				}
+				return locales.QuickOpenLabel()
+			}))
+			box.Children(func() {
+				ui.Row().Style(style.Padding(10, 14), style.Gap(10), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(follow(func() style.Color { return a.pal.border }))).Children(func() {
+					liveOn(a.quickMode, func(m quickMode) {
+						icon := iconSearch
+						switch m {
+						case quickSymbolsMode:
+							icon = iconHash
+						case quickCommandsMode:
+							icon = iconCommand
+						}
+						ui.Icon(icon).Style(style.FontSize(15), style.TextColor(follow(func() style.Color { return a.pal.muted })))
+					})
+					in := ui.TextInputBase(bound(&q.query)).Placeholder(follow(func() string {
+						switch a.quickMode() {
+						case quickSymbolsMode:
+							return locales.SymbolPlaceholder()
+						case quickCommandsMode:
+							return locales.PalettePlaceholder()
+						}
+						// With a folder, the footer shows the prefixes that
+						// change what is searched.
+						if a.root == "" {
+							return locales.QuickTypeForCommands()
+						}
+						return locales.QuickSearchFiles()
+					}))
+					a.textKeys(in.Element).Key("quick-input").Style(style.Grow(1), style.FontSize(14)).AutoFocus().Label(locales.QuickOpenLabel())
+					in.OnShortcut(0, ui.KeyDown, func() {
+						q.sel, q.moved = min(q.sel+1, len(q.results)-1), true
+						a.invalidate()
+					})
+					in.OnShortcut(0, ui.KeyUp, func() {
+						q.sel, q.moved = max(q.sel-1, 0), true
+						a.invalidate()
+					})
+					in.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+						if q.submit != nil {
+							q.submit(true)
+						}
+					})
+					in.OnSubmit(func() {
+						if q.submit != nil {
+							q.submit(false)
+						}
+					})
+				})
+				live(func() {
+					switch a.quickMode() {
+					case quickSymbolsMode:
+						query, _ := strings.CutPrefix(strings.TrimLeft(q.query, " "), "@")
+						a.quickSymbols(query)
+					case quickCommandsMode:
+						query, _ := strings.CutPrefix(strings.TrimLeft(q.query, " "), ">")
+						a.quickCommands(query)
+					default:
+						a.quickFilesBody()
+					}
+				})
+			})
+			box.OnPressOutside(a.closeQuick)
+			back.OverlayShortcut(0, ui.KeyEscape, a.closeQuick)
+		})
+	})
+}
+
+// quickFilesBody is what quick open lists of the files, or what going to a
+// line does, as the frame shows it, and what Enter does (submit).
+func (a *app) quickFilesBody() {
+	c := ui.Current()
+	q := &a.quick
 	line, col, isLine := gotoLine(q.query)
-	symQuery, isSym := strings.CutPrefix(strings.TrimLeft(q.query, " "), "@")
-	if isSym {
-		a.quickSymbols(c, symQuery)
-		return
-	}
-	if cmdQuery, isCmd := strings.CutPrefix(strings.TrimLeft(q.query, " "), ">"); isCmd {
-		a.quickCommands(c, cmdQuery)
-		return
-	}
 	if !isLine && (q.stale || q.shown != q.query) {
 		q.path, q.pathAt = q.probe.result.name, q.probe.result.at
 		if q.path != "" {
@@ -153,7 +264,7 @@ func (a *app) quickOpenView(c *ui.Context) {
 	}
 	// choose opens a file of the results, to the side with side.
 	choose := func(i int, side bool) {
-		// Bound input can change during this build, before the next refresh.
+		// Bound input can change during this frame, before the next refresh.
 		if q.probe.key != a.quickPathKey() || q.probe.pending {
 			return
 		}
@@ -177,61 +288,28 @@ func (a *app) quickOpenView(c *ui.Context) {
 			}
 		}
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(600).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip()
-			shake(c, box, q.shook)
-			box.
-				Role(ui.RoleDialog).Label(locales.QuickOpenLabel())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					ui.Icon(c, iconSearch).FontSize(15).TextColor(p.muted)
-					// With a folder, the footer shows the prefixes that
-					// change what is searched.
-					placeholder := locales.QuickSearchFiles()
-					if a.root == "" {
-						placeholder = locales.QuickTypeForCommands()
-					}
-					in := a.textKeys(ui.TextInputBase(c.Key("quick-input"), &q.query)).Grow(1).FontSize(14).AutoFocus().
-						Placeholder(placeholder).Label(locales.QuickOpenLabel())
-					if in.Shortcut(0, ui.KeyDown) {
-						q.sel, q.moved = min(q.sel+1, len(q.results)-1), true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						q.sel, q.moved = max(q.sel-1, 0), true
-					}
-					if !isLine && in.Shortcut(ui.Cmd, ui.KeyEnter) {
-						choose(q.sel, true)
-					} else if in.Submitted() {
-						if isLine {
-							if line > 0 {
-								q.open = false
-								a.goToLine(line, col)
-							} else {
-								q.shook = c.Now()
-							}
-						} else {
-							choose(q.sel, false)
-						}
-					}
-				})
-				a.quickBody(c, files, isLine, line, col, choose)
-				// The prefixes are of use before a query, the side after.
-				typed := strings.TrimSpace(q.query) != ""
-				a.quickFooter(c, isLine, locales.QuickOpenAction(), "", a.root != "" && !typed, typed && len(q.results) > 0)
-
-			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				a.closeQuick()
-			}
-		})
-	})
+	q.submit = func(side bool) {
+		switch {
+		case !isLine:
+			choose(q.sel, side)
+		case side:
+		case line > 0:
+			q.open = false
+			a.goToLine(line, col)
+		default:
+			q.shook = c.Now()
+		}
+		a.invalidate()
+	}
+	a.quickBody(files, isLine, line, col, choose)
+	// The prefixes are of use before a query, the side after.
+	typed := strings.TrimSpace(q.query) != ""
+	a.quickFooter(isLine, locales.QuickOpenAction(), "", a.root != "" && !typed, typed && len(q.results) > 0)
 }
 
 // quickBody is what quick open lists: the files found, or what going to
 // a line does.
-func (a *app) quickBody(c *ui.Context, files []string, isLine bool, line, col int, choose func(int, bool)) {
+func (a *app) quickBody(files []string, isLine bool, line, col int, choose func(int, bool)) {
 	q := &a.quick
 	p := a.pal
 	if isLine {
@@ -246,7 +324,7 @@ func (a *app) quickBody(c *ui.Context, files []string, isLine bool, line, col in
 		} else {
 			hint = locales.QuickLineRange(d.buf.LineCount())
 		}
-		ui.Text(c, hint).FontSize(13).TextColor(p.muted).Padding(12, 16)
+		ui.Text(hint).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(12, 16))
 		return
 	}
 	if len(q.results) == 0 {
@@ -263,40 +341,39 @@ func (a *app) quickBody(c *ui.Context, files []string, isLine bool, line, col in
 		case a.indexRead.Running() && a.index == nil:
 			msg = locales.QuickIndexing()
 		}
-		ui.Text(c, msg).FontSize(13).TextColor(p.muted).Padding(12, 16)
+		ui.Text(msg).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(12, 16))
 		return
 	}
-	ui.Scroll(c.Key("quick-results")).MaxHeight(380).Padding(6).Children(func() {
+	keptScroll(fmt.Sprintf("quick-results-%p", q), style.Of(style.MaxHeight(380), style.Padding(6)), func() {
 		for i, m := range q.results {
 			rel := files[m.Index]
-			row := ui.ButtonBase(c.Key(rel)).Padding(5, 10).Gap(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).Label(rel)
-			if i != q.sel && row.Hovered() {
-				row.Background(p.hover)
+			row := ui.ButtonBase().Key(rel).Style(style.Padding(5, 10), style.Gap(10), style.Radius(6), style.Justify(style.Start), style.Align(style.Center)).Label(rel)
+			if i != q.sel {
+				row.Style(style.Hover(style.Background(p.hover)))
 			}
 			if i == q.sel && q.moved {
-				row.ScrollIntoView()
+				row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 			}
-			if row.Clicked() {
+			row.OnClick(func() {
 				choose(i, false)
-			}
-			row.Transition(hoverFade)
-			row.Children(func() { a.pickMark(c, i == q.sel); a.quickRow(c, rel, m.Positions) })
+			})
+			row.Style(hoverFade)
+			row.Children(func() { a.pickMark(i == q.sel); a.quickRow(rel, m.Positions) })
 		}
+		q.moved = false
 	})
-	q.moved = false
 }
 
 // quickFooter shows the keys of quick open, and at its end a tip, or with
 // prefixes the prefixes that make quick open search something else, or
 // with side the key that opens a file to the side.
-func (a *app) quickFooter(c *ui.Context, isLine bool, open, tip string, prefixes, side bool) {
+func (a *app) quickFooter(isLine bool, open, tip string, prefixes, side bool) {
 	p := a.pal
-	ui.Row(c).Height(30).Padding(0, 14).Gap(14).AlignItems(ui.Center).Background(p.hover).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {
+	ui.Row().Style(style.Height(30), style.Padding(0, 14), style.Gap(14), style.Align(style.Center), style.Background(p.hover), style.BorderColor(p.border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		hint := func(keys, label string) {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				a.keycaps(c, keys)
-				ui.Text(c, label).FontSize(11.5).TextColor(p.muted).SingleLine()
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				a.keycaps(keys)
+				ui.Text(label).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
 			})
 		}
 		if isLine {
@@ -306,11 +383,11 @@ func (a *app) quickFooter(c *ui.Context, isLine bool, open, tip string, prefixes
 			hint("⏎", open)
 		}
 		hint("esc", locales.QuickClose())
-		ui.Spacer(c)
+		ui.Spacer()
 		switch {
 		case isLine:
 		case tip != "":
-			ui.Text(c, tip).FontSize(11.5).TextColor(p.faint).SingleLine()
+			ui.Text(tip).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true))
 		case side:
 			hint(keyText("CmdOrCtrl+Enter"), locales.QuickOpenToSide())
 		case prefixes:
@@ -323,36 +400,38 @@ func (a *app) quickFooter(c *ui.Context, isLine bool, open, tip string, prefixes
 
 // quickRow shows a file of the results: its name with the characters the
 // query matched in the accent color, and its folder.
-func (a *app) quickRow(c *ui.Context, rel string, positions []int) {
+func (a *app) quickRow(rel string, positions []int) {
 	p := a.pal
 	base := strings.LastIndexByte(rel, '/') + 1
 	icon, col := fileIcon(p, rel)
-	iconElement(c, icon, 15, col)
-	ui.RichText(c, a.matchSpans(rel[base:], base, positions, p.text)...).FontSize(13).SingleLine().Shrink(0)
+	iconElement(icon, 15, col)
+	ui.Spans(a.matchSpans(rel[base:], base, positions, p.text)).Style(style.FontSize(13), style.SingleLine(true), style.NoShrink(true))
 	if dir := path.Dir(rel); dir != "." {
-		ui.RichText(c, a.matchSpans(dir, 0, positions, p.faint)...).FontSize(12).SingleLine().Shrink(1)
+		ui.Spans(a.matchSpans(dir, 0, positions, p.faint)).Style(style.FontSize(12), style.SingleLine(true), style.Shrink(1))
 	}
 }
 
 // matchSpans is s, which starts at from of the text matched, with the
 // characters at positions in the accent color. The positions are byte
 // offsets, in order: walk them along the text.
-func (a *app) matchSpans(s string, from int, positions []int, normal ui.Color) []ui.Span {
+func (a *app) matchSpans(s string, from int, positions []int, normal style.Color) []ui.Span {
 	p := a.pal
 	out := make([]ui.Span, 0, 4)
+	lastOn := false
 	k := 0
 	for i, r := range s {
 		for k < len(positions) && positions[k] < from+i {
 			k++
 		}
 		on := k < len(positions) && positions[k] == from+i
-		if n := len(out); n > 0 && (out[n-1].Weight == 650) == on {
+		if n := len(out); n > 0 && lastOn == on {
 			out[n-1].Text += string(r)
 			continue
 		}
-		sp := ui.Span{Text: string(r), Color: normal}
+		lastOn = on
+		sp := ui.Span{Text: string(r), Style: style.TextColor(normal)}
 		if on {
-			sp.Color, sp.Weight = p.accent, 650
+			sp.Style = style.Of(style.TextColor(p.accent), style.FontWeight(650))
 		}
 		out = append(out, sp)
 	}
@@ -449,7 +528,8 @@ func (a *app) recentFirst(results []workspace.Match) []workspace.Match {
 // quickSymbols is quick open going to a symbol of the document shown: its
 // declarations, matched by name, in the order of the document until a name
 // is typed.
-func (a *app) quickSymbols(c *ui.Context, query string) {
+func (a *app) quickSymbols(query string) {
+	c := ui.Current()
 	q := &a.quick
 	p := a.pal
 	syms, names := a.documentSymbols()
@@ -470,91 +550,72 @@ func (a *app) quickSymbols(c *ui.Context, query string) {
 			a.editActive(func(d *editor) { a.goToSymbol(d, sym) })()
 		}
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(600).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip()
-			shake(c, box, q.shook)
-			box.
-				Role(ui.RoleDialog).Label(locales.SymbolLabel())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					ui.Icon(c, iconHash).FontSize(15).TextColor(p.muted)
-					in := a.textKeys(ui.TextInputBase(c.Key("quick-input"), &q.query)).Grow(1).FontSize(14).AutoFocus().
-						Placeholder(locales.SymbolPlaceholder()).Label(locales.SymbolLabel())
-					if in.Shortcut(0, ui.KeyDown) {
-						q.sel, q.moved = min(q.sel+1, len(q.results)-1), true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						q.sel, q.moved = max(q.sel-1, 0), true
-					}
-					if in.Submitted() {
-						choose(q.sel)
-					}
-				})
-				switch {
-				case a.activeEditor() == nil:
-					ui.Text(c, locales.SymbolNoFile()).FontSize(13).TextColor(p.muted).Padding(12, 16)
-				case len(q.results) == 0:
-					ui.Text(c, locales.SymbolNoMatches()).FontSize(13).TextColor(p.muted).Padding(12, 16)
-				default:
-					ui.Scroll(c.Key("quick-symbols")).MaxHeight(380).Padding(6).Children(func() {
-						for i, m := range q.results {
-							sym := syms[m.Index]
-							row := ui.ButtonBase(c.Key(fmt.Sprint("sym:", sym.Line))).Padding(5, 10).Gap(10).Radius(6).
-								Justify(ui.Start).AlignItems(ui.Center).Label(sym.Name)
-							if i != q.sel && row.Hovered() {
-								row.Background(p.hover)
-							}
-							if i == q.sel && q.moved {
-								row.ScrollIntoView()
-							}
-							if row.Clicked() {
-								choose(i)
-							}
-							row.Transition(hoverFade)
-							row.Children(func() { a.pickMark(c, i == q.sel); a.symbolRow(c, sym, m.Positions, query == "") })
-						}
-					})
-					q.moved = false
+	q.submit = func(bool) {
+		choose(q.sel)
+		a.invalidate()
+	}
+	switch {
+	case a.activeEditor() == nil:
+		ui.Text(locales.SymbolNoFile()).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(12, 16))
+	case len(q.results) == 0:
+		ui.Text(locales.SymbolNoMatches()).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(12, 16))
+	default:
+		keptScroll(fmt.Sprintf("quick-symbols-%p", q), style.Of(style.MaxHeight(380), style.Padding(6)), func() {
+			for i, m := range q.results {
+				if m.Index >= len(syms) {
+					continue
 				}
-				a.quickFooter(c, false, locales.QuickGoToAction(), "", false, false)
-			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				a.closeQuick()
+				sym := syms[m.Index]
+				row := ui.ButtonBase().Key(fmt.Sprint("sym:", sym.Line)).Style(style.Padding(5, 10), style.Gap(10), style.Radius(6), style.Justify(style.Start), style.Align(style.Center)).Label(sym.Name)
+				if i != q.sel {
+					row.Style(style.Hover(style.Background(p.hover)))
+				}
+				if i == q.sel && q.moved {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+				}
+				row.OnClick(func() {
+					choose(i)
+					a.invalidate()
+				})
+				row.Style(hoverFade)
+				row.Children(func() { a.pickMark(i == q.sel); a.symbolRow(sym, m.Positions, query == "") })
 			}
+			q.moved = false
 		})
-	})
+	}
+	a.quickFooter(false, locales.QuickGoToAction(), "", false, false)
 }
 
 // symbolRow shows a symbol of the results: its kind, its name with the
 // characters the query matched in the accent color, its declaration and
 // its line. Listed in order, symbols are indented as in the document.
-func (a *app) symbolRow(c *ui.Context, sym symbols.Symbol, positions []int, nested bool) {
+func (a *app) symbolRow(sym symbols.Symbol, positions []int, nested bool) {
 	p := a.pal
 	if nested && sym.Depth > 0 {
-		ui.Box(c).Width(float32(min(sym.Depth, 24)) * 4).Shrink(0)
+		ui.Box().Style(style.Width(float32(min(sym.Depth, 24))*4), style.NoShrink(true))
 	}
 	icon, col := a.symbolIcon(sym.Kind)
-	ui.Icon(c, icon).FontSize(14).TextColor(col)
+	ui.Icon(icon).Style(style.FontSize(14), style.TextColor(col))
 	var spans []ui.Span
+	lastOn := false
 	k := 0
 	for i, r := range sym.Name {
 		for k < len(positions) && positions[k] < i {
 			k++
 		}
 		on := k < len(positions) && positions[k] == i
-		if n := len(spans); n > 0 && (spans[n-1].Weight == 650) == on {
+		if n := len(spans); n > 0 && lastOn == on {
 			spans[n-1].Text += string(r)
 			continue
 		}
-		sp := ui.Span{Text: string(r), Color: p.text}
+		lastOn = on
+		sp := ui.Span{Text: string(r), Style: style.TextColor(p.text)}
 		if on {
-			sp.Color, sp.Weight = p.accent, 650
+			sp.Style = style.Of(style.TextColor(p.accent), style.FontWeight(650))
 		}
 		spans = append(spans, sp)
 	}
-	ui.RichText(c, spans...).FontSize(13).SingleLine().Shrink(0)
-	ui.Text(c, sym.Detail).FontSize(12).Font(a.font.family).TextColor(p.faint).SingleLine().Shrink(1).Grow(1).MinWidth(0)
-	ui.Text(c, fmt.Sprint(sym.Line+1)).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(0)
+	ui.Spans(spans).Style(style.FontSize(13), style.SingleLine(true), style.NoShrink(true))
+	ui.Text(sym.Detail).Style(style.FontSize(12), style.Font(a.font.family), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.Grow(1), style.MinWidth(0))
+	ui.Text(fmt.Sprint(sym.Line+1)).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true), style.NoShrink(true))
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -169,7 +170,7 @@ func (a *app) previewHits(m *markdownPreview, i, cell, base int) []markdownHit {
 
 // previewFindView is the find widget over a Markdown preview, which goes
 // to the block of the current match.
-func (a *app) previewFindView(c *ui.Context, v *viewer) {
+func (a *app) previewFindView(v *viewer) {
 	f, m := &a.find, v.markdown
 	if !f.open {
 		return
@@ -179,14 +180,14 @@ func (a *app) previewFindView(c *ui.Context, v *viewer) {
 	if m.reveal && m.findCur >= 0 {
 		m.reveal = false
 		i := m.found[m.findCur].block
-		y, ok := a.markdownRowY(c, v, i)
-		if h := v.pane.Bounds(c).H; !ok || y < 0 || i < len(m.sync.rows) && y+m.sync.rows[i].Bounds(c).H > h {
-			m.list.ScrollTo(i, ui.Center)
+		y, ok := a.markdownRowY(v, i)
+		if h := v.pane.Bounds().H; !ok || y < 0 || i < len(m.sync.rows) && y+m.sync.rows[i].Bounds().H > h {
+			m.list.ScrollTo(i, style.Center)
 			// The text beside follows the preview, rather than the other way.
 			m.sync.placing, m.sync.userAt = false, time.Now()
 		}
 	}
-	a.findBoxView(c, findBox{
+	a.findBoxView(findBox{
 		n: len(m.found), cur: m.findCur, err: m.findErr,
 		step: func(by int) { a.stepPreview(m, by) },
 	})
@@ -195,7 +196,7 @@ func (a *app) previewFindView(c *ui.Context, v *viewer) {
 // markdownSpans are the spans of a run, those of the matches of find in
 // it highlighted: hits are where they are in the text of the runs, at
 // where the run starts in it.
-func (a *app) markdownSpans(r markdownInline, color ui.Color, size float32, blockCode bool, hits []markdownHit, at int) []ui.Span {
+func (a *app) markdownSpans(r markdownInline, color style.Color, size float32, blockCode bool, hits []markdownHit, at int) []ui.Span {
 	span := a.markdownSpan(r, color, size, blockCode)
 	if len(hits) == 0 || markdownFindRun(r) != r.text || r.text == "" {
 		return []ui.Span{span}
@@ -215,12 +216,12 @@ func (a *app) markdownSpans(r markdownInline, color ui.Color, size float32, bloc
 			s.Text = span.Text[from:to]
 			switch hit {
 			case 1:
-				s.Background, s.Radius = a.pal.match, 0
+				s.Style = style.Of(span.Style, style.Background(a.pal.match), style.Radius(0))
 			case 2:
 				// Underlined where the editor rings it, as a span has no
 				// border.
-				s.Background, s.Radius, s.Underline = a.pal.matchNow, 0, true
-				s.DecorationColor, s.DecorationThickness = a.pal.matchRing, 2
+				s.Style = style.Of(span.Style, style.Background(a.pal.matchNow), style.Radius(0), style.Underline(true),
+					style.DecorationColor(a.pal.matchRing), style.DecorationThickness(2))
 			}
 			out = append(out, s)
 		}

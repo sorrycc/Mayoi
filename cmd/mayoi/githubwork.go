@@ -10,6 +10,7 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
@@ -203,7 +204,7 @@ func (a *app) sendIssue(ctx *gitContext, n int) {
 // terminalPrompt hands a terminal's prompt to the agent once one runs in
 // it; until then, a card over the terminal says it waits, with buttons
 // that paste it now, copy it, or drop it.
-func (a *app) terminalPrompt(c *ui.Context, s *session) {
+func (a *app) terminalPrompt(s *session) {
 	if s.prompt == "" {
 		return
 	}
@@ -214,23 +215,22 @@ func (a *app) terminalPrompt(c *ui.Context, s *session) {
 		return
 	}
 	p := a.pal
-	card := a.floating(c, ui.Row(c.Key("term-prompt")).Absolute().Top(8).Right(12).MaxWidth(520).Padding(8, 8, 8, 12).Gap(8).
-		Radius(8).AlignItems(ui.Center), false).Transition(revealFade)
+	card := a.floating(ui.Row().Key("term-prompt").Style(style.Position(style.Absolute), style.Top(8), style.Right(12), style.MaxWidth(520), style.Padding(8, 8, 8, 12), style.Gap(8), style.Radius(8), style.Align(style.Center)), false).Style(revealFade)
 	card.Children(func() {
-		ui.Icon(c, iconAgent).FontSize(14).TextColor(p.accent).Shrink(0)
-		ui.Text(c, locales.GhPromptWaiting(s.promptOf)).FontSize(12).TextColor(p.text).Shrink(1).MinWidth(0).LineHeight(1.35)
-		if ui.Button(c.Key("prompt-paste"), locales.GhPasteNow()).Shrink(0).Clicked() {
+		ui.Icon(iconAgent).Style(style.FontSize(14), style.TextColor(p.accent), style.NoShrink(true))
+		ui.Text(locales.GhPromptWaiting(s.promptOf)).Style(style.FontSize(12), style.TextColor(p.text), style.Shrink(1), style.MinWidth(0), style.LineHeight(1.35))
+		ui.Button(locales.GhPasteNow()).Key("prompt-paste").Style(style.NoShrink(true)).OnClick(func() {
 			text := s.prompt
 			s.prompt, s.promptOf = "", ""
 			a.post(func() { s.term.Paste(text + "\n"); s.view.Focus() })
-		}
-		if a.smallButton(c, iconCopy, locales.GhCopyPrompt()) {
+		})
+		a.smallButton(iconCopy, locales.GhCopyPrompt(), func() {
 			a.services.WriteClipboard(s.prompt)
 			a.tell(note{message: locales.GhPromptCopied(s.promptOf)})
-		}
-		if a.smallButton(c, iconX, locales.GhDropPrompt()) {
+		})
+		a.smallButton(iconX, locales.GhDropPrompt(), func() {
 			s.prompt, s.promptOf = "", ""
-		}
+		})
 	})
 }
 

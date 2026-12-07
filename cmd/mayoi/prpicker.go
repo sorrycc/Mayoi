@@ -2,10 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
@@ -15,6 +17,8 @@ import (
 // prPicker is the box of the pull requests open, whose changes ↵ shows; a
 // number typed opens that one, whatever its state.
 type prPicker struct {
+	// keys are what the keys of its field do.
+	keys     func(ui.KeyEvent) bool
 	repoRoot string
 	open     bool
 	query    string
@@ -129,11 +133,20 @@ func (a *gitContext) prChoices() []prChoice {
 
 // prPickerView is the box of the pull requests: ↵ opens the changes of the
 // one chosen in a tab.
-func (a *app) prPickerView(c *ui.Context) {
+func (a *app) prPickerView() {
 	pick := &a.prs
-	if !pick.open {
-		return
-	}
+	a.pickerBox(func() bool { return pick.open }, 600, locales.CmdGitOpenPullRequest(), func() { pick.open = false }, func(ui.Element) {
+		ui.Row().Style(style.Padding(10, 14), style.BorderWidth(0, 0, 1, 0), style.BorderColor(follow(func() style.Color { return a.pal.border }))).Children(func() {
+			a.pickerField("pr-input", &pick.query, locales.PrPickerFind(), locales.CmdGitOpenPullRequest(), &pick.keys, func() { pick.sel = 0 })
+		})
+		live(a.prResults)
+	})
+}
+
+// prResults are the pull requests the box lists for the query, as the
+// frame shows them.
+func (a *app) prResults() {
+	pick := &a.prs
 	g := a.repositoryForRoot(pick.repoRoot)
 	if g.git.repo == nil || g.git.repo.Root != pick.repoRoot {
 		pick.open = false
@@ -146,73 +159,58 @@ func (a *app) prPickerView(c *ui.Context) {
 		pick.open = false
 		a.post(func() { g.openPullRequest(n, prConversation) })
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(600).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip().Role(ui.RoleDialog).Label(locales.CmdGitOpenPullRequest())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					in := a.textKeys(ui.TextInputBase(c.Key("pr-input"), &pick.query)).Grow(1).FontSize(14).AutoFocus().Placeholder(locales.PrPickerFind()).Label(locales.CmdGitOpenPullRequest())
-					if in.Changed() {
-						pick.sel = 0
-					}
-					if in.Shortcut(0, ui.KeyDown) {
-						pick.sel = min(pick.sel+1, len(choices)-1)
-						pick.moved = true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						pick.sel = max(pick.sel-1, 0)
-						pick.moved = true
-					}
-					if in.Submitted() && pick.sel < len(choices) {
-						open(choices[pick.sel].number)
-					}
-				})
-				ui.Scroll(c.Key("pr-results")).MaxHeight(380).Padding(6).Children(func() {
-					switch {
-					case pick.loading:
-						// Shapes of the rows to come follow those already
-						// there: the branch's pull request, or the number typed.
-					case pick.err != "" && len(choices) == 0:
-						ui.Text(c, pick.err).FontSize(13).TextColor(p.muted).Padding(7, 10)
-					case len(choices) == 0:
-						ui.Text(c, locales.PrPickerNone()).FontSize(13).TextColor(p.muted).Padding(7, 10)
-					}
-					for i, ch := range choices {
-						number := "#" + strconv.Itoa(ch.number)
-						row := ui.ButtonBase(c.Key("pr:"+number)).FillWidth().Padding(5, 10).Gap(10).Radius(6).AlignItems(ui.Center).Label(number + " " + ch.title)
-						if i == pick.sel && pick.moved {
-							row.ScrollIntoView()
-						}
-						if i != pick.sel && row.Hovered() {
-							row.Background(p.hover)
-						}
-						row.Transition(hoverFade)
-						row.Children(func() {
-							a.pickMark(c, i == pick.sel)
-							ui.Icon(c, iconPullRequest).FontSize(14).TextColor(p.muted)
-							if !ch.typed {
-								ui.Text(c, number).FontSize(13).TextColor(p.muted).SingleLine().Shrink(0)
-							}
-							ui.Text(c, ch.title).FontSize(13).TextColor(p.text).SingleLine().Shrink(1).MinWidth(0)
-							ui.Text(c, ch.detail).FontSize(12).TextColor(p.faint).SingleLine().Shrink(1).Grow(1).MinWidth(0)
-							if ch.current {
-								ui.Text(c, locales.PrPickerCurrent()).FontSize(11).TextColor(p.accent).SingleLine().Shrink(0)
-							}
-						})
-						if row.Clicked() {
-							open(ch.number)
-						}
-					}
-					if pick.loading {
-						a.pickerShapes(c, "pr-shapes", locales.PrPickerLoading(), max(4-len(choices), 1), shapeDetailAfter, 0, readingShown(c, &pick.readingAt, true))
-					}
-				})
-			})
-			pick.moved = false
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				pick.open = false
+	pick.keys = func(ev ui.KeyEvent) bool {
+		switch {
+		case ev.Mods == 0 && ev.Key == ui.KeyDown:
+			pick.sel, pick.moved = min(pick.sel+1, len(choices)-1), true
+		case ev.Mods == 0 && ev.Key == ui.KeyUp:
+			pick.sel, pick.moved = max(pick.sel-1, 0), true
+		case ev.Mods == 0 && ev.Key == ui.KeyEnter && pick.sel < len(choices):
+			open(choices[pick.sel].number)
+		default:
+			return false
+		}
+		return true
+	}
+	keptScroll(fmt.Sprintf("pr-results-%p", pick), style.Of(style.MaxHeight(380), style.Padding(6)), func() {
+		switch {
+		case pick.loading:
+			// Shapes of the rows to come follow those already
+			// there: the branch's pull request, or the number typed.
+		case pick.err != "" && len(choices) == 0:
+			ui.Text(pick.err).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(7, 10))
+		case len(choices) == 0:
+			ui.Text(locales.PrPickerNone()).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(7, 10))
+		}
+		for i, ch := range choices {
+			number := "#" + strconv.Itoa(ch.number)
+			row := ui.ButtonBase().Key("pr:"+number).Style(style.Width(style.Fill), style.Padding(5, 10), style.Gap(10), style.Radius(6), style.Align(style.Center)).Label(number + " " + ch.title)
+			if i == pick.sel && pick.moved {
+				row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 			}
-		})
+			if i != pick.sel {
+				row.Style(style.Hover(style.Background(p.hover)))
+			}
+			row.Style(hoverFade)
+			row.Children(func() {
+				a.pickMark(i == pick.sel)
+				ui.Icon(iconPullRequest).Style(style.FontSize(14), style.TextColor(p.muted))
+				if !ch.typed {
+					ui.Text(number).Style(style.FontSize(13), style.TextColor(p.muted), style.SingleLine(true), style.NoShrink(true))
+				}
+				ui.Text(ch.title).Style(style.FontSize(13), style.TextColor(p.text), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+				ui.Text(ch.detail).Style(style.FontSize(12), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.Grow(1), style.MinWidth(0))
+				if ch.current {
+					ui.Text(locales.PrPickerCurrent()).Style(style.FontSize(11), style.TextColor(p.accent), style.SingleLine(true), style.NoShrink(true))
+				}
+			})
+			row.OnClick(func() {
+				open(ch.number)
+			})
+		}
+		if pick.loading {
+			a.pickerShapes("pr-shapes", locales.PrPickerLoading(), max(4-len(choices), 1), shapeDetailAfter, 0, readingShown(&pick.readingAt, true))
+		}
+		pick.moved = false
 	})
 }

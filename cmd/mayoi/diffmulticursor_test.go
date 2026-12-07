@@ -145,7 +145,7 @@ func TestDiffMultiPointerAndPainting(t *testing.T) {
 	hs.settle()
 	row := diffEditRow(v, path, 3)
 	x, y := at(row, 1, 2.3)
-	hs.tt.ClickAtWith(ui.Alt, x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	expectSpans(t, e.ed, [2]int{14, 14}, [2]int{25, 25})
 	sx, sy := at(diffEditRow(v, path, 2), 1, 0.4)
@@ -157,10 +157,10 @@ func TestDiffMultiPointerAndPainting(t *testing.T) {
 		t.Fatal("the secondary selection was not painted")
 	}
 	hs.shot("diff-multicursor")
-	hs.tt.ClickAtWith(ui.Alt, x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	expectSpans(t, e.ed, [2]int{14, 15})
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if len(e.ed.cursors) != 0 || snapLineOf(e) != 3 {
 		t.Fatal("plain click did not return to one selection on the clicked line")
@@ -440,9 +440,9 @@ func TestDiffMultiPassivePointerKeepsComposition(t *testing.T) {
 			x := origin.X + g.textX + g.right() + hs.a.font.charW - left.scroll.X
 			y += origin.Y - left.scroll.Y + hs.a.font.lineH/2
 			if event == "hover" {
-				hs.tt.Move(x, y)
+				hs.tt.MoveTo(ui.Point{X: x, Y: y})
 			} else {
-				hs.tt.Scroll(x, y, 0, hs.a.font.lineH)
+				hs.tt.Scroll(ui.Point{X: x, Y: y}, 0, hs.a.font.lineH)
 			}
 			hs.settle()
 			if !e.ed.composing || len(e.doc.hist.undo) != 0 {

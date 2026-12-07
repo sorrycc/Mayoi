@@ -235,13 +235,13 @@ func TestFoldGutterClicks(t *testing.T) {
 	a := hs.a
 	x := a.window.SidebarWidth + d.gutterW - 14 - foldColW/2
 	y := titleBarH + tabStripH + crumbsH + editorPadY + 2.5*a.font.lineH
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	hs.settle()
 	if !d.folding.hover {
 		t.Errorf("the pointer over the gutter is not seen")
 	}
 	hs.shot("fold-gutter-hover")
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if lines := d.foldLines(); len(lines) != 1 || lines[0] != 2 {
 		t.Fatalf("the click folded %v", lines)
@@ -254,15 +254,15 @@ func TestFoldGutterClicks(t *testing.T) {
 		t.Fatalf("the click changed the text")
 	}
 	pill := d.folding.pills[0].r
-	hs.tt.ClickAt(a.window.SidebarWidth+pill.X+pill.W/2, titleBarH+tabStripH+crumbsH+pill.Y+pill.H/2)
+	hs.tt.ClickAt(ui.Point{X: a.window.SidebarWidth + pill.X + pill.W/2, Y: titleBarH + tabStripH + crumbsH + pill.Y + pill.H/2})
 	hs.settle()
 	if len(d.folding.marks) != 0 {
 		t.Fatalf("the mark's click left %v", d.foldLines())
 	}
 	// The chevron folds it again, and opens it.
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if len(d.folding.marks) != 0 {
 		t.Errorf("two clicks left %v", d.foldLines())

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // benchMarkdown is the changelog and the docs, some thousands of lines
@@ -66,7 +68,7 @@ func BenchmarkMarkdownScrollFrame(b *testing.B) {
 		if i/200%2 == 1 {
 			dy = -80
 		}
-		hs.tt.Scroll(600, 400, 0, dy)
+		hs.tt.Scroll(ui.Point{X: 600, Y: 400}, 0, dy)
 		step(hs.tt)
 	}
 }

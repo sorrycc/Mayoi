@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"mayoi/internal/claudetheme"
 	"mayoi/locales"
@@ -391,11 +391,11 @@ func claudeThemeOf(p *palette, previous string) claudetheme.Theme {
 	muted := legibleAt(p.muted, p.dark, 4.5, bg)
 	faint := legibleAt(p.faint, p.dark, 3, bg)
 	accent := legibleAt(p.accent, p.dark, 4.5, bg)
-	fg := func(c ui.Color) ui.Color { return legibleAt(c, p.dark, 4.5, bg) }
-	mark := func(c ui.Color) ui.Color { return legibleAt(c, p.dark, 3, bg) }
-	shimmer := func(c ui.Color) ui.Color { return c.Mix(text, 0.35) }
-	tint := func(c ui.Color, a float32) ui.Color { return c.Alpha(a).Over(bg) }
-	o := map[string]ui.Color{
+	fg := func(c style.Color) style.Color { return legibleAt(c, p.dark, 4.5, bg) }
+	mark := func(c style.Color) style.Color { return legibleAt(c, p.dark, 3, bg) }
+	shimmer := func(c style.Color) style.Color { return c.Mix(text, 0.35) }
+	tint := func(c style.Color, a float32) style.Color { return c.Alpha(a).Over(bg) }
+	o := map[string]style.Color{
 		"text":                       text,
 		"inverseText":                bg,
 		"background":                 bg,
@@ -459,7 +459,7 @@ func claudeThemeOf(p *palette, previous string) claudetheme.Theme {
 // legibleAt is legible for a contrast of ratio on back: col itself when
 // it reads, or else col mixed toward black on a light background, or
 // white on a dark one, no further than it must.
-func legibleAt(col ui.Color, dark bool, ratio float64, back ui.Color) ui.Color {
+func legibleAt(col style.Color, dark bool, ratio float64, back style.Color) style.Color {
 	if col.A < 255 {
 		col = col.Over(back)
 	}

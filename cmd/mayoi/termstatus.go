@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/agents"
@@ -81,7 +82,7 @@ func progStatus(s *session) (terminal.StatusRecord, bool) {
 }
 
 // progColor is the color of a program's state.
-func (a *app) progColor(st terminal.StatusState) ui.Color {
+func (a *app) progColor(st terminal.StatusState) style.Color {
 	p := a.pal
 	switch st {
 	case terminal.StatusBlocked:
@@ -364,7 +365,7 @@ const (
 // and, from the top, done of it, while done says how far the work is, or
 // an arc that turns, growing and shrinking as it does. It stays still for
 // those who ask for less motion.
-func workRing(pt *ui.Painter, cx, cy, r float32, col ui.Color, done float32, calm bool) {
+func workRing(pt *ui.Painter, cx, cy, r float32, col style.Color, done float32, calm bool) {
 	var track ui.Path
 	track.Circle(cx, cy, r)
 	pt.StrokePath(&track, 1.75, col.Alpha(0.25))
@@ -388,7 +389,7 @@ func workRing(pt *ui.Painter, cx, cy, r float32, col ui.Color, done float32, cal
 // workArc strokes length of the circle of radius r around cx, cy from
 // from, as fractions of it, in two where it goes past where the circle
 // starts.
-func workArc(pt *ui.Painter, cx, cy, r float32, col ui.Color, from, length float32) {
+func workArc(pt *ui.Painter, cx, cy, r float32, col style.Color, from, length float32) {
 	if length <= 0.005 {
 		return
 	}
@@ -451,14 +452,15 @@ func hcJustReady(s *session) bool {
 // sending out rings while it starts or waits, and once as it gets there.
 // The badge grows in and shrinks away as the state comes and goes, and
 // its color follows the state.
-func (a *app) termIcon(c *ui.Context, s *session, size float32, tint, bg ui.Color) {
+func (a *app) termIcon(s *session, size float32, tint, bg style.Color) {
+	c := ui.Current()
 	p := a.pal
 	st := termStatus(s)
 	prog, busy := progStatus(s)
 	// Starting or waiting for its shell comes first: the program's
 	// status is old while it does.
 	busy = busy && st != termStarting && st != termWaiting
-	box := ui.Box(c).Size(size, size).Shrink(0)
+	box := ui.Box().Style(style.Width(size), style.Height(size)).Style(style.NoShrink(true))
 	switch {
 	case busy:
 		box.Tooltip(progTip(s.status)).Label(progLine(prog))
@@ -472,7 +474,7 @@ func (a *app) termIcon(c *ui.Context, s *session, size float32, tint, bg ui.Colo
 		if h, ok := termAgent(s); ok {
 			icon, tint = agentIcon(p, h)
 		}
-		ui.Icon(c, icon).FontSize(size).TextColor(tint)
+		ui.Icon(icon).Style(style.FontSize(size), style.TextColor(tint))
 		if st == termHere && !busy {
 			return
 		}
@@ -486,9 +488,9 @@ func (a *app) termIcon(c *ui.Context, s *session, size float32, tint, bg ui.Colo
 			col = p.modifiedFg
 		}
 		const d, cut = float32(6), float32(1.5)
-		badge := ui.Box(c.Key("dot")).Absolute().Right(-2-cut).Bottom(-1-cut).Size(d+2*cut, d+2*cut).Transition(dotPop)
-		col = badge.AnimateColor("col", col, ui.Smooth)
-		bg = badge.AnimateColor("bg", bg, ui.Animation{Duration: hoverFade.Duration})
+		badge := ui.Box().Key("dot").Style(style.Position(style.Absolute), style.Right(-2-cut), style.Bottom(-1-cut)).Style(style.Width(d+2*cut), style.Height(d+2*cut)).Style(dotPop)
+		col = animateColor("termstatus-col", col, ui.Smooth)
+		bg = animateColor("termstatus-bg", bg, ui.Animation{Duration: motionHover})
 		// The rings stay still for those who ask for less motion.
 		calm := c.Preferences().ReduceMotion
 		var pulse time.Time
@@ -528,7 +530,7 @@ func termAgent(s *session) (agents.Harness, bool) {
 // fade, as a beacon, at 30 frames a second; a moment after ready, one
 // ring does, quicker and at 60, as the shell gets there. The window
 // paints them without building the view.
-func statusDot(pt *ui.Painter, r ui.Rect, cut float32, col, bg ui.Color, pulse, ready time.Time) {
+func statusDot(pt *ui.Painter, r ui.Rect, cut float32, col, bg style.Color, pulse, ready time.Time) {
 	dot := ui.Rect{X: r.X + cut, Y: r.Y + cut, W: r.W - 2*cut, H: r.H - 2*cut}
 	switch since := pt.Now().Sub(ready); {
 	case beacon(pt, dot, col, pulse, 0.9, 0.45):
@@ -544,7 +546,7 @@ func statusDot(pt *ui.Painter, r ui.Rect, cut float32, col, bg ui.Color, pulse, 
 // that swells from dot and fades every pulseBeat, at 30 frames a second,
 // and reports whether it did. The badge of a terminal and the icon of its
 // pill beat together, as they go by the same time.
-func beacon(pt *ui.Painter, dot ui.Rect, col ui.Color, pulse time.Time, reach, alpha float32) bool {
+func beacon(pt *ui.Painter, dot ui.Rect, col style.Color, pulse time.Time, reach, alpha float32) bool {
 	waited := pt.Now().Sub(pulse)
 	if pulse.IsZero() || waited >= pulseFor {
 		return false
@@ -556,7 +558,7 @@ func beacon(pt *ui.Painter, dot ui.Rect, col ui.Color, pulse time.Time, reach, a
 
 // ring paints a ring of col swollen from dot by reach of its width, t of
 // the way, fading as it goes.
-func ring(pt *ui.Painter, dot ui.Rect, col ui.Color, t, reach, alpha float32) {
+func ring(pt *ui.Painter, dot ui.Rect, col style.Color, t, reach, alpha float32) {
 	grow := dot.W * reach * easeOutCubic(t)
 	o := ui.Rect{X: dot.X - grow, Y: dot.Y - grow, W: dot.W + 2*grow, H: dot.H + 2*grow}
 	pt.Fill(o, col.Alpha(alpha*(1-t)), o.W/2)
@@ -576,18 +578,18 @@ func (a *app) hcMenu(m *ui.Menu, s *session) {
 	if s.hc == "" {
 		return
 	}
-	if m.Item(locales.TermCopyHC()).Chosen() {
+	m.Item(locales.TermCopyHC()).OnClick(func() {
 		addr := s.hc
 		a.post(func() {
 			a.services.WriteClipboard(addr)
 			a.tell(note{message: locales.CopiedText(addr)})
 		})
-	}
+	})
 }
 
 // pillMotion is how the pill over a terminal comes, changes and goes: it
 // drops in, its width follows what it says, and it rises away.
-var pillMotion = ui.ElementTransition{Duration: motionShow, Colors: true, Size: true, Enter: &ui.Motion{Y: -6}, Exit: &ui.Motion{Y: -4}}
+var pillMotion = style.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: motionShow}, Colors: true, Size: true, Opacity: true, Pose: true}))
 
 // waitPill is the pill over a terminal that waits, at its upper right:
 // a spinner in the color of its badge and what it waits for, which turns
@@ -595,10 +597,10 @@ var pillMotion = ui.ElementTransition{Duration: motionShow, Colors: true, Size: 
 // shell in herdr-core gets there, the spinner turns into a check and the
 // pill says so for a moment, then rises away. While the terminal waits
 // for nothing, the pill says what its programs do.
-func (a *app) waitPill(c *ui.Context, s *session) {
+func (a *app) waitPill(s *session) {
 	msg, ready := termWait(s), hcJustReady(s)
 	if msg == "" && !ready {
-		a.progPill(c, s)
+		a.progPill(s)
 		return
 	}
 	p := a.pal
@@ -609,29 +611,29 @@ func (a *app) waitPill(c *ui.Context, s *session) {
 	case termStatus(s) == termWaiting:
 		col = p.modifiedFg
 	}
-	box := ui.Row(c.Key("term-wait")).Absolute().Top(8).Right(14).Padding(4, 10, 4, 8).Gap(7).Radius(11).AlignItems(ui.Center).Clip().Label(msg)
-	a.floating(c, box, false).Transition(pillMotion).Children(func() {
-		ui.Box(c).Size(11, 11).Shrink(0).Children(func() {
+	box := ui.Row().Key("term-wait").Style(style.Position(style.Absolute), style.Top(8), style.Right(14), style.Padding(4, 10, 4, 8), style.Gap(7), style.Radius(11), style.Align(style.Center), style.Overflow(style.Clip)).Label(msg)
+	a.floating(box, false).Style(pillMotion).Children(func() {
+		ui.Box().Style(style.Width(11), style.Height(11)).Style(style.NoShrink(true)).Children(func() {
 			switch {
 			case ready:
-				ui.Icon(c.Key("ok"), iconCheck).FontSize(11).TextColor(col).Transition(dotPop)
+				ui.Icon(iconCheck).Key("ok").Style(style.FontSize(11), style.TextColor(col)).Style(dotPop)
 			case waitedLong(s) && termStatus(s) == termWaiting:
 				// Still after a while, as the badge, for a machine away
 				// for long.
-				ui.Icon(c.Key("away"), iconWifiOff).FontSize(11).TextColor(col).Transition(dotPop)
+				ui.Icon(iconWifiOff).Key("away").Style(style.FontSize(11), style.TextColor(col)).Style(dotPop)
 			case waitedLong(s):
-				ui.Icon(c.Key("slow"), iconClock).FontSize(11).TextColor(col).Transition(dotPop)
+				ui.Icon(iconClock).Key("slow").Style(style.FontSize(11), style.TextColor(col)).Style(dotPop)
 			default:
-				ui.Spinner(c.Key("spin")).Size(11, 11).TextColor(col).Transition(dotPop)
+				ui.Spinner().Key("spin").Style(style.Width(11), style.Height(11)).Style(style.TextColor(col)).Style(dotPop)
 			}
 		})
-		ui.Text(c, msg).FontSize(11.5).TextColor(p.muted).SingleLine().MaxWidth(320).ContentTransition(pillText)
+		ui.Text(msg).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true), style.MaxWidth(320)).ContentTransition(pillText)
 	})
 }
 
 // pillText is how what the pill over a terminal says changes: it fades
 // across.
-var pillText = ui.ContentTransition{Animation: &ui.Animation{Duration: motionShow}}
+var pillText = ui.ContentTransition{Animation: ui.Animation{Duration: motionShow}}
 
 // progBar is how the bar of the pill over a terminal follows the
 // progress of the work it shows.
@@ -644,7 +646,8 @@ const progBar = 180 * time.Millisecond
 // that waits for the user is ringed in its color, and its icon calls as
 // the badge does. As the work finishes or fails, the pill says so for a
 // moment, then rises away.
-func (a *app) progPill(c *ui.Context, s *session) {
+func (a *app) progPill(s *session) {
+	c := ui.Current()
 	r, ok := progPilled(s)
 	if !ok {
 		return
@@ -652,17 +655,17 @@ func (a *app) progPill(c *ui.Context, s *session) {
 	p := a.pal
 	col := a.progColor(r.State)
 	who, what := progParts(r)
-	box := ui.Row(c.Key("term-wait")).Absolute().Top(8).Right(14).Padding(4, 10, 4, 8).Gap(6).Radius(11).AlignItems(ui.Center).Clip().Label(progLine(r))
-	a.floating(c, box, false)
+	box := ui.Row().Key("term-wait").Style(style.Position(style.Absolute), style.Top(8), style.Right(14), style.Padding(4, 10, 4, 8), style.Gap(6), style.Radius(11), style.Align(style.Center), style.Overflow(style.Clip)).Label(progLine(r))
+	a.floating(box, false)
 	var pulse time.Time
 	if r.State == terminal.StatusBlocked {
-		box.Border(1, col.Alpha(0.55))
+		box.Style(style.BorderWidth(1), style.BorderColor(col.Alpha(0.55)))
 		if !c.Preferences().ReduceMotion {
 			pulse = s.statusSince
 		}
 	}
-	box.Transition(pillMotion).Children(func() {
-		mark := ui.Box(c.Key("mark")).Size(11, 11).Shrink(0)
+	box.Style(pillMotion).Children(func() {
+		mark := ui.Box().Key("mark").Style(style.Width(11), style.Height(11)).Style(style.NoShrink(true))
 		mark.Draw(func(pt *ui.Painter, b ui.Rect) {
 			const d = 5
 			beacon(pt, ui.Rect{X: b.X + (b.W-d)/2, Y: b.Y + (b.H-d)/2, W: d, H: d}, col, pulse, 1.4, 0.35)
@@ -670,31 +673,30 @@ func (a *app) progPill(c *ui.Context, s *session) {
 		mark.Children(func() {
 			switch {
 			case r.State == terminal.StatusBlocked && r.Kind == terminal.KindAuth:
-				ui.Icon(c.Key("auth"), iconLock).FontSize(11).TextColor(col).Transition(dotPop)
+				ui.Icon(iconLock).Key("auth").Style(style.FontSize(11), style.TextColor(col)).Style(dotPop)
 			case r.State == terminal.StatusBlocked:
-				ui.Icon(c.Key("ask"), iconMessageAlert).FontSize(11).TextColor(col).Transition(dotPop)
+				ui.Icon(iconMessageAlert).Key("ask").Style(style.FontSize(11), style.TextColor(col)).Style(dotPop)
 			case r.State == terminal.StatusDone:
-				ui.Icon(c.Key("ok"), iconCheck).FontSize(11).TextColor(col).Transition(dotPop)
+				ui.Icon(iconCheck).Key("ok").Style(style.FontSize(11), style.TextColor(col)).Style(dotPop)
 			case r.State == terminal.StatusError:
-				ui.Icon(c.Key("fail"), iconX).FontSize(11).TextColor(col).Transition(dotPop)
+				ui.Icon(iconX).Key("fail").Style(style.FontSize(11), style.TextColor(col)).Style(dotPop)
 			default:
-				ui.Spinner(c.Key("spin")).Size(11, 11).TextColor(col).Transition(dotPop)
+				ui.Spinner().Key("spin").Style(style.Width(11), style.Height(11)).Style(style.TextColor(col)).Style(dotPop)
 			}
 		})
 		if who != "" {
-			ui.Text(c.Key("who"), who).FontSize(11.5).FontWeight(600).TextColor(p.text).SingleLine().MaxWidth(120)
+			ui.Text(who).Key("who").Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.text), style.SingleLine(true), style.MaxWidth(120))
 		}
-		ui.Text(c.Key("what"), what).FontSize(11.5).TextColor(p.muted).SingleLine().MaxWidth(220).ContentTransition(pillText)
+		ui.Text(what).Key("what").Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true), style.MaxWidth(220)).ContentTransition(pillText)
 		if r.Progress >= 0 {
-			ui.Text(c.Key("pct"), fmt.Sprintf("%d%%", r.Progress)).FontSize(11).FontFeatures("tnum").TextColor(p.faint).SingleLine().Shrink(0)
+			ui.Textf("%d%%", r.Progress).Key("pct").Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(p.faint), style.SingleLine(true), style.NoShrink(true))
 		}
 		if n := progOthers(s.status); n > 0 {
-			ui.Text(c.Key("more"), fmt.Sprintf("+%d", n)).FontSize(10.5).FontWeight(600).FontFeatures("tnum").TextColor(p.muted).
-				Padding(0, 5, 0, 5).Radius(7).Background(p.faint.Alpha(0.18)).SingleLine().Shrink(0).Transition(dotPop)
+			ui.Textf("+%d", n).Key("more").Style(style.FontSize(10.5), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(p.muted), style.Padding(0, 5, 0, 5), style.Radius(7), style.Background(p.faint.Alpha(0.18)), style.SingleLine(true), style.NoShrink(true)).Style(dotPop)
 		}
 		if r.Progress >= 0 {
-			bar := ui.Box(c.Key("bar")).Absolute().Left(0).Right(0).Bottom(0).Height(2).Transition(ui.ElementTransition{Duration: progBar})
-			done := bar.Animate("done", float32(r.Progress)/100, progBar)
+			bar := ui.Box().Key("bar").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Height(2), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: progBar, Ease: ui.EaseOut}, Position: true, Size: true, Colors: true, Shadow: true}))
+			done := animate("termstatus-done", float32(r.Progress)/100, progBar)
 			bar.Draw(func(pt *ui.Painter, b ui.Rect) {
 				pt.Fill(b, col.Alpha(0.16), 0)
 				pt.Fill(ui.Rect{X: b.X, Y: b.Y, W: b.W * done, H: b.H}, col, 0)

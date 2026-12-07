@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -68,8 +69,8 @@ type searchState struct {
 	matchCase, word, regex bool
 	replacing, details     bool
 
-	input ui.Handle
-	list  ui.ListState
+	input ui.Element
+	list  listState
 	row   int
 	// toList moves the keyboard to the results once the list is built,
 	// which Focus asks of it.
@@ -145,7 +146,11 @@ func (a *app) showSearch(replace bool) {
 	s.replacing = s.replacing || replace
 	a.window.SidebarClosed, a.window.SidebarView = false, "search"
 	a.settings.Changed()
-	s.input.SelectAll()
+	a.post(func() {
+		if in := searchFields[fmt.Sprintf("search-query-%p", &s.query)]; in != nil {
+			selectAllIn(in)
+		}
+	})
 }
 
 // searchInFolder shows search with its files to include set to a folder,
@@ -937,7 +942,7 @@ func (a *app) replaceAllInFiles() {
 
 // searchView is the search view of the sidebar: the query and its
 // options, and the matches found, under their files.
-func (a *app) searchView(c *ui.Context) {
+func (a *app) searchView() {
 	p := a.pal
 	s := &a.inFiles
 	if k := s.searchKey(a.searchFollowsSymlinks()); k != s.key {
@@ -945,100 +950,124 @@ func (a *app) searchView(c *ui.Context) {
 		bg.AfterFunc(searchPause, a.invalidate)
 	}
 	if s.query != "" && (s.running || s.waiting) {
-		ui.Progress(c.Key("search-activity"), -1).Height(2).Radius(0).Label(locales.SearchSearching())
+		ui.ProgressBar(-1).Key("search-activity").Style(style.Height(2), style.Radius(0)).Label(locales.SearchSearching())
 	} else {
-		ui.Box(c.Key("search-activity")).Height(2)
+		ui.Box().Key("search-activity").Style(style.Height(2))
 	}
-	ui.Column(c).Padding(0, 12, 6, 6).Gap(5).Children(func() {
-		ui.Row(c).Gap(2).AlignItems(ui.Stretch).Children(func() {
-			b := ui.ButtonBase(c.Key("toggle-replace")).Width(18).Radius(4).Justify(ui.Center).AlignItems(ui.Center).
+	ui.Column().Style(style.Padding(0, 12, 6, 6), style.Gap(5)).Children(func() {
+		ui.Row().Style(style.Gap(2), style.Align(style.Stretch)).Children(func() {
+			b := ui.ButtonBase().Key("toggle-replace").Style(style.Width(18), style.Radius(4), style.Justify(style.Center), style.Align(style.Center)).
 				Label(locales.SearchToggleReplace()).Tooltip(a.withKey(locales.SearchToggleReplace(), "edit.replaceInFiles"))
-			if b.Hovered() {
-				b.Background(p.hover)
-			}
-			b.Transition(hoverFade)
-			b.Children(func() { chevron(c, s.replacing).FontSize(13).TextColor(p.muted) })
-			if b.Clicked() {
+			b.Style(style.Hover(style.Background(p.hover)))
+			b.Style(hoverFade)
+			b.Children(func() {
+				chevron(s.replacing).Style(style.FontSize(13), style.TextColor(p.muted))
+			})
+			b.OnClick(func() {
 				s.replacing = !s.replacing
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
-				in := a.searchField(c, "search-query", &s.query, locales.CmdViewSearch(), &s.input, func() {
-					a.optionToggle(c, iconCase, locales.FindMatchCase(), &s.matchCase)
-					a.optionToggle(c, iconWord, locales.FindWholeWord(), &s.word)
-					a.optionToggle(c, iconRegex, locales.FindRegex(), &s.regex)
+			})
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
+				a.searchField("search-query", &s.query, locales.CmdViewSearch(), &s.input, func() {
+					a.optionToggle(iconCase, locales.FindMatchCase(), &s.matchCase, nil)
+					a.optionToggle(iconWord, locales.FindWholeWord(), &s.word, nil)
+					a.optionToggle(iconRegex, locales.FindRegex(), &s.regex, nil)
+				}, func(in *ui.TextInputElement) {
+					in.OnSubmit(func() {
+						if ui.Current().Modifiers()&ui.Shift != 0 {
+							a.searchStepBack()
+						} else {
+							a.startSearch()
+						}
+					})
+					in.OnShortcut(0, ui.KeyDown, func() {
+						if len(s.files) > 0 {
+							s.row = min(1, len(a.searchRows())-1)
+							s.toList = true
+							a.previewRow()
+							a.invalidate()
+						}
+					})
 				})
-				if in.Submitted() {
-					if in.SubmittedMods()&ui.Shift != 0 {
-						a.searchStepBack()
-					} else {
-						a.startSearch()
-					}
-				}
-				if in.Shortcut(0, ui.KeyDown) && len(s.files) > 0 {
-					s.row = min(1, len(a.searchRows())-1)
-					s.toList = true
-					a.previewRow()
-				}
 				if !s.replacing {
 					return
 				}
-				with := a.searchField(c, "search-with", &s.with, locales.FindReplace(), nil, func() {
-					if a.smallButton(c, iconReplaceAll, locales.FindReplaceAll()) && s.count > 0 {
-						a.post(a.replaceAllInFiles)
-					}
+				a.searchField("search-with", &s.with, locales.FindReplace(), nil, func() {
+					a.smallButton(iconReplaceAll, locales.FindReplaceAll(), func() {
+						if s.count > 0 {
+							a.post(a.replaceAllInFiles)
+						}
+					})
+				}, func(in *ui.TextInputElement) {
+					in.OnSubmit(a.replaceAllInFiles)
 				})
-				if with.Submitted() {
-					a.replaceAllInFiles()
-				}
 			})
 		})
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(0, 0, 0, 20).Children(func() {
-			a.searchSummary(c)
-			if a.iconButton(c, iconMore, locales.SearchToggleDetails(), s.details).Size(22, 18).Clicked() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Padding(0, 0, 0, 20)).Children(func() {
+			a.searchSummary()
+			a.iconButton(iconMore, locales.SearchToggleDetails(), s.details).Style(style.Width(22), style.Height(18)).OnClick(func() {
 				s.details = !s.details
-			}
+			})
 		})
 		if !s.details {
 			return
 		}
-		ui.Column(c).Gap(4).Padding(0, 0, 0, 20).Children(func() {
-			ui.Text(c, locales.SearchFilesInclude()).FontSize(11).TextColor(p.muted)
-			if a.searchField(c, "search-include", &s.include, locales.SearchIncludeExample(), nil, nil).Submitted() {
-				a.startSearch()
-			}
-			ui.Text(c, locales.SearchFilesExclude()).FontSize(11).TextColor(p.muted).Margin(2, 0, 0, 0)
-			if a.searchField(c, "search-exclude", &s.exclude, locales.SearchExcludeExample(), nil, nil).Submitted() {
-				a.startSearch()
-			}
+		ui.Column().Style(style.Gap(4), style.Padding(0, 0, 0, 20)).Children(func() {
+			ui.Text(locales.SearchFilesInclude()).Style(style.FontSize(11), style.TextColor(p.muted))
+			a.searchField("search-include", &s.include, locales.SearchIncludeExample(), nil, nil, func(in *ui.TextInputElement) {
+				in.OnSubmit(a.startSearch)
+			})
+			ui.Text(locales.SearchFilesExclude()).Style(style.FontSize(11), style.TextColor(p.muted), style.Margin(2, 0, 0, 0))
+			a.searchField("search-exclude", &s.exclude, locales.SearchExcludeExample(), nil, nil, func(in *ui.TextInputElement) {
+				in.OnSubmit(a.startSearch)
+			})
 		})
 	})
-	a.searchResults(c)
+	a.searchResults()
 }
 
-// searchField is a text field of the search view, with what goes after
-// its text, as its options, and returns its input.
-func (a *app) searchField(c *ui.Context, key string, value *string, placeholder string, bind *ui.Handle, after func()) ui.Element {
-	p := a.pal
-	var in ui.Element
-	field := ui.Row(c).Height(26).Padding(0, 4, 0, 8).Gap(2).AlignItems(ui.Center).Radius(5).
-		Background(p.editor).Border(1, p.border).Transition(fieldFocus)
-	field.Children(func() {
-		in = a.textKeys(ui.TextInputBase(c.Key(key), value)).Grow(1).MinWidth(0).FontSize(12.5).Placeholder(placeholder).Label(placeholder)
-		if bind != nil {
-			in.Bind(bind)
-		}
-		if in.Focused() {
-			field.Border(1, p.accentDim)
-		}
-		if after != nil {
-			after()
-		}
+// searchField is a field of the sidebar that a search types in, of what
+// value holds, made once: key, with value's address, names it. bind keeps
+// its input, after adds what goes at its end, made anew each frame, and
+// setup gives the input its handlers, once. It returns the input.
+func (a *app) searchField(key string, value *string, placeholder string, bind *ui.Element, after func(), setup func(in *ui.TextInputElement)) *ui.TextInputElement {
+	key = fmt.Sprintf("%s-%p", key, value)
+	ui.Keep(key, func() ui.Element {
+		var in *ui.TextInputElement
+		field := ui.Row().Style(style.Height(26), style.Padding(0, 4, 0, 8), style.Gap(2), style.Align(style.Center), style.Radius(5), style.BorderWidth(1),
+			frameStyle(func() style.Attr {
+				p := a.pal
+				edge := p.border
+				if in != nil && in.Focused() {
+					edge = p.accentDim
+				}
+				return style.Of(style.Background(p.editor), style.BorderColor(edge))
+			})).Style(fieldFocus)
+		field.Children(func() {
+			in = ui.TextInputBase(bound(value)).Placeholder(placeholder)
+			a.textKeys(in.Element).Key(key).Style(style.Grow(1), style.MinWidth(0), style.FontSize(12.5)).Label(placeholder)
+			if bind != nil {
+				in.Ref(bind)
+			}
+			if after != nil {
+				live(after)
+			}
+			if setup != nil {
+				setup(in)
+			}
+		})
+		searchFields[key] = in
+		ui.OnCleanup(func() { delete(searchFields, key) })
+		return field
 	})
-	return in
+	return searchFields[key]
 }
+
+// searchFields are the inputs of the fields searchField made, by their
+// keys.
+var searchFields = map[string]*ui.TextInputElement{}
 
 // searchSummary says what the search found.
-func (a *app) searchSummary(c *ui.Context) {
+func (a *app) searchSummary() {
 	p := a.pal
 	s := &a.inFiles
 	col := p.muted
@@ -1063,79 +1092,131 @@ func (a *app) searchSummary(c *ui.Context) {
 			msg = locales.SearchNoResultsFiltered()
 		}
 	}
-	ui.Text(c, msg).FontSize(11.5).TextColor(col).Grow(1).SingleLine().Shrink(1)
+	ui.Text(msg).Style(style.FontSize(11.5), style.TextColor(col), style.Grow(1), style.SingleLine(true), style.Shrink(1))
 }
 
 // searchResults lists the matches under their files.
-func (a *app) searchResults(c *ui.Context) {
-	p := a.pal
+func (a *app) searchResults() {
 	s := &a.inFiles
-	rows, files := a.searchRows(), s.files
-	if len(rows) == 0 {
+	if len(a.searchRows()) == 0 {
 		if s.query == "" {
-			a.searchHint(c)
+			a.searchHint()
 		}
 		return
 	}
-	s.list.Selected = &s.row
-	s.list.Header = func(i int) bool { return i < len(rows) && rows[i].match < 0 }
-	s.list.Key = func(i int) any {
-		if i >= len(rows) {
-			return i
-		}
-		r := rows[i]
-		if r.match < 0 {
-			return files[r.file].rel
-		}
-		return [2]any{files[r.file].rel, files[r.file].matches[r.match].start}
-	}
-	s.list.Label = func(i int) string {
-		if i >= len(rows) || rows[i].match < 0 {
-			return ""
-		}
-		m := files[rows[i].file].matches[rows[i].match]
-		return strings.TrimSpace(m.pre + m.hit + m.post)
-	}
-	base := c.Theme()
-	quiet := *base
-	quiet.Accent, quiet.AccentText, quiet.SurfaceHover = p.active, p.text, p.hover
-	c.SetTheme(&quiet)
-	var action func()
-	first := firstMatchRow(rows)
-	out := ui.List(c.Key("search"), &s.list, len(rows), func(i int) {
-		r := rows[i]
-		f := files[r.file]
-		// Up from the first match goes back to the query; the row asks
-		// for it before the list does.
-		if i == first && s.row == first && s.list.Shortcut(c, 0, ui.KeyUp) {
-			action = func() { s.input.Focus() }
-		}
-		if r.match < 0 {
-			a.searchHeader(c, f, &action)
-		} else {
-			a.searchMatchRow(c, i, f, f.matches[r.match], &action)
-		}
-	}).Grow(1).Padding(0, 6, 8, 6)
-	c.SetTheme(base)
-	if s.toList && s.list.Focus(c) {
+	ui.Keep(fmt.Sprintf("search-list-%p", s), a.searchList)
+	if s.toList {
 		s.toList = false
+		s.list.Focus()
 	}
-	if s.list.Shortcut(c, 0, ui.KeyEscape) {
-		s.input.Focus()
+}
+
+// searchRowKey is the key of a row of the results: its file's, and its
+// match's start.
+func (a *app) searchRowKey(r searchRow) string {
+	f := a.inFiles.files[r.file]
+	if r.match < 0 {
+		return f.rel
 	}
-	if action != nil {
-		action()
+	return f.rel + "\x00" + strconv.Itoa(f.matches[r.match].start)
+}
+
+// searchList is the list of the results, made once: each row shows what
+// the frame has of it.
+func (a *app) searchList() ui.Element {
+	s := &a.inFiles
+	rowOf := func(key string) (searchRow, int, bool) {
+		for i, r := range a.searchRows() {
+			if a.searchRowKey(r) == key {
+				return r, i, true
+			}
+		}
+		return searchRow{}, -1, false
 	}
-	switch {
-	case s.row < 0 || s.row >= len(rows) || rows[s.row].match < 0:
-	case out.Submitted():
-		// Enter, or a double click.
-		r := rows[s.row]
-		a.openMatch(files[r.file], files[r.file].matches[r.match], true)
-	case out.Changed():
-		// A click, or the arrow keys: the editor follows.
-		a.previewRow()
-	}
+	sel := ui.NewSignal("")
+	ui.Effect(func() {
+		tick()
+		want := ""
+		if rows := a.searchRows(); s.row >= 0 && s.row < len(rows) {
+			want = a.searchRowKey(rows[s.row])
+		}
+		if want != sel.Peek() {
+			sel.Set(want)
+		}
+	})
+	// A click, or the arrow keys: the editor follows.
+	ui.Watch(sel.Get, func(key, _ string) {
+		if r, i, ok := rowOf(key); ok && i != s.row {
+			s.row = i
+			if r.match >= 0 {
+				a.previewRow()
+			}
+			a.invalidate()
+		}
+	})
+	themed := ui.Themed(func() *ui.Theme {
+		tick()
+		p := a.pal
+		t := *ui.Current().Theme()
+		t.Accent, t.AccentText, t.SurfaceHover = p.active, p.text, p.hover
+		return &t
+	}).Style(style.Background(style.Transparent), style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Direction(style.Vertical))
+	themed.Children(func() {
+		list := ui.List(follow(a.searchRows), a.searchRowKey, func(r searchRow, _ ui.ListRow) {
+			key := a.searchRowKey(r)
+			live(func() {
+				r, i, ok := rowOf(key)
+				if !ok {
+					return
+				}
+				f := s.files[r.file]
+				var action func()
+				if r.match < 0 {
+					a.searchHeader(f, &action)
+				} else {
+					a.searchMatchRow(i, f, f.matches[r.match], &action)
+				}
+			})
+		}).Header(func(r searchRow) bool { return r.match < 0 }).
+			RowLabel(func(r searchRow) string {
+				if r.match < 0 {
+					return ""
+				}
+				m := s.files[r.file].matches[r.match]
+				return strings.TrimSpace(m.pre + m.hit + m.post)
+			}).
+			Select(sel).
+			Style(style.Grow(1), style.Padding(0, 6, 8, 6))
+		list.Key("search")
+		s.list.bind(list, list.Element)
+		list.OnInput(func(ev ui.InputEvent) bool {
+			if ev.Kind != ui.InputKeyDown || ev.Mods != 0 {
+				return false
+			}
+			rows := a.searchRows()
+			switch ev.Key {
+			case ui.KeyUp:
+				// Up from the first match goes back to the query.
+				if first := firstMatchRow(rows); first < 0 || s.row != first {
+					return false
+				}
+				s.input.Focus()
+			case ui.KeyEscape:
+				s.input.Focus()
+			case ui.KeyEnter:
+				if s.row < 0 || s.row >= len(rows) || rows[s.row].match < 0 {
+					return false
+				}
+				r := rows[s.row]
+				a.openMatch(s.files[r.file], s.files[r.file].matches[r.match], true)
+			default:
+				return false
+			}
+			a.invalidate()
+			return true
+		})
+	})
+	return themed
 }
 
 // searchStepBack chooses the match before the one chosen in the results,
@@ -1181,15 +1262,14 @@ func (a *app) previewRow() {
 
 // searchHint is what the view shows before a query: what it does, and
 // its keys.
-func (a *app) searchHint(c *ui.Context) {
+func (a *app) searchHint() {
 	p := a.pal
-	ui.Column(c).Padding(10, 14, 0, 26).Gap(6).Children(func() {
-		ui.Text(c, locales.SearchHintFind()).FontSize(12).TextColor(p.muted)
+	ui.Column().Style(style.Padding(10, 14, 0, 26), style.Gap(6)).Children(func() {
+		ui.Text(locales.SearchHintFind()).Style(style.FontSize(12), style.TextColor(p.muted))
 		for _, k := range [][2]string{{"↓", locales.SearchHintResults()}, {"⏎", locales.SearchHintOpen()}, {"⇧⏎", locales.SearchHintPrev()}, {a.keyHint("edit.replaceInFiles"), locales.FindReplace()}} {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, k[0]).FontSize(11).TextColor(p.muted).Padding(0, 5).Radius(4).Background(p.hover).MinWidth(22).
-					TextAlign(ui.Center)
-				ui.Text(c, k[1]).FontSize(11.5).TextColor(p.faint)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(k[0]).Style(style.FontSize(11), style.TextColor(p.muted), style.Padding(0, 5), style.Radius(4), style.Background(p.hover), style.MinWidth(22), style.TextAlign(style.Center))
+				ui.Text(k[1]).Style(style.FontSize(11.5), style.TextColor(p.faint))
 			})
 		}
 	})
@@ -1206,31 +1286,33 @@ func firstMatchRow(rows []searchRow) int {
 }
 
 // searchHeader is the row of a file of the results: a click folds it.
-func (a *app) searchHeader(c *ui.Context, f *searchFile, action *func()) {
+func (a *app) searchHeader(f *searchFile, action *func()) {
+	c := ui.Current()
 	p := a.pal
 	s := &a.inFiles
-	row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(22).Background(p.chrome)
-	hovered := row.Hovered()
-	clicked := row.Clicked()
+	row := ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center), style.Height(22), style.Background(p.chrome))
+	hovered := hovered(row, fmt.Sprintf("search-%p-%s", s, f.rel))
 	a.dragFile(row, &fileDrag{path: f.path})
 	row.Children(func() {
-		chevron(c, !s.collapsed[f.rel]).FontSize(12).TextColor(p.muted)
+		chevron(!s.collapsed[f.rel]).Style(style.FontSize(12), style.TextColor(p.muted))
 		name := filepath.Base(f.path)
 		fi, col := fileIcon(p, f.path)
-		iconElement(c, fi, 14, col)
-		ui.Text(c, name).FontSize(13).TextColor(p.text).SingleLine().Shrink(0)
+		iconElement(fi, 14, col)
+		ui.Text(name).Style(style.FontSize(13), style.TextColor(p.text), style.SingleLine(true), style.NoShrink(true))
 		if dir := filepath.ToSlash(filepath.Dir(f.rel)); dir != "." {
-			ui.Text(c, dir).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(1)
+			ui.Text(dir).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1))
 		}
-		ui.Spacer(c)
-		if hovered && s.replacing && a.smallButton(c, iconReplaceAll, locales.SearchReplaceAllInFile()) {
-			*action = func() { a.replaceMatches([]*searchFile{f}, nil) }
+		ui.Spacer()
+		if hovered && s.replacing {
+			a.smallButton(iconReplaceAll, locales.SearchReplaceAllInFile(), func() {
+				a.post(func() { a.replaceMatches([]*searchFile{f}, nil) })
+			})
 		}
-		ui.Text(c, fmt.Sprint(len(f.matches))).FontSize(10.5).TextColor(p.muted).Padding(0, 5).Radius(8).Background(p.hover)
+		ui.Text(fmt.Sprint(len(f.matches))).Style(style.FontSize(10.5), style.TextColor(p.muted), style.Padding(0, 5), style.Radius(8), style.Background(p.hover))
 	})
-	if clicked && *action == nil {
+	row.OnClick(func() {
 		now := c.Now()
-		*action = func() {
+		a.post(func() {
 			if s.collapsed == nil {
 				s.collapsed = map[string]bool{}
 			}
@@ -1242,47 +1324,50 @@ func (a *app) searchHeader(c *ui.Context, f *searchFile, action *func()) {
 				s.unfolded[f.rel] = now
 			}
 			s.changed()
-		}
-	}
+		})
+	})
 }
 
 // searchMatchRow is the row of a match: its line, with the match marked,
 // and what replaces it while replacing. A click chooses it in the list,
 // which shows it in the editor, and a double click keeps it there. It is
 // dragged to a column as its file, the match selected.
-func (a *app) searchMatchRow(c *ui.Context, i int, f *searchFile, m searchMatch, action *func()) {
+func (a *app) searchMatchRow(i int, f *searchFile, m searchMatch, action *func()) {
+	c := ui.Current()
 	s := &a.inFiles
-	row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(22).Padding(0, 0, 0, 30)
+	row := ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center), style.Height(22), style.Padding(0, 0, 0, 30))
 	// The matches of a file just unfolded fade in.
 	if at, ok := s.unfolded[f.rel]; ok {
 		if k := ui.EaseOut(min(float32(c.Now().Sub(at))/float32(motionShow), 1)); k < 1 {
-			row.Opacity(k)
-			c.AnimationFrame()
+			row.Style(style.Opacity(k))
+			animationFrame()
 		} else {
 			delete(s.unfolded, f.rel)
 		}
 	}
-	hovered := row.Hovered()
+	hovered := hovered(row, fmt.Sprintf("search-%p-%s-%d", s, f.rel, m.start))
 	// Taking the drag, the row takes the clicks from the list too.
 	a.dragFile(row, &fileDrag{path: f.path, match: &m})
-	switch {
-	case row.DoubleClicked():
-		*action = func() { a.openMatch(f, m, true) }
-	case row.Clicked():
-		*action = func() {
+	row.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+			a.post(func() { a.openMatch(f, m, true) })
+		}
+	})
+	row.OnClick(func() {
+		a.post(func() {
 			s.row, s.toList = i, true
 			a.previewRow()
-		}
-	}
+		})
+	})
 	row.Children(func() {
-		ui.RichText(c, a.matchPreview(m)...).FontSize(12.5).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		ui.Spans(a.matchPreview(m)).Style(style.FontSize(12.5), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		if hovered && s.replacing {
-			if a.smallButton(c, iconReplace, locales.FindReplace()) {
-				*action = func() { a.replaceMatches([]*searchFile{f}, &m) }
-			}
+			a.smallButton(iconReplace, locales.FindReplace(), func() {
+				a.post(func() { a.replaceMatches([]*searchFile{f}, &m) })
+			})
 		} else {
 			// Its line, to tell apart the matches of lines alike.
-			ui.Text(c, strconv.Itoa(m.line+1)).FontSize(10.5).TextColor(a.pal.faint).SingleLine().Shrink(0).Padding(0, 4, 0, 0)
+			ui.Text(strconv.Itoa(m.line+1)).Style(style.FontSize(10.5), style.TextColor(a.pal.faint), style.SingleLine(true), style.NoShrink(true), style.Padding(0, 4, 0, 0))
 		}
 	})
 }
@@ -1307,28 +1392,28 @@ func (a *app) matchPreview(m searchMatch) []ui.Span {
 		pre = "…" + pre[cut:]
 	}
 	oneLine := func(t string) string { return strings.ReplaceAll(strings.ReplaceAll(t, "\t", " "), "\n", "⏎") }
-	spans := []ui.Span{{Text: oneLine(pre), Color: p.text}}
+	spans := []ui.Span{{Text: oneLine(pre), Style: style.TextColor(p.text)}}
 	if !s.replacing || s.re == nil {
-		spans = append(spans, ui.Span{Text: oneLine(m.hit), Color: p.text, Background: p.matchNow})
+		spans = append(spans, ui.Span{Text: oneLine(m.hit), Style: style.Of(style.TextColor(p.text), style.Background(p.matchNow))})
 	} else {
 		with := s.re.ReplaceAllString(m.text, replaceTemplate(s.with, s.regex))
-		spans = append(spans, ui.Span{Text: oneLine(m.hit), Color: p.text, Background: p.removed.Alpha(0.22), Strikethrough: true})
+		spans = append(spans, ui.Span{Text: oneLine(m.hit), Style: style.Of(style.TextColor(p.text), style.Background(p.removed.Alpha(0.22)), style.Strikethrough(true))})
 		if with != "" {
-			spans = append(spans, ui.Span{Text: oneLine(with), Color: p.text, Background: p.added.Alpha(0.22)})
+			spans = append(spans, ui.Span{Text: oneLine(with), Style: style.Of(style.TextColor(p.text), style.Background(p.added.Alpha(0.22)))})
 		}
 	}
-	return append(spans, ui.Span{Text: oneLine(m.post), Color: p.text})
+	return append(spans, ui.Span{Text: oneLine(m.post), Style: style.TextColor(p.text)})
 }
 
 // searchTitleActions are the buttons of the view's title.
-func (a *app) searchTitleActions(c *ui.Context, hovered bool) {
+func (a *app) searchTitleActions(hovered bool) {
 	s := &a.inFiles
 	if !hovered {
 		return
 	}
-	if a.iconButton(c, iconRefresh, locales.Refresh(), false).Clicked() {
+	a.iconButton(iconRefresh, locales.Refresh(), false).OnClick(func() {
 		a.startSearch()
-	}
+	})
 	allFolded := len(s.files) > 0
 	for _, f := range s.files {
 		allFolded = allFolded && s.collapsed[f.rel]
@@ -1337,16 +1422,16 @@ func (a *app) searchTitleActions(c *ui.Context, hovered bool) {
 	if allFolded {
 		label = locales.SearchExpandAll()
 	}
-	if a.iconButton(c, iconCollapse, label, false).Disabled(len(s.files) == 0).Clicked() {
+	a.iconButton(iconCollapse, label, false).Disabled(len(s.files) == 0).OnClick(func() {
 		s.collapsed = map[string]bool{}
 		for _, f := range s.files {
 			s.collapsed[f.rel] = !allFolded
 		}
 		s.changed()
-	}
-	if a.iconButton(c, iconX, locales.SearchClearResults(), false).Disabled(s.query == "").Clicked() {
+	})
+	a.iconButton(iconX, locales.SearchClearResults(), false).Disabled(s.query == "").OnClick(func() {
 		s.query = ""
 		a.startSearch()
 		s.input.Focus()
-	}
+	})
 }

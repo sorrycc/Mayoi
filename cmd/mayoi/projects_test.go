@@ -510,7 +510,7 @@ func TestShotRail(t *testing.T) {
 		tt.Type("// ")
 		hs[3].a.alert = "Bell from zsh"
 		r, _ := tt.Find("webServer")
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		for range 30 {
 			step(tt)
 			time.Sleep(10 * time.Millisecond)
@@ -557,15 +557,15 @@ func railDragTo(tt *ui.Tester, from string, x, y float32) error {
 		return fmt.Errorf("no square %q", from)
 	}
 	x0, y0 := r.X+r.W/2, r.Y+r.H/2
-	tt.Press(x0, y0)
+	tt.Press(ui.Point{X: x0, Y: y0}, 0)
 	step(tt)
 	for i := 1; i <= 4; i++ {
 		f := float32(i) / 4
-		tt.Move(x0+(x-x0)*f, y0+(y-y0)*f)
+		tt.MoveTo(ui.Point{X: x0 + (x-x0)*f, Y: y0 + (y-y0)*f})
 		step(tt)
 	}
 	step(tt)
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	for range 3 {
 		step(tt)
 	}
@@ -715,7 +715,7 @@ func TestRailMarksAttention(t *testing.T) {
 		t.Fatal("the mark of a project out of sight went")
 	}
 	r, _ := tt.Find(filepath.Base(other))
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	if !tt.HasText("Bell from zsh") {
 		t.Errorf("the tip does not say why: %v", tt.Texts())
@@ -747,7 +747,7 @@ func TestRailTipsWork(t *testing.T) {
 	})
 	step(tt)
 	r, _ := tt.Find(filepath.Base(other))
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Advance(time.Second)
 	for _, want := range []string{"claude: Needs approval", "cargo: Building 42%", "codex: Done"} {
 		if !tt.HasText(want) {

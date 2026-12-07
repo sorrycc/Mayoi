@@ -2,12 +2,14 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -21,6 +23,8 @@ import (
 // repository, the one open first, found by folder and branch, and
 // the name typed, to create a worktree on a new branch of.
 type worktreePicker struct {
+	// keys are what the keys of its field do.
+	keys     func(ui.KeyEvent) bool
 	repoRoot string
 	open     bool
 	query    string
@@ -226,11 +230,22 @@ func (a *gitContext) createWorktree(name, base string) {
 }
 
 // worktreePickerView shows the box of the worktrees while it is open.
-func (a *gitContext) worktreePickerView(c *ui.Context) {
+func (a *gitContext) worktreePickerView() {
 	w := &a.app.worktrees
-	if !w.open {
-		return
-	}
+	a.app.pickerBox(func() bool { return w.open }, 560, locales.WorktreeSwitchLabel(), a.closeWorktreePicker, func(ui.Element) {
+		ui.Row().Style(s.Padding(10, 14), s.Gap(10), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(follow(func() s.Color { return a.app.pal.border }))).Children(func() {
+			ui.Icon(iconFolderGit).Style(s.FontSize(15), s.TextColor(follow(func() s.Color { return a.app.pal.muted })))
+			in := a.app.pickerField("worktree-input", &w.query, locales.WorktreePlaceholder(), locales.WorktreeSwitchLabel(), &w.keys, nil)
+			in.Disabled(follow(func() bool { return !a.git.canMutate() }))
+		})
+		live(a.worktreeResults)
+	})
+}
+
+// worktreeResults are what the box of the worktrees lists for the query,
+// as the frame shows it.
+func (a *gitContext) worktreeResults() {
+	w := &a.app.worktrees
 	p := a.app.pal
 	changed := w.stale || w.shown != w.query
 	if changed {
@@ -245,118 +260,107 @@ func (a *gitContext) worktreePickerView(c *ui.Context) {
 		// api does feature-login-page, creates.
 		w.sel = 1
 	}
-	ui.Overlay(c, func() {
-		back := a.app.dialogBack(c)
-		back.Children(func() {
-			box := a.app.floating(c, ui.Column(c).Width(560).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip().
-				Role(ui.RoleDialog).Label(locales.WorktreeSwitchLabel())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					ui.Icon(c, iconFolderGit).FontSize(15).TextColor(p.muted)
-					in := a.app.textKeys(ui.TextInputBase(c.Key("worktree-input"), &w.query)).Grow(1).FontSize(14).AutoFocus().Disabled(!a.git.canMutate()).
-						Placeholder(locales.WorktreePlaceholder()).Label(locales.WorktreeSwitchLabel())
-					if in.Shortcut(0, ui.KeyDown) {
-						w.sel, w.moved = max(min(w.sel+1, len(choices)-1), 0), true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						w.sel, w.moved = max(w.sel-1, 0), true
-					}
-					if in.Submitted() && w.sel >= 0 && w.sel < len(choices) {
-						a.app.post(func() { a.chooseWorktree(choices[w.sel]) })
-					}
-				})
-				switch {
-				case len(choices) > 0:
-					ui.Scroll(c.Key("worktree-results")).MaxHeight(380).Padding(6).Children(func() {
-						for i, ch := range choices {
-							a.worktreeRow(c, ch, i)
-							if i == 0 && ch.create != "" && len(choices) > 1 {
-								ui.Box(c).Height(1).Background(p.border).Margin(4, 6)
-							}
-						}
-					})
-				case w.loading:
-					// Most repositories have a worktree or two.
-					a.app.pickerShapes(c, "worktree-shapes", locales.WorktreeReading(), 2, shapeDetailUnder, 0, readingShown(c, &w.readingAt, true)).Padding(6)
-				default:
-					ui.Text(c, locales.WorktreeNoMatches()).FontSize(13).TextColor(p.muted).Padding(12, 16)
+	w.keys = func(ev ui.KeyEvent) bool {
+		switch {
+		case ev.Mods == 0 && ev.Key == ui.KeyDown:
+			w.sel, w.moved = max(min(w.sel+1, len(choices)-1), 0), true
+		case ev.Mods == 0 && ev.Key == ui.KeyUp:
+			w.sel, w.moved = max(w.sel-1, 0), true
+		case ev.Mods == 0 && ev.Key == ui.KeyEnter && w.sel >= 0 && w.sel < len(choices):
+			ch := choices[w.sel]
+			a.app.post(func() { a.chooseWorktree(ch) })
+		default:
+			return false
+		}
+		return true
+	}
+	switch {
+	case len(choices) > 0:
+		keptScroll(fmt.Sprintf("worktree-results-%p", w), s.Of(s.MaxHeight(380), s.Padding(6)), func() {
+			for i, ch := range choices {
+				a.worktreeRow(ch, i)
+				if i == 0 && ch.create != "" && len(choices) > 1 {
+					ui.Box().Style(s.Height(1), s.Background(p.border), s.Margin(4, 6))
 				}
-				// A local branch that no worktree has checked out cannot be made a
-				// worktree now, so the box points to checking it out.
-				if name := strings.TrimSpace(w.query); !w.loading && validBranch(name) && slices.Contains(a.git.branches, name) &&
-					!slices.ContainsFunc(w.trees, func(t git.Worktree) bool { return t.Branch == name }) {
-					ui.Text(c, locales.WorktreeBranchExists(name)).FontSize(12).TextColor(p.faint).Padding(6, 16)
-				}
-				if !w.loading && w.head == "" {
-					ui.Text(c, locales.WorktreeNoCommit()).FontSize(12).TextColor(p.faint).Padding(6, 16)
-				}
-				w.moved = false
-				action := locales.QuickSwitchAction()
-				if w.sel < len(choices) && choices[w.sel].create != "" {
-					action = locales.QuickCreateAction()
-				}
-				a.app.quickFooter(c, false, action, locales.WorktreeTypeToCreate(), false, false)
-			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				a.closeWorktreePicker()
 			}
+			w.moved = false
 		})
-	})
+	case w.loading:
+		// Most repositories have a worktree or two.
+		a.app.pickerShapes("worktree-shapes", locales.WorktreeReading(), 2, shapeDetailUnder, 0, readingShown(&w.readingAt, true)).Style(s.Padding(6))
+		w.moved = false
+	default:
+		ui.Text(locales.WorktreeNoMatches()).Style(s.FontSize(13), s.TextColor(p.muted), s.Padding(12, 16))
+		w.moved = false
+	}
+	// A local branch that no worktree has checked out cannot be made a
+	// worktree now, so the box points to checking it out.
+	if name := strings.TrimSpace(w.query); !w.loading && validBranch(name) && slices.Contains(a.git.branches, name) &&
+		!slices.ContainsFunc(w.trees, func(t git.Worktree) bool { return t.Branch == name }) {
+		ui.Text(locales.WorktreeBranchExists(name)).Style(s.FontSize(12), s.TextColor(p.faint), s.Padding(6, 16))
+	}
+	if !w.loading && w.head == "" {
+		ui.Text(locales.WorktreeNoCommit()).Style(s.FontSize(12), s.TextColor(p.faint), s.Padding(6, 16))
+	}
+	action := locales.QuickSwitchAction()
+	if w.sel < len(choices) && choices[w.sel].create != "" {
+		action = locales.QuickCreateAction()
+	}
+	a.app.quickFooter(false, action, locales.WorktreeTypeToCreate(), false, false)
 }
 
 // worktreeRow is a row of the box of the worktrees: a worktree, with the
 // characters the query matched in the accent color, a check by the one
 // open, its branch, the short hash of its commit and its path; or the
 // worktree to create.
-func (a *gitContext) worktreeRow(c *ui.Context, ch worktreeChoice, i int) {
+func (a *gitContext) worktreeRow(ch worktreeChoice, i int) {
 	w := &a.app.worktrees
 	p := a.app.pal
 	if ch.create != "" {
-		row := ui.ButtonBase(c.Key("create")).Padding(5, 10).Gap(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).
+		row := ui.ButtonBase().Key("create").Style(s.Padding(5, 10), s.Gap(10), s.Radius(6), s.Justify(s.Start), s.Align(s.Center)).
 			Label(locales.WorktreeCreateLabel(ch.create)).Disabled(!a.git.canMutate())
-		if i != w.sel && row.Hovered() {
-			row.Background(p.hover)
+		if i != w.sel {
+			row.Style(s.Hover(s.Background(p.hover)))
 		}
 		if i == w.sel && w.moved {
-			row.ScrollIntoView()
+			row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 		}
-		if row.Clicked() {
+		row.OnClick(func() {
 			a.app.post(func() { a.chooseWorktree(ch) })
-		}
-		row.Transition(hoverFade)
+		})
+		row.Style(hoverFade)
 		row.Children(func() {
-			a.app.pickMark(c, i == w.sel)
-			ui.Icon(c, iconPlus).FontSize(14).TextColor(p.accent)
-			ui.RichText(c, ui.Span{Text: locales.WorktreeCreatePrefix()}, ui.Span{Text: ch.create, Weight: 650}).FontSize(13).
-				TextColor(p.text).SingleLine().Shrink(1)
-			ui.Spacer(c)
-			ui.Text(c, locales.WorktreeFrom(w.from)).FontSize(12).TextColor(p.faint).SingleLine().Shrink(0)
+			a.app.pickMark(i == w.sel)
+			ui.Icon(iconPlus).Style(s.FontSize(14), s.TextColor(p.accent))
+			ui.RichText(func() { ui.Text(locales.WorktreeCreatePrefix()); ui.Text(ch.create).Style(s.FontWeight(650)) }).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true), s.Shrink(1))
+			ui.Spacer()
+			ui.Text(locales.WorktreeFrom(w.from)).Style(s.FontSize(12), s.TextColor(p.faint), s.SingleLine(true), s.NoShrink(true))
 		})
 		return
 	}
 	t := w.trees[w.results[ch.at].Index]
 	name := worktreeName(t)
-	row := ui.ButtonBase(c.Key("worktree:"+t.Path)).Padding(5, 10).Gap(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).
+	row := ui.ButtonBase().Key("worktree:"+t.Path).Style(s.Padding(5, 10), s.Gap(10), s.Radius(6), s.Justify(s.Start), s.Align(s.Center)).
 		Label(name).Tooltip(shortenHome(t.Path)).Disabled(!a.git.canMutate())
-	if i != w.sel && row.Hovered() {
-		row.Background(p.hover)
+	if i != w.sel {
+		row.Style(s.Hover(s.Background(p.hover)))
 	}
 	if i == w.sel && w.moved {
-		row.ScrollIntoView()
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.app.post(func() { a.chooseWorktree(ch) })
-	}
-	row.Transition(hoverFade)
+	})
+	row.Style(hoverFade)
 	row.Children(func() {
-		a.app.pickMark(c, i == w.sel)
+		a.app.pickMark(i == w.sel)
 		icon, col := iconFolderGit, p.muted
 		if t.Current {
 			icon, col = iconCheck, p.accent
 		}
-		ui.Icon(c, icon).FontSize(14).TextColor(col)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.RichText(c, matchSpans(name, w.results[ch.at].Positions, p)...).FontSize(13).SingleLine()
+		ui.Icon(icon).Style(s.FontSize(14), s.TextColor(col))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Spans(matchSpans(name, w.results[ch.at].Positions, p)).Style(s.FontSize(13), s.SingleLine(true))
 			// The branch, or the hash of a detached commit, which is not
 			// shown twice.
 			parts := []string{t.Branch, git.ShortHash(t.Head)}
@@ -370,7 +374,7 @@ func (a *gitContext) worktreeRow(c *ui.Context, ch worktreeChoice, i int) {
 			if t.Locked {
 				parts = append(parts, locales.WorktreeLockedHint())
 			}
-			ui.Text(c, strings.Join(parts, " • ")).FontSize(12).TextColor(p.faint).SingleLine()
+			ui.Text(strings.Join(parts, " • ")).Style(s.FontSize(12), s.TextColor(p.faint), s.SingleLine(true))
 		})
 	})
 }

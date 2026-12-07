@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/remote"
@@ -14,6 +16,8 @@ import (
 // window's, and those not on the disk. With project tabs it has the
 // window's own, and after the recent ones the projects of the rail.
 type recentPicker struct {
+	// keys are what the keys of its field do.
+	keys  func(ui.KeyEvent) bool
 	open  bool
 	query string
 	sel   int
@@ -92,11 +96,35 @@ func (a *app) chooseRecent(i int, newWin bool) {
 }
 
 // recentPickerView shows the box of the recent folders while it is open.
-func (a *app) recentPickerView(c *ui.Context) {
+func (a *app) recentPickerView() {
 	r := &a.recents
-	if !r.open {
-		return
-	}
+	a.pickerBox(func() bool { return r.open }, 560, locales.RecentLabel(), a.closeRecentPicker, func(ui.Element) {
+		ui.Row().Style(s.Padding(10, 14), s.Gap(10), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(follow(func() s.Color { return a.pal.border }))).Children(func() {
+			ui.Icon(iconFolderOpen).Style(s.FontSize(15), s.TextColor(follow(func() s.Color { return a.pal.muted })))
+			r.keys = func(ev ui.KeyEvent) bool {
+				switch {
+				case ev.Mods == 0 && ev.Key == ui.KeyDown:
+					r.sel, r.moved = min(r.sel+1, len(r.results)-1), true
+				case ev.Mods == 0 && ev.Key == ui.KeyUp:
+					r.sel, r.moved = max(r.sel-1, 0), true
+				case ev.Key == ui.KeyEnter && (ev.Mods == 0 || ev.Mods == ui.Cmd):
+					sel, side := r.sel, ev.Mods == ui.Cmd
+					a.post(func() { a.chooseRecent(sel, side) })
+				default:
+					return false
+				}
+				return true
+			}
+			a.pickerField("recent-input", &r.query, locales.RecentPlaceholder(), locales.RecentLabel(), &r.keys, nil)
+		})
+		live(a.recentResults)
+	})
+}
+
+// recentResults are the folders the box lists for the query, as the frame
+// shows them.
+func (a *app) recentResults() {
+	r := &a.recents
 	p := a.pal
 	if r.stale || r.shown != r.query {
 		r.results = workspace.Fuzzy(r.names, strings.TrimSpace(r.query), 60)
@@ -109,81 +137,52 @@ func (a *app) recentPickerView(c *ui.Context) {
 		}
 		r.shown, r.stale, r.sel = r.query, false, 0
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(560).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip().
-				Role(ui.RoleDialog).Label(locales.RecentLabel())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					ui.Icon(c, iconFolderOpen).FontSize(15).TextColor(p.muted)
-					in := a.textKeys(ui.TextInputBase(c.Key("recent-input"), &r.query)).Grow(1).FontSize(14).AutoFocus().
-						Placeholder(locales.RecentPlaceholder()).Label(locales.RecentLabel())
-					if in.Shortcut(0, ui.KeyDown) {
-						r.sel, r.moved = min(r.sel+1, len(r.results)-1), true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						r.sel, r.moved = max(r.sel-1, 0), true
-					}
-					sel := r.sel
-					switch {
-					case in.Shortcut(ui.Cmd, ui.KeyEnter):
-						a.post(func() { a.chooseRecent(sel, true) })
-					case in.Submitted():
-						a.post(func() { a.chooseRecent(sel, false) })
-					}
-				})
-				if len(r.results) > 0 {
-					ui.Scroll(c.Key("recent-results")).MaxHeight(380).Padding(6).Children(func() {
-						for i := range r.results {
-							a.recentRow(c, i)
-						}
-					})
-				} else {
-					msg := locales.RecentNoMatches()
-					if len(r.dirs) == 0 {
-						msg = locales.RecentNone()
-					}
-					ui.Text(c, msg).FontSize(13).TextColor(p.muted).Padding(12, 16)
-				}
-				r.moved = false
-				a.quickFooter(c, false, locales.QuickOpenAction(), locales.RecentNewWindowTip(keyText("CmdOrCtrl+Enter")), false, false)
-			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				a.closeRecentPicker()
+	if len(r.results) > 0 {
+		keptScroll(fmt.Sprintf("recent-results-%p", r), s.Of(s.MaxHeight(380), s.Padding(6)), func() {
+			for i := range r.results {
+				a.recentRow(i)
 			}
+			r.moved = false
 		})
-	})
+	} else {
+		msg := locales.RecentNoMatches()
+		if len(r.dirs) == 0 {
+			msg = locales.RecentNone()
+		}
+		ui.Text(msg).Style(s.FontSize(13), s.TextColor(p.muted), s.Padding(12, 16))
+		r.moved = false
+	}
+	a.quickFooter(false, locales.QuickOpenAction(), locales.RecentNewWindowTip(keyText("CmdOrCtrl+Enter")), false, false)
 }
 
 // recentRow is a row of the box of the recent folders: its name and the
 // folder it is in, with the characters the query matched in the accent
 // color.
-func (a *app) recentRow(c *ui.Context, i int) {
+func (a *app) recentRow(i int) {
 	r := &a.recents
 	p := a.pal
 	m := r.results[i]
 	name := r.names[m.Index]
-	row := ui.ButtonBase(c.Key("recent:"+name)).Padding(5, 10).Gap(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).
+	row := ui.ButtonBase().Key("recent:"+name).Style(s.Padding(5, 10), s.Gap(10), s.Radius(6), s.Justify(s.Start), s.Align(s.Center)).
 		Label(locales.RecentOpenLabel(r.dirs[m.Index]))
-	if i != r.sel && row.Hovered() {
-		row.Background(p.hover)
+	if i != r.sel {
+		row.Style(s.Hover(s.Background(p.hover)))
 	}
 	if i == r.sel && r.moved {
-		row.ScrollIntoView()
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	}
-	if row.Clicked() {
-		newWin := row.ClickModifiers()&ui.Cmd != 0
+	row.OnClick(func() {
+		newWin := ui.Current().Modifiers()&ui.Cmd != 0
 		a.post(func() { a.chooseRecent(i, newWin) })
-	}
-	row.Transition(hoverFade)
+	})
+	row.Style(hoverFade)
 	row.Children(func() {
-		a.pickMark(c, i == r.sel)
-		ui.Icon(c, iconFolder).FontSize(15).TextColor(p.accent)
+		a.pickMark(i == r.sel)
+		ui.Icon(iconFolder).Style(s.FontSize(15), s.TextColor(p.accent))
 		base := strings.LastIndexByte(name, '/') + 1
-		ui.RichText(c, a.matchSpans(name[base:], base, m.Positions, p.text)...).FontSize(13).SingleLine().Shrink(0)
+		ui.Spans(a.matchSpans(name[base:], base, m.Positions, p.text)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 		if base > 1 {
-			ui.RichText(c, a.matchSpans(name[:base-1], 0, m.Positions, p.faint)...).FontSize(12).SingleLine().Shrink(1)
+			ui.Spans(a.matchSpans(name[:base-1], 0, m.Positions, p.faint)).Style(s.FontSize(12), s.SingleLine(true), s.Shrink(1))
 		}
 	})
 }

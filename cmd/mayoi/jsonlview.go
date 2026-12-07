@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -80,12 +82,16 @@ type jsonlTable struct {
 	ends      map[string]bool // columns of numbers, aligned to their end
 	expanding map[string]bool
 
-	list   ui.ListState
-	chosen ui.Selection[int]
-	row    int // the row chosen, in view, -1 for none
-	sort   ui.SortOrder
-	query  string
-	input  ui.Handle
+	list   listState
+	chosen *ui.Set[int32]
+	// cellSel are the columns of the cells chosen.
+	cellSel *ui.Signal[ui.ColumnRange]
+	row     int // the row chosen, in view, -1 for none
+	sort    ui.SortOrder
+	query   string
+	input   ui.Element
+	// selectAll asks for the filter to take the keyboard, its text chosen.
+	selectAll bool
 	// where are the values the rows are filtered by, besides query.
 	where []jsonlWhere
 
@@ -106,7 +112,7 @@ type jsonlTable struct {
 	markAt     int
 	// prettyScroll is the details' scrolling, and revealed the row and the
 	// field they last scrolled to.
-	prettyScroll ui.ScrollState
+	prettyScroll scrollState
 	revealed     string
 	// copied is when the line was last copied, which the details' Copy
 	// button says.
@@ -119,7 +125,7 @@ type jsonlTable struct {
 }
 
 func newJSONLTable() *jsonlTable {
-	return &jsonlTable{row: -1, line: -1, details: true, split: 64}
+	return &jsonlTable{row: -1, line: -1, details: true, split: 64, chosen: ui.NewSet[int32](), cellSel: ui.NewSignal(ui.ColumnRange{})}
 }
 
 // rowAt returns the row of the index row i of the view is.
@@ -326,7 +332,7 @@ func (a *app) applyJSONL(t *jsonlTable, r *jsonlRead) {
 		t.line = -1
 		if i := slices.Index(t.viewRows(), row); i >= 0 {
 			t.row = i
-			t.list.ScrollTo(i, ui.Start)
+			t.list.ScrollTo(i, style.Start)
 		}
 	}
 	if t.row < 0 && t.count() > 0 {
@@ -334,7 +340,7 @@ func (a *app) applyJSONL(t *jsonlTable, r *jsonlRead) {
 	}
 	t.chosen.Clear()
 	if t.row >= 0 {
-		t.chosen.Add(int(t.rowAt(t.row)))
+		t.chosen.Add(t.rowAt(t.row))
 	}
 }
 
@@ -405,38 +411,64 @@ func (t *jsonlTable) measureColumn(col *jsonlColumn, size float32) {
 }
 
 // jsonlView shows a table of the rows of a file of JSON Lines.
-func (a *app) jsonlView(c *ui.Context, v *viewer, name string) {
+func (a *app) jsonlView(v *viewer, name string) {
 	t := v.jsonl
-	a.followJSONL(v)
-	if t.wash.fresh {
-		// A copy just made shows from this frame: its cells, and the line
-		// the details' Copy button.
-		t.wash.at, t.wash.fresh = c.Now(), false
-		if t.wash.id == "" {
-			t.copied = t.wash.at
-		}
-	}
-	p := a.pal
-	ui.Column(c.Key("jsonl")).Fill().Background(p.editor).Children(func() {
-		a.jsonlBar(c, v)
-		ui.Divider(c)
-		switch {
-		case t.ix == nil:
-		case t.ix.rows() == 0:
-			a.viewEmpty(c, "file-text", locales.JsonlEmpty())
-		case t.count() == 0 && t.filtered():
-			a.jsonlNoMatch(c, t)
-		case !t.details:
-			a.jsonlGrid(c, v, name)
-		default:
-			ui.SplitVerticalPercent(c.Key("jsonl-split"), &t.split, func() {
-				a.jsonlGrid(c, v, name)
-			}, func() {
-				a.jsonlDetails(c, v)
-			}).Grow(1)
-		}
+	ui.Column().Key("jsonl").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(follow(func() style.Color { return a.pal.editor }))).Children(func() {
+		live(func() {
+			c := ui.Current()
+			a.followJSONL(v)
+			if t.wash.fresh {
+				// A copy just made shows from this frame: its cells, and
+				// the line the details' Copy button.
+				t.wash.at, t.wash.fresh = c.Now(), false
+				if t.wash.id == "" {
+					t.copied = t.wash.at
+				}
+			}
+			a.jsonlBar(v)
+			ui.Divider()
+		})
+		liveOn(func() jsonlShows {
+			switch {
+			case t.ix == nil:
+				return jsonlNothing
+			case t.ix.rows() == 0:
+				return jsonlNoRows
+			case t.count() == 0 && t.filtered():
+				return jsonlNoMatch
+			case !t.details:
+				return jsonlTableShows
+			}
+			return jsonlDetailsShow
+		}, func(k jsonlShows) {
+			switch k {
+			case jsonlNoRows:
+				live(func() { a.viewEmpty("file-text", locales.JsonlEmpty()) })
+			case jsonlNoMatch:
+				live(func() { a.jsonlNoMatch(t) })
+			case jsonlTableShows:
+				a.jsonlGrid(v, name)
+			case jsonlDetailsShow:
+				ui.SplitVerticalPercent(bound(&t.split), func() {
+					a.jsonlGrid(v, name)
+				}, func() {
+					a.jsonlDetails(v)
+				}).Key("jsonl-split").Style(style.Grow(1))
+			}
+		})
 	})
 }
+
+// jsonlShows is what the view of a table shows under its bar.
+type jsonlShows int
+
+const (
+	jsonlNothing jsonlShows = iota
+	jsonlNoRows
+	jsonlNoMatch
+	jsonlTableShows
+	jsonlDetailsShow
+)
 
 // filtered reports whether the rows shown are filtered, by a query or by
 // values.
@@ -461,78 +493,78 @@ func (t *jsonlTable) addWhere(col *jsonlColumn, raw string, not bool) {
 
 // jsonlNoMatch says no row is left by the filters, and offers to clear
 // them.
-func (a *app) jsonlNoMatch(c *ui.Context, t *jsonlTable) {
+func (a *app) jsonlNoMatch(t *jsonlTable) {
 	text := locales.JsonlNoMatch(t.shown.query)
 	if t.shown.where != "" {
 		text = locales.JsonlNoMatchFilters()
 	}
-	ui.Column(c.Key("jsonl-none")).FillWidth().AlignItems(ui.Center).Children(func() {
-		a.viewEmpty(c, "search", text)
-		if a.barButton(c, "jsonl-clear", locales.JsonlClearFilters()).Clicked() {
+	ui.Column().Key("jsonl-none").Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		a.viewEmpty("search", text)
+		a.barButton("jsonl-clear", locales.JsonlClearFilters()).OnClick(func() {
 			t.clearFilters()
 			a.post(func() { a.focusColumn() })
-		}
+		})
 	})
 }
 
 // whereChip is a filter by a value, in the bar: the column, = or ≠, and
 // the value as its cell colors it, with a button to remove it, which it
 // reports clicked. It opens its width as it comes, and closes it as it goes.
-func (a *app) whereChip(c *ui.Context, w jsonlWhere) (remove bool) {
+func (a *app) whereChip(w jsonlWhere, remove func()) {
 	p := a.pal
 	op := "="
 	if w.not {
 		op = "≠"
 	}
-	ui.Row(c.Key("where:"+whereKey([]jsonlWhere{w}))).Height(22).Padding(0, 2, 0, 8).Gap(4).Radius(11).
-		Background(p.text.Alpha(0.07)).AlignItems(ui.Center).Shrink(1).Transition(wordIn).
+	ui.Row().Key("where:"+whereKey([]jsonlWhere{w})).Style(style.Height(22), style.Padding(0, 2, 0, 8), style.Gap(4), style.Radius(11), style.Background(p.text.Alpha(0.07)), style.Align(style.Center), style.Shrink(1)).Style(wordIn).
 		Tooltip(w.title + " " + op + " " + w.text).Children(func() {
-		ui.Text(c, w.title).FontSize(12).TextColor(p.muted).SingleLine().Shrink(0)
-		ui.Text(c, op).FontSize(12).TextColor(p.faint).Shrink(0)
-		ui.Text(c, w.text).FontSize(12).Font(a.font.family).TextColor(a.cellColor(w.kind)).SingleLine().Shrink(1)
+		ui.Text(w.title).Style(style.FontSize(12), style.TextColor(p.muted), style.SingleLine(true), style.NoShrink(true))
+		ui.Text(op).Style(style.FontSize(12), style.TextColor(p.faint), style.NoShrink(true))
+		ui.Text(w.text).Style(style.FontSize(12), style.Font(a.font.family), style.TextColor(a.cellColor(w.kind)), style.SingleLine(true), style.Shrink(1))
 		label := locales.JsonlRemoveFilter()
-		b := ui.ButtonBase(c.Key("remove")).Size(18, 18).Radius(9).AlignItems(ui.Center).Justify(ui.Center).
-			Label(label).Tooltip(label).Shrink(0)
-		if b.Hovered() {
-			b.Background(p.hover)
-		}
-		b.Transition(hoverFade)
+		b := ui.ButtonBase().Key("remove").Style(style.Width(18), style.Height(18), style.Radius(9), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Hover(style.Background(p.hover)), hoverFade).Label(label).Tooltip(label)
 		pressPose(b)
-		b.Children(func() { ui.Icon(c, iconX).FontSize(10).TextColor(p.muted) })
-		remove = b.Clicked()
+		b.Children(func() {
+			ui.Icon(iconX).Style(style.FontSize(10), style.TextColor(p.muted))
+		})
+		b.OnClick(remove)
 	})
-	return remove
 }
 
 // jsonlBar is the bar over a table: its filter, and what it shows.
-func (a *app) jsonlBar(c *ui.Context, v *viewer) {
+func (a *app) jsonlBar(v *viewer) {
 	t, p := v.jsonl, a.pal
-	ui.Row(c.Key("jsonl-bar")).Padding(6, 10).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Box(c.Key("jsonl-filter")).Width(260).Shrink(1).Children(func() {
-			in := a.searchField(c, "jsonl-query", &t.query, locales.JsonlFilter(), &t.input, nil)
-			in.HandleInput(func(ev ui.InputEvent) bool {
-				if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
-					if t.query != "" || len(t.where) > 0 {
-						t.clearFilters()
-					} else {
-						v.pane.Focus()
+	ui.Row().Key("jsonl-bar").Style(style.Padding(6, 10), style.Gap(10), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Box().Key("jsonl-filter").Style(style.Width(260), style.Shrink(1)).Children(func() {
+			in := a.searchField("jsonl-query", &t.query, locales.JsonlFilter(), &t.input, nil, func(in *ui.TextInputElement) {
+				in.OnInput(func(ev ui.InputEvent) bool {
+					if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
+						if t.query != "" || len(t.where) > 0 {
+							t.clearFilters()
+							a.invalidate()
+						} else {
+							v.pane.Focus()
+						}
+						return true
 					}
-					return true
-				}
-				return false
+					return false
+				})
+				in.OnSubmit(func() {
+					v.pane.Focus()
+				})
 			})
-			if in.Submitted() {
-				v.pane.Focus()
+			if t.selectAll {
+				t.selectAll = false
+				ui.Current().Post(func() { selectAllIn(in) })
 			}
 		})
-		gone := -1
-		for k, w := range t.where {
-			if a.whereChip(c, w) {
-				gone = k
-			}
-		}
-		if gone >= 0 {
-			t.where = slices.Delete(t.where, gone, gone+1)
+		for _, w := range t.where {
+			a.whereChip(w, func() {
+				if k := slices.IndexFunc(t.where, func(x jsonlWhere) bool { return whereKey([]jsonlWhere{x}) == whereKey([]jsonlWhere{w}) }); k >= 0 {
+					t.where = slices.Delete(t.where, k, k+1)
+				}
+				a.invalidate()
+			})
 		}
 		var msg string
 		switch {
@@ -545,66 +577,91 @@ func (a *app) jsonlBar(c *ui.Context, v *viewer) {
 		if t.ix != nil && t.ix.partial || t.reading && time.Since(t.readingAt) >= readingShows {
 			msg = locales.JsonlReading()
 		} else if t.reading {
-			c.After(readingShows - time.Since(t.readingAt))
+			frameAfter(readingShows - time.Since(t.readingAt))
 		}
-		ui.Text(c.Key("jsonl-count"), msg).FontSize(12).TextColor(p.muted).FontFeatures("tnum").SingleLine().Shrink(0).
-			Transition(slideAlong)
-		ui.Spacer(c)
+		ui.Text(msg).Key("jsonl-count").Style(style.FontSize(12), style.TextColor(p.muted), style.FontFeatures("tnum"), style.SingleLine(true), style.NoShrink(true))
+		ui.Spacer()
 		if n := len(t.hiddenColumns()); n > 0 {
-			b := ui.ButtonBase(c.Key("jsonl-hidden")).Height(22).Padding(0, 6).Radius(4).AlignItems(ui.Center).
+			b := ui.ButtonBase().Key("jsonl-hidden").Style(style.Height(22), style.Padding(0, 6), style.Radius(4), style.Align(style.Center)).
 				Label(locales.JsonlHiddenColumns(n)).Tooltip(locales.JsonlShowColumn())
-			if b.Hovered() {
-				b.Background(p.hover)
-			}
-			b.Transition(hoverFade)
-			b.Children(func() { ui.Text(c, locales.JsonlHiddenColumns(n)).FontSize(12).TextColor(p.muted).FontFeatures("tnum") })
+			b.Style(style.Hover(style.Background(p.hover)))
+			b.Style(hoverFade)
+			b.Children(func() {
+				ui.Text(locales.JsonlHiddenColumns(n)).Style(style.FontSize(12), style.TextColor(p.muted), style.FontFeatures("tnum"))
+			})
 			b.Menu(func(m *ui.Menu) { a.jsonlShowMenu(m, t) })
 		}
 		label := locales.JsonlDetails()
-		b := ui.ButtonBase(c.Key("jsonl-details")).Size(26, 22).Radius(4).AlignItems(ui.Center).Justify(ui.Center).
+		b := ui.ButtonBase().Key("jsonl-details").Style(style.Width(26), style.Height(22), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), hoverFade).
 			Label(label).Tooltip(label).Selected(t.details)
-		switch {
-		case t.details:
-			b.Background(p.hover)
-		case b.Hovered():
-			b.Background(p.hover.Alpha(0.6))
+		if t.details {
+			b.Style(style.Background(p.hover))
+		} else {
+			b.Style(style.Hover(style.Background(p.hover.Alpha(0.6))))
 		}
-		b.Transition(hoverFade)
 		pressPose(b)
 		b.Children(func() {
 			col := p.muted
 			if t.details {
 				col = p.text
 			}
-			ui.Icon(c, iconBraces).FontSize(13).TextColor(col)
+			ui.Icon(iconBraces).Style(style.FontSize(13), style.TextColor(col))
 		})
-		if b.Clicked() {
+		b.OnClick(func() {
 			t.details = !t.details
-		}
+			a.invalidate()
+		})
 	})
 }
 
 // jsonlShowMenu lists the hidden columns of a table, to show again.
 func (a *app) jsonlShowMenu(m *ui.Menu, t *jsonlTable) {
 	hidden := t.hiddenColumns()
-	if len(hidden) > 1 && m.Item(locales.JsonlShowAll()).Chosen() {
-		for _, col := range hidden {
-			col.hidden = false
-		}
+	if len(hidden) > 1 {
+		m.Item(locales.JsonlShowAll()).OnClick(func() {
+			for _, col := range hidden {
+				col.hidden = false
+			}
+		})
 	}
 	if len(hidden) > 1 {
 		m.Separator()
 	}
 	for _, col := range hidden[:min(len(hidden), 100)] {
-		if m.Item(col.title()).Chosen() {
+		m.Item(col.title()).OnClick(func() {
 			col.hidden = false
-		}
+		})
 	}
 }
 
-// jsonlGrid is the table of the rows.
-func (a *app) jsonlGrid(c *ui.Context, v *viewer, name string) {
-	t, p := v.jsonl, a.pal
+// jsonlGrid is the table of the rows, made anew as the columns shown
+// change.
+func (a *app) jsonlGrid(v *viewer, name string) {
+	t := v.jsonl
+	liveOn(func() string {
+		ids := []string{}
+		for _, col := range t.shownColumns() {
+			ids = append(ids, col.id)
+		}
+		return strings.Join(ids, "\x00")
+	}, func(string) { a.jsonlTableOf(v, name) })
+}
+
+// jsonlCellKey is what a cell of the table shows, which makes it anew as
+// it changes.
+type jsonlCellKey struct {
+	row          int32
+	chosen, cell bool
+	query        string
+	wash         time.Time
+	pal          *palette
+	version      uint64
+}
+
+// jsonlTableOf is the table of the rows, of the columns shown as it is
+// made.
+func (a *app) jsonlTableOf(v *viewer, name string) {
+	t := v.jsonl
 	const size = 12.5
 	shown := t.shownColumns()
 	lastLine := 1
@@ -613,111 +670,153 @@ func (a *app) jsonlGrid(c *ui.Context, v *viewer, name string) {
 	}
 	cols := make([]ui.TableColumn, 0, len(shown)+1)
 	cols = append(cols, ui.TableColumn{Title: "#", ID: "#", Width: float32(len(strconv.Itoa(lastLine)))*size*0.6 + 22,
-		Align: ui.End, Fixed: true, RowHeader: true})
+		Align: style.End, Fixed: true, RowHeader: true})
 	for _, col := range shown {
 		t.measureColumn(col, size)
-		align := ui.Start
+		align := style.Start
 		if t.ends[col.id] {
-			align = ui.End
+			align = style.End
 		}
 		cols = append(cols, ui.TableColumn{Title: col.title(), ID: col.id, Width: t.widths[col.id], MinWidth: 40,
 			Align: align, Sortable: true})
 	}
-	s := &t.list
-	s.Selected, s.Selection, s.CellSelect, s.MenuKeepsSelection = &t.row, &t.chosen, true, true
-	s.Sort = &t.sort
-	s.Key = func(i int) any { return int(t.rowAt(i)) }
-	s.HeaderMenu = func(m *ui.Menu, j int) {
-		if j > 0 && j-1 < len(shown) {
-			a.jsonlColumnMenu(m, v, shown[j-1])
-			return
-		}
-		a.jsonlShowMenu(m, t)
-	}
-	s.CellMenu = func(m *ui.Menu, i, j int) {
-		row := t.rowAt(i)
-		if j > 0 && j-1 < len(shown) && m.Item(locales.JsonlCopyValue()).Chosen() {
-			a.copyJSONLValue(t, row, shown[j-1])
-		}
-		if m.Item(locales.JsonlCopyLine()).Chosen() {
-			a.copyJSONLLine(t, row)
-		}
-		if j > 0 && j-1 < len(shown) && t.ix.kinds[row] != jsonlInvalid {
-			col := shown[j-1]
-			if raw, ok := lookup(t.ix.line(int(row)), col.path); ok && raw != "" {
-				m.Separator()
-				if m.Item(locales.JsonlFilterValue()).Chosen() {
-					t.addWhere(col, raw, false)
-				}
-				if m.Item(locales.JsonlHideValue()).Chosen() {
-					t.addWhere(col, raw, true)
-				}
+	// The rows, by their place in the file, anew as the view changes.
+	var items []int32
+	itemsOf := -1
+	rows := follow(func() []int32 {
+		if g := int(t.gen.Load()); itemsOf != g || len(items) != t.count() {
+			itemsOf = g
+			items = make([]int32, t.count())
+			for i := range items {
+				items[i] = t.rowAt(i)
 			}
 		}
-		m.Separator()
-		if m.Item(a.withKey(locales.JsonlShowInSource(), "view.togglePreview")).Chosen() {
-			a.post(func() { a.jsonlToSource(v, row) })
+		return items
+	})
+	indexOf := func(row int32) int {
+		if t.view == nil {
+			return int(row)
 		}
+		return slices.Index(t.view, row)
 	}
-	mono := a.font.family
-	query := foldASCII(t.shown.query)
-	table := ui.Table(c.Key("jsonl-table"), s, cols, t.count(), func(i, j int) {
-		row := t.rowAt(i)
+	sel := ui.NewSignal(int32(-1))
+	ui.Effect(func() {
+		tick()
+		want := int32(-1)
+		if t.row >= 0 && t.row < t.count() {
+			want = t.rowAt(t.row)
+		}
+		if want != sel.Peek() {
+			sel.Set(want)
+		}
+	})
+	ui.Watch(sel.Get, func(row, _ int32) {
+		if i := indexOf(row); row >= 0 && i != t.row {
+			t.row = i
+			a.invalidate()
+		}
+	})
+	mono := func() string { return a.font.family }
+	var table *ui.TableElement[int32, int32]
+	table = ui.Table(rows, func(row int32) int32 { return row }, cols, func(row int32, j int) {
 		id := "#"
 		if j > 0 && j-1 < len(shown) {
 			id = shown[j-1].id
 		}
-		a.copyWash(c, t, row, id)
-		if j == 0 {
-			// The chosen row's number stands out, as the caret's line's
-			// does in the editor.
-			col := p.gutter
-			switch {
-			case t.ix.kinds[row] == jsonlInvalid:
-				col = p.dangerFg
-			case i == t.row:
-				col = p.gutterNow
+		liveOn(func() jsonlCellKey {
+			return jsonlCellKey{row: row, chosen: t.row >= 0 && t.row < t.count() && t.rowAt(t.row) == row,
+				cell: table != nil && table.CellSelected(row, j), query: t.shown.query, wash: t.wash.at, pal: a.pal, version: t.shown.version}
+		}, func(k jsonlCellKey) {
+			p := a.pal
+			a.copyWash(t, row, id)
+			if j == 0 {
+				// The chosen row's number stands out, as the caret's
+				// line's does in the editor.
+				col := p.gutter
+				switch {
+				case t.ix.kinds[row] == jsonlInvalid:
+					col = p.dangerFg
+				case k.chosen:
+					col = p.gutterNow
+				}
+				number := ui.Text(strconv.Itoa(int(t.ix.lines[row])+1)).Style(style.FontSize(size), style.Font(mono()), style.FontFeatures("tnum"), style.SingleLine(true))
+				if !k.cell {
+					number.Style(style.TextColor(col))
+				}
+				return
 			}
-			number := ui.Text(c, strconv.Itoa(int(t.ix.lines[row])+1)).FontSize(size).Font(mono).FontFeatures("tnum").SingleLine()
-			if !s.CellSelected(i, j) {
-				number.TextColor(col)
+			cells := t.rowCells(row, shown)
+			if j-1 >= len(cells) {
+				return
 			}
-			return
-		}
-		cells := t.rowCells(row, shown)
-		if j-1 >= len(cells) {
-			return
-		}
-		cell := cells[j-1]
-		if cell.kind == cellMissing {
-			return
-		}
-		if s.CellSelected(i, j) {
-			// A chosen cell's text takes the accent's.
-			ui.Text(c, cell.text).FontSize(size).Font(mono).SingleLine()
-			return
-		}
-		color := a.cellColor(cell.kind)
-		if hits := foldHits(cell.text, query, jsonlHitsMax); len(hits) > 0 {
-			// The filter's matches are marked as find marks them.
-			spans := []ui.Span{{Text: cell.text, Color: color}}
-			for _, h := range hits {
-				spans = markSpans(spans, h[0], h[1], p.match)
+			cell := cells[j-1]
+			if cell.kind == cellMissing {
+				return
 			}
-			ui.RichText(c, spans...).FontSize(size).Font(mono).SingleLine()
-			return
-		}
-		ui.Text(c, cell.text).FontSize(size).Font(mono).SingleLine().TextColor(color)
-	}).Bind(&v.pane).Grow(1).Label(locales.PreviewLabel(name))
-	a.takeKeys(table, placeViewer, func(ev ui.InputEvent) bool { return a.jsonlInput(v, ev) })
-	if table.Submitted() && t.row >= 0 && t.row < t.count() {
-		row := t.rowAt(t.row)
-		a.post(func() { a.jsonlToSource(v, row) })
-	}
+			if k.cell {
+				// A chosen cell's text takes the accent's.
+				ui.Text(cell.text).Style(style.FontSize(size), style.Font(mono()), style.SingleLine(true))
+				return
+			}
+			color := a.cellColor(cell.kind)
+			if hits := foldHits(cell.text, foldASCII(k.query), jsonlHitsMax); len(hits) > 0 {
+				// The filter's matches are marked as find marks them.
+				spans := []ui.Span{{Text: cell.text, Style: style.TextColor(color)}}
+				for _, h := range hits {
+					spans = markSpans(spans, h[0], h[1], p.match)
+				}
+				ui.Spans(spans).Style(style.FontSize(size), style.Font(mono()), style.SingleLine(true))
+				return
+			}
+			ui.Text(cell.text).Style(style.FontSize(size), style.Font(mono()), style.SingleLine(true), style.TextColor(color))
+		})
+	}).Select(sel).SelectMany(t.chosen).CellSelect(t.cellSel).MenuKeepsSelection().Sort(bound(&t.sort)).
+		HeaderMenu(func(m *ui.Menu, j int) {
+			if j > 0 && j-1 < len(shown) {
+				a.jsonlColumnMenu(m, v, shown[j-1])
+				return
+			}
+			a.jsonlShowMenu(m, t)
+		}).
+		CellMenu(func(m *ui.Menu, row int32, j int) {
+			if j > 0 && j-1 < len(shown) {
+				m.Item(locales.JsonlCopyValue()).OnClick(func() {
+					a.copyJSONLValue(t, row, shown[j-1])
+				})
+			}
+			m.Item(locales.JsonlCopyLine()).OnClick(func() {
+				a.copyJSONLLine(t, row)
+			})
+			if j > 0 && j-1 < len(shown) && t.ix.kinds[row] != jsonlInvalid {
+				col := shown[j-1]
+				if raw, ok := lookup(t.ix.line(int(row)), col.path); ok && raw != "" {
+					m.Separator()
+					m.Item(locales.JsonlFilterValue()).OnClick(func() {
+						t.addWhere(col, raw, false)
+						a.invalidate()
+					})
+					m.Item(locales.JsonlHideValue()).OnClick(func() {
+						t.addWhere(col, raw, true)
+						a.invalidate()
+					})
+				}
+			}
+			m.Separator()
+			m.Item(a.withKey(locales.JsonlShowInSource(), "view.togglePreview")).OnClick(func() {
+				a.post(func() { a.jsonlToSource(v, row) })
+			})
+		}).
+		OnActivate(func(row int32) {
+			a.post(func() { a.jsonlToSource(v, row) })
+		}).
+		Style(style.Grow(1)).Label(locales.PreviewLabel(name))
+	table.Key("jsonl-table").Ref(&v.pane)
+	t.list.bind(table.Rows, table.Element)
+	a.takeKeys(table.Element, placeViewer, func(ev ui.InputEvent) bool { return a.jsonlInput(v, ev) })
 }
 
 // cellColor is the color of a cell of kind, as the editor colors JSON.
-func (a *app) cellColor(kind byte) ui.Color {
+func (a *app) cellColor(kind byte) style.Color {
 	p := a.pal
 	switch kind {
 	case cellNumber:
@@ -735,29 +834,35 @@ func (a *app) cellColor(kind byte) ui.Color {
 // jsonlColumnMenu is the menu of a column's header.
 func (a *app) jsonlColumnMenu(m *ui.Menu, v *viewer, col *jsonlColumn) {
 	t := v.jsonl
-	if m.Item(locales.JsonlSortAscending()).Chosen() {
+	m.Item(locales.JsonlSortAscending()).OnClick(func() {
 		t.sort = ui.SortOrder{Column: col.id}
-	}
-	if m.Item(locales.JsonlSortDescending()).Chosen() {
+	})
+	m.Item(locales.JsonlSortDescending()).OnClick(func() {
 		t.sort = ui.SortOrder{Column: col.id, Descending: true}
-	}
-	if t.sort.Column != "" && m.Item(locales.JsonlSortNone()).Chosen() {
-		t.sort = ui.SortOrder{}
+	})
+	if t.sort.Column != "" {
+		m.Item(locales.JsonlSortNone()).OnClick(func() {
+			t.sort = ui.SortOrder{}
+		})
 	}
 	m.Separator()
-	if t.canExpand(col) && m.Item(locales.JsonlExpand()).Chosen() {
-		a.expandJSONL(v, col)
+	if t.canExpand(col) {
+		m.Item(locales.JsonlExpand()).OnClick(func() {
+			a.expandJSONL(v, col)
+		})
 	}
 	if col.parent != "" {
-		if parent := t.column(col.parent); parent != nil && m.Item(locales.JsonlCollapse(parent.title())).Chosen() {
-			t.collapse(parent)
+		if parent := t.column(col.parent); parent != nil {
+			m.Item(locales.JsonlCollapse(parent.title())).OnClick(func() { t.collapse(parent) })
 		}
 	}
-	if len(t.shownColumns()) > 1 && m.Item(locales.JsonlHide()).Chosen() {
-		col.hidden = true
-		if t.sort.Column == col.id {
-			t.sort = ui.SortOrder{}
-		}
+	if len(t.shownColumns()) > 1 {
+		m.Item(locales.JsonlHide()).OnClick(func() {
+			col.hidden = true
+			if t.sort.Column == col.id {
+				t.sort = ui.SortOrder{}
+			}
+		})
 	}
 	if len(t.hiddenColumns()) > 0 {
 		m.Submenu(locales.JsonlShowColumn(), func(m *ui.Menu) { a.jsonlShowMenu(m, t) })
@@ -845,7 +950,8 @@ func (a *app) jsonlInput(v *viewer, ev ui.InputEvent) bool {
 			return false
 		}
 		row := t.rowAt(t.row)
-		if col := t.column(t.list.Cells.Cursor); col != nil && !t.list.Cells.All {
+		if cells := t.cellSel.Peek(); t.column(cells.Cursor) != nil && !cells.All {
+			col := t.column(cells.Cursor)
 			a.copyJSONLValue(t, row, col)
 		} else {
 			a.copyJSONLLine(t, row)
@@ -887,7 +993,8 @@ func (a *app) copyJSONLLine(t *jsonlTable, row int32) {
 // copyWash washes a cell of row in the column of id over for a moment once
 // it was copied, the wash fading over motionEnter: what ⌘C took shows
 // without a word.
-func (a *app) copyWash(c *ui.Context, t *jsonlTable, row int32, id string) {
+func (a *app) copyWash(t *jsonlTable, row int32, id string) {
+	c := ui.Current()
 	w := t.wash
 	if w.at.IsZero() || w.row != row || w.id != "" && w.id != id {
 		return
@@ -896,88 +1003,89 @@ func (a *app) copyWash(c *ui.Context, t *jsonlTable, row int32, id string) {
 	if since < 0 || since >= motionEnter {
 		return
 	}
-	c.AnimationFrame()
+	animationFrame()
 	k := 1 - ui.EaseOut(float32(since)/float32(motionEnter))
-	ui.Box(c.Key("copied")).Absolute().Left(0).Right(0).Top(0).Bottom(0).PassThrough().Background(a.pal.text.Alpha(0.16 * k))
+	ui.Box().Key("copied").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.Background(a.pal.text.Alpha(0.16*k))).PassThrough(true)
 }
 
 // jsonlDetails shows the chosen row whole, indented.
-func (a *app) jsonlDetails(c *ui.Context, v *viewer) {
-	t, p := v.jsonl, a.pal
-	ui.Column(c.Key("jsonl-details")).Fill().Background(p.editor).Children(func() {
-		if t.row < 0 || t.row >= t.count() {
-			ui.Column(c).Fill().Center().Children(func() {
-				ui.Text(c, locales.JsonlNoRow()).FontSize(12).TextColor(p.muted)
+func (a *app) jsonlDetails(v *viewer) {
+	t := v.jsonl
+	ui.Column().Key("jsonl-details").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(follow(func() style.Color { return a.pal.editor }))).Children(func() {
+		live(func() {
+			c := ui.Current()
+			p := a.pal
+			if t.row < 0 || t.row >= t.count() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Text(locales.JsonlNoRow()).Style(style.FontSize(12), style.TextColor(p.muted))
+				})
+				return
+			}
+			row := t.rowAt(t.row)
+			line := t.ix.line(int(row))
+			number := int(t.ix.lines[row]) + 1
+			invalid := t.ix.kinds[row] == jsonlInvalid
+			// The field of the cursor's column, which the details mark.
+			var field *jsonlColumn
+			cells := t.cellSel.Peek()
+			if col := t.column(cells.Cursor); col != nil && !invalid && len(col.path) > 0 && !cells.All {
+				field = col
+			}
+			ui.Row().Key("jsonl-details-bar").Style(style.Padding(4, 10), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				ui.Text(locales.JsonlLine(number)).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.muted), style.FontFeatures("tnum"), style.NoShrink(true))
+				if field != nil {
+					ui.Icon(iconChevronRight).Style(style.FontSize(11), style.TextColor(p.faint), style.NoShrink(true))
+					ui.Text(field.title()).Key("jsonl-field").Style(style.FontSize(12), style.Font(a.font.family), style.TextColor(p.text), style.SingleLine(true), style.Shrink(1))
+				}
+				ui.Spacer()
+				copied := !t.copied.IsZero() && c.Now().Sub(t.copied) < jsonlCopiedFor
+				icon, iconCol, copyLabel := iconCopy, p.muted, locales.JsonlCopyLine()
+				if copied {
+					icon, iconCol, copyLabel = iconCheck, p.addedFg, locales.JsonlCopied()
+					frameAfter(jsonlCopiedFor - c.Now().Sub(t.copied))
+				}
+				b := ui.ButtonBase().Key("jsonl-copy").Style(style.Width(24), style.Height(22), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.hover)), hoverFade).
+					Label(copyLabel).Tooltip(copyLabel)
+				pressPose(b)
+				b.Children(func() {
+					ui.Icon(icon).Key("icon").Style(style.FontSize(13), style.TextColor(iconCol))
+				})
+				b.OnClick(func() {
+					a.copyJSONLLine(t, row)
+				})
+				source := a.withKey(locales.JsonlShowInSource(), "view.togglePreview")
+				s := ui.ButtonBase().Key("jsonl-source").Style(style.Width(24), style.Height(22), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Hover(style.Background(p.hover)), hoverFade).
+					Label(source).Tooltip(source)
+				pressPose(s)
+				s.Children(func() {
+					ui.Icon(iconFileCode).Style(style.FontSize(13), style.TextColor(p.muted))
+				})
+				s.OnClick(func() {
+					a.post(func() { a.jsonlToSource(v, row) })
+				})
 			})
-			return
-		}
-		row := t.rowAt(t.row)
-		line := t.ix.line(int(row))
-		number := int(t.ix.lines[row]) + 1
-		invalid := t.ix.kinds[row] == jsonlInvalid
-		// The field of the cursor's column, which the details mark.
-		var field *jsonlColumn
-		if col := t.column(t.list.Cells.Cursor); col != nil && !invalid && len(col.path) > 0 && !t.list.Cells.All {
-			field = col
-		}
-		ui.Row(c.Key("jsonl-details-bar")).Padding(4, 10).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Text(c, locales.JsonlLine(number)).FontSize(12).FontWeight(600).TextColor(p.muted).FontFeatures("tnum").Shrink(0)
+			var path []jsonlStep
+			key := strconv.Itoa(int(row)) + ":" + strconv.FormatUint(t.shown.version, 10) + ":" + t.shown.query
 			if field != nil {
-				ui.Icon(c, iconChevronRight).FontSize(11).TextColor(p.faint).Shrink(0)
-				ui.Text(c.Key("jsonl-field"), field.title()).FontSize(12).Font(a.font.family).TextColor(p.text).SingleLine().Shrink(1)
+				path, key = field.path, key+":"+field.id
 			}
-			ui.Spacer(c)
-			copied := !t.copied.IsZero() && c.Now().Sub(t.copied) < jsonlCopiedFor
-			icon, iconCol, copyLabel := iconCopy, p.muted, locales.JsonlCopyLine()
-			if copied {
-				icon, iconCol, copyLabel = iconCheck, p.addedFg, locales.JsonlCopied()
-				c.After(jsonlCopiedFor - c.Now().Sub(t.copied))
+			if t.prettyOf != key {
+				t.pretty, t.prettyText, t.markAt = a.prettySpans(line, invalid, path, t.shown.query)
+				t.prettyOf = key
 			}
-			b := ui.ButtonBase(c.Key("jsonl-copy")).Size(24, 22).Radius(4).AlignItems(ui.Center).Justify(ui.Center).
-				Label(copyLabel).Tooltip(copyLabel)
-			if b.Hovered() {
-				b.Background(p.hover)
+			fieldID := ""
+			if field != nil {
+				fieldID = field.id
 			}
-			b.Transition(hoverFade)
-			pressPose(b)
-			b.Children(func() {
-				ui.Icon(c.Key("icon"), icon).FontSize(13).TextColor(iconCol).Transition(hoverFade).ContentTransition(ui.ContentTransition{})
+			sc := ui.Keep(fmt.Sprintf("jsonl-pretty-%p", t), func() ui.Element {
+				sc := ui.ScrollView().Key("jsonl-pretty")
+				sc.TrackScroll(t.prettyScroll.bound()).Style(style.Grow(1), style.Padding(prettyPad, 10, 12, 10)).Children(func() {
+					ui.Spans(follow(func() []ui.Span { return t.pretty })).Key("jsonl-pretty-text").
+						Style(style.FontSize(prettySize), style.Font(follow(func() string { return a.font.family })), style.LineHeight(prettyLineH/prettySize)).Selectable()
+				})
+				return sc
 			})
-			if b.Clicked() {
-				a.copyJSONLLine(t, row)
-			}
-			source := a.withKey(locales.JsonlShowInSource(), "view.togglePreview")
-			s := ui.ButtonBase(c.Key("jsonl-source")).Size(24, 22).Radius(4).AlignItems(ui.Center).Justify(ui.Center).
-				Label(source).Tooltip(source)
-			if s.Hovered() {
-				s.Background(p.hover)
-			}
-			s.Transition(hoverFade)
-			pressPose(s)
-			s.Children(func() { ui.Icon(c, iconFileCode).FontSize(13).TextColor(p.muted) })
-			if s.Clicked() {
-				a.post(func() { a.jsonlToSource(v, row) })
-			}
-		})
-		var path []jsonlStep
-		key := strconv.Itoa(int(row)) + ":" + strconv.FormatUint(t.shown.version, 10) + ":" + t.shown.query
-		if field != nil {
-			path, key = field.path, key+":"+field.id
-		}
-		if t.prettyOf != key {
-			t.pretty, t.prettyText, t.markAt = a.prettySpans(line, invalid, path, t.shown.query)
-			t.prettyOf = key
-		}
-		fieldID := ""
-		if field != nil {
-			fieldID = field.id
-		}
-		// The scroll is placed before it takes its state, which it then
-		// shows in this frame.
-		sc := ui.Scroll(c.Key("jsonl-pretty"))
-		t.revealField(sc, row, fieldID)
-		sc.TrackScroll(&t.prettyScroll).Grow(1).Padding(prettyPad, 10, 12, 10).Children(func() {
-			ui.RichText(c.Key("jsonl-pretty-text"), t.pretty...).FontSize(prettySize).Font(a.font.family).LineHeight(prettyLineH / prettySize).Selectable()
+			t.revealField(sc, row, fieldID)
 		})
 	})
 }
@@ -991,8 +1099,8 @@ func (a *app) prettySpans(line string, invalid bool, path []jsonlStep, query str
 	if invalid {
 		why := locales.JsonlNotJSON(jsonlError(line)) + "\n\n"
 		return []ui.Span{
-			{Text: why, Color: p.dangerFg},
-			{Text: line, Color: p.text},
+			{Text: why, Style: style.TextColor(p.dangerFg)},
+			{Text: line, Style: style.TextColor(p.text)},
 		}, why + line, -1
 	}
 	text := prettyJSON(line)
@@ -1002,12 +1110,14 @@ func (a *app) prettySpans(line string, invalid bool, path []jsonlStep, query str
 		text, more = text[:max(cut, 0)], true
 	}
 	var spans []ui.Span
-	add := func(s string, col ui.Color) {
-		if n := len(spans); n > 0 && spans[n-1].Color == col {
+	var last style.Color
+	add := func(s string, col style.Color) {
+		if n := len(spans); n > 0 && last == col {
 			spans[n-1].Text += s
 			return
 		}
-		spans = append(spans, ui.Span{Text: s, Color: col})
+		last = col
+		spans = append(spans, ui.Span{Text: s, Style: style.TextColor(col)})
 	}
 	for i := 0; i < len(text); {
 		ch := text[i]
@@ -1129,7 +1239,7 @@ func (a *app) jsonlToSource(v *viewer, row int32) {
 
 // jsonlModeButtons choose how a file of JSON Lines shows: its source or
 // its table, the one it shows marked.
-func (a *app) jsonlModeButtons(c *ui.Context, t *colTab, d *editor) {
+func (a *app) jsonlModeButtons(t *colTab, d *editor) {
 	p := a.pal
 	table := d.preview != nil
 	modes := []struct {
@@ -1140,26 +1250,28 @@ func (a *app) jsonlModeButtons(c *ui.Context, t *colTab, d *editor) {
 		{!table, locales.MarkdownModeSource(), iconFileCode},
 		{table, locales.JsonlModeTable(), iconRows},
 	}
-	ui.Row(c.Key("jsonl-modes")).Height(crumbsH - 4).Padding(1).Gap(1).Radius(5).Background(p.hover.Alpha(0.5)).
-		AlignItems(ui.Center).Shrink(0).Label(locales.JsonlModes()).Children(func() {
+	ui.Row().Key("jsonl-modes").Style(style.Height(crumbsH-4), style.Padding(1), style.Gap(1), style.Radius(5), style.Background(p.hover.Alpha(0.5)), style.Align(style.Center), style.NoShrink(true)).Label(locales.JsonlModes()).Children(func() {
 		for k, m := range modes {
 			label := a.withKey(m.label, "view.togglePreview")
-			b := ui.ButtonBase(c.Key("jsonl-mode:"+strconv.Itoa(k))).Height(crumbsH-6).Padding(0, 6).Radius(4).
-				AlignItems(ui.Center).Label(label).Tooltip(label).Selected(m.on)
+			b := ui.ButtonBase().Key("jsonl-mode:"+strconv.Itoa(k)).Style(style.Height(crumbsH-6), style.Padding(0, 6), style.Radius(4), style.Align(style.Center)).Label(label).Tooltip(label).Selected(m.on)
 			col := p.muted
-			switch {
-			case m.on:
+			if m.on {
 				// The mode shown is marked by color, not by weight, so the
 				// buttons hold still.
-				b.Background(p.editor)
+				b.Style(style.Background(p.editor))
 				col = p.text
-			case b.Hovered():
-				b.Background(p.hover)
+			} else {
+				b.Style(style.Hover(style.Background(p.hover)))
 			}
-			b.Transition(hoverFade)
+			b.Style(hoverFade)
 			pressPose(b)
-			b.Children(func() { ui.Icon(c, m.icon).FontSize(13).TextColor(col) })
-			if b.Clicked() && !m.on {
+			b.Children(func() {
+				ui.Icon(m.icon).Style(style.FontSize(13), style.TextColor(col))
+			})
+			b.OnClick(func() {
+				if m.on {
+					return
+				}
 				a.post(func() {
 					if col, i := a.locate(t); col != nil {
 						a.activate(col, i, true)
@@ -1167,7 +1279,7 @@ func (a *app) jsonlModeButtons(c *ui.Context, t *colTab, d *editor) {
 					a.setPreview(d, !table)
 					a.focusColumn()
 				})
-			}
+			})
 		}
 	})
 }
@@ -1200,7 +1312,7 @@ func (a *app) nextInvalidJSONL(v *viewer) {
 		if t.ix.kinds[t.rowAt(i)] == jsonlInvalid {
 			t.row = i
 			t.chosen.Clear()
-			t.chosen.Add(int(t.rowAt(i)))
+			t.chosen.Add(t.rowAt(i))
 			t.list.ScrollIntoView(i)
 			v.pane.Focus()
 			return
@@ -1210,7 +1322,7 @@ func (a *app) nextInvalidJSONL(v *viewer) {
 
 // markSpans gives the text of spans from byte from to byte to, counted
 // across them all, the background bg.
-func markSpans(spans []ui.Span, from, to int, bg ui.Color) []ui.Span {
+func markSpans(spans []ui.Span, from, to int, bg style.Color) []ui.Span {
 	if from >= to {
 		return spans
 	}
@@ -1230,7 +1342,7 @@ func markSpans(spans []ui.Span, from, to int, bg ui.Color) []ui.Span {
 			out = append(out, head)
 		}
 		mid := sp
-		mid.Text, mid.Background = sp.Text[lo:hi], bg
+		mid.Text, mid.Style = sp.Text[lo:hi], style.Of(sp.Style, style.Background(bg))
 		out = append(out, mid)
 		if hi < len(sp.Text) {
 			tail := sp
@@ -1244,15 +1356,15 @@ func markSpans(spans []ui.Span, from, to int, bg ui.Color) []ui.Span {
 // longLineView shows in place of the source of a file of JSON Lines with a
 // line too long for the editor, which would lay it out whole: which line,
 // and a button back to the table, which shows every row.
-func (a *app) longLineView(c *ui.Context, d *editor) {
-	ui.Column(c.Key("long-line")).Fill().AlignItems(ui.Center).Background(a.pal.editor).Children(func() {
-		a.viewEmpty(c, "file-text", locales.JsonlLongSource(d.longLine, d.name()))
-		b := a.barButton(c, "long-line-table", locales.JsonlShowTable()).Tooltip(a.withKey(locales.JsonlShowTable(), "view.togglePreview"))
-		if b.Clicked() {
+func (a *app) longLineView(d *editor) {
+	ui.Column().Key("long-line").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Background(a.pal.editor)).Children(func() {
+		a.viewEmpty("file-text", locales.JsonlLongSource(d.longLine, d.name()))
+		b := a.barButton("long-line-table", locales.JsonlShowTable()).Tooltip(a.withKey(locales.JsonlShowTable(), "view.togglePreview"))
+		b.OnClick(func() {
 			a.post(func() {
 				a.setPreview(d, true)
 				a.focusColumn()
 			})
-		}
+		})
 	})
 }

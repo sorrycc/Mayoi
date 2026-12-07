@@ -39,7 +39,7 @@ func (a *app) dragGitHubItems(row ui.Element, ctx *gitContext, items func() []*g
 	if a.host.nativeDrags() {
 		row.DragDataFrom(func() mtransfer.Data { return mtransfer.TextData(strings.Join(ghLinks(items()), " ")) })
 	}
-	if row.Dragging() {
+	if dragging(row, "ghdrag") {
 		a.dragNow = true
 	}
 }

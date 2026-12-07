@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
@@ -80,9 +81,10 @@ func TestInitialsShapedOnce(t *testing.T) {
 		shaped++
 		return ui.Shape(s, f)
 	}
-	view := func(c *ui.Context) {
-		ui.Box(c).Size(15, 15).Draw(func(pt *ui.Painter, b ui.Rect) {
-			paintInitials(pt, b, "Ada Lovelace", 7, ui.Color{A: 1})
+	view := func() {
+		ui.Box().Style(style.Width(15), style.Height(15)).Draw(func(pt *ui.Painter, b ui.Rect) {
+			// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+			paintInitials(pt, b, "Ada Lovelace", 7, style.Color{A: 1})
 		})
 	}
 	for range 3 {
@@ -102,17 +104,19 @@ func TestInitialsShapedAgainForNewFonts(t *testing.T) {
 		shaped++
 		return ui.Shape(s, f)
 	}
-	view := func(c *ui.Context) {
-		ui.Box(c).Size(15, 15).Draw(func(pt *ui.Painter, b ui.Rect) {
-			paintInitials(pt, b, "Grace Hopper", 7, ui.Color{A: 1})
+	view := func() {
+		ui.Box().Style(style.Width(15), style.Height(15)).Draw(func(pt *ui.Painter, b ui.Rect) {
+			// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+			paintInitials(pt, b, "Grace Hopper", 7, style.Color{A: 1})
 		})
 	}
 	ui.Render(view, 40, 40, 2)
 	// Fonts of many sizes, which a frame lets go of past a bound.
+	// TODO(mygo 1.0): ui.TextGeneration is not in 1.0: see docs/ui/migration.md
 	gen := ui.TextGeneration()
 	for i := 0; ui.TextGeneration() == gen && i < 4000; i += 64 {
-		ui.Render(func(c *ui.Context) {
-			ui.Box(c).Size(10, 10).Draw(func(pt *ui.Painter, b ui.Rect) {
+		ui.Render(func() {
+			ui.Box().Style(style.Width(10), style.Height(10)).Draw(func(pt *ui.Painter, b ui.Rect) {
 				for j := range 64 {
 					ui.Shape("Hi", ui.Font{Size: 10 + float32(i+j)/10})
 				}

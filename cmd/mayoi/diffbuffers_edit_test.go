@@ -116,7 +116,7 @@ func TestBufferDiffCloseEditedSourceFreezes(t *testing.T) {
 		t.Fatal("no diff pane")
 	}
 	y, _ := a.sideRowY(v, 0, row)
-	hs.tt.ClickAt(origin.X+l.textX+2, origin.Y+y+a.font.lineH/2)
+	hs.tt.ClickAt(ui.Point{X: origin.X + l.textX + 2, Y: origin.Y + y + a.font.lineH/2})
 	hs.tt.Type("must not edit peer")
 	hs.settleDiff(v)
 	if v.editing != nil || tabs[1].ed.buf.String() != peer {
@@ -141,7 +141,7 @@ func TestBufferDiffClickEditsEmptyAndPopulatedSources(t *testing.T) {
 			if !found {
 				t.Fatal("no diff pane")
 			}
-			hs.tt.ClickAt(origin.X+x, origin.Y+y+a.font.lineH/2)
+			hs.tt.ClickAt(ui.Point{X: origin.X + x, Y: origin.Y + y + a.font.lineH/2})
 			hs.tt.Type("typed")
 			hs.settleDiff(v)
 			if v.editing == nil || v.editing.side != side || !strings.Contains(tabs[side].ed.buf.String(), "typed") {

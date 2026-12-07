@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"mayoi/internal/highlight"
 )
@@ -45,22 +45,22 @@ func TestPluginThemesLanguagesSnippets(t *testing.T) {
 	withPlugins(hs, map[string]map[string]string{"night": {
 		"plugin.json": nightPlugin, "night.json": nightTheme, "paper.json": paperTheme, "d2.json": d2Snippets,
 	}})
-	same := func(a, b ui.Color) bool { return a == b }
+	same := func(a, b style.Color) bool { return a == b }
 
 	p := paletteFor("night.dark", false)
-	if !p.dark || !same(p.editor, ui.Hex("#282a36")) || !same(p.chrome, ui.Hex("#21222c")) || !same(p.status, ui.Hex("#191a21")) {
+	if !p.dark || !same(p.editor, style.Hex("#282a36")) || !same(p.chrome, style.Hex("#21222c")) || !same(p.status, style.Hex("#191a21")) {
 		t.Fatalf("night palette: dark=%v editor=%v chrome=%v", p.dark, p.editor, p.chrome)
 	}
-	if !same(p.syntax[highlight.Comment], ui.Hex("#6272a4")) || !same(p.syntax[highlight.Type], ui.Hex("#ff79c6")) ||
-		!same(p.syntax[highlight.Function], ui.Hex("#50fa7b")) || !same(p.ansi[1], ui.Hex("#ff5555")) {
+	if !same(p.syntax[highlight.Comment], style.Hex("#6272a4")) || !same(p.syntax[highlight.Type], style.Hex("#ff79c6")) ||
+		!same(p.syntax[highlight.Function], style.Hex("#50fa7b")) || !same(p.ansi[1], style.Hex("#ff5555")) {
 		t.Fatal("night's token and terminal colors")
 	}
 	if !alwaysDark("night.dark") || alwaysDark("night.paper") {
 		t.Fatal("always dark")
 	}
 	paper := paletteFor("night.paper", true)
-	if paper.dark || !same(paper.accent, ui.Hex("#c15f3c")) || !same(paper.editor, claudeLightPal.editor) ||
-		!same(paper.syntax[highlight.String], ui.Hex("#0a7d32")) {
+	if paper.dark || !same(paper.accent, style.Hex("#c15f3c")) || !same(paper.editor, claudeLightPal.editor) ||
+		!same(paper.syntax[highlight.String], style.Hex("#0a7d32")) {
 		t.Fatal("paper palette")
 	}
 	ids := []string{}
@@ -144,10 +144,10 @@ func TestPluginThemeLightAndDark(t *testing.T) {
 		"night": {"plugin.json": nightPlugin, "night.json": nightTheme, "paper.json": paperTheme},
 	})
 	light, dark := paletteFor("sol.theme", false), paletteFor("sol.theme", true)
-	if light.dark || light.editor != ui.Hex("#fdf6e3") || light.ansi[1] != ui.Hex("#dc322f") {
+	if light.dark || light.editor != style.Hex("#fdf6e3") || light.ansi[1] != style.Hex("#dc322f") {
 		t.Fatalf("light palette: dark=%v editor=%v", light.dark, light.editor)
 	}
-	if !dark.dark || dark.editor != ui.Hex("#002b36") || dark.ansi[1] != ui.Hex("#cb4b16") || dark.chrome != darkPal.chrome {
+	if !dark.dark || dark.editor != style.Hex("#002b36") || dark.ansi[1] != style.Hex("#cb4b16") || dark.chrome != darkPal.chrome {
 		t.Fatalf("dark palette: dark=%v editor=%v", dark.dark, dark.editor)
 	}
 	if alwaysDark("sol.theme") || themeSource("sol.theme", "light") != themeSource("", "light") ||

@@ -16,6 +16,7 @@ import (
 	"mayoi/internal/workspace"
 	"mayoi/locales"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -177,10 +178,10 @@ const (
 // wikiFollow follows the editor's typing: it opens the box as a wiki link
 // is typed, finds its suggestions as the query changes, and closes it as
 // the caret leaves the link.
-func (a *app) wikiFollow(c *ui.Context, d *editor) {
+func (a *app) wikiFollow(d *editor) {
 	s := &a.wikiSug
 	if s.d != d {
-		if !d.vscroll.Focused(c) {
+		if !d.vscroll.Focused() {
 			return
 		}
 		*s = wikiSuggest{d: d, seenVersion: d.buf.Snapshot().Version(), seenCaret: d.sel[1]}
@@ -193,7 +194,7 @@ func (a *app) wikiFollow(c *ui.Context, d *editor) {
 	}
 	typed := v != s.seenVersion
 	s.seenVersion, s.seenCaret = v, caret
-	q, ok := a.wikiQueryAt(c, d, snap)
+	q, ok := a.wikiQueryAt(d, snap)
 	if !ok {
 		s.open, s.refresh = false, false
 		return
@@ -213,8 +214,8 @@ func (a *app) wikiFollow(c *ui.Context, d *editor) {
 
 // wikiQueryAt is the wiki link the caret of d types, when the box may
 // show for it.
-func (a *app) wikiQueryAt(c *ui.Context, d *editor, snap ui.TextSnapshot) (wikiQuery, bool) {
-	if !isMarkdown(d.document) || d.sel[0] != d.sel[1] || d.locked() || !d.vscroll.Focused(c) ||
+func (a *app) wikiQueryAt(d *editor, snap ui.TextSnapshot) (wikiQuery, bool) {
+	if !isMarkdown(d.document) || d.sel[0] != d.sel[1] || d.locked() || !d.vscroll.Focused() ||
 		a.prefs().Vim && d.vim.mode != vimInsert {
 		return wikiQuery{}, false
 	}
@@ -831,8 +832,8 @@ func (a *app) wikiGiveID(file string, line int, text, id string) {
 
 // wikiSuggestView draws the box of suggestions under the wiki link the
 // editor types, or over it near the bottom of the view.
-func (a *app) wikiSuggestView(c *ui.Context, d *editor) {
-	a.wikiFollow(c, d)
+func (a *app) wikiSuggestView(d *editor) {
+	a.wikiFollow(d)
 	s := &a.wikiSug
 	if !s.open || s.d != d {
 		return
@@ -861,31 +862,30 @@ func (a *app) wikiSuggestView(c *ui.Context, d *editor) {
 	h := float32(rows)*wikiRowH + 8 + 28
 	w := min(float32(wikiBoxW), max(view.W-16, 160))
 	x = max(8, min(x, view.W-w-8))
-	box := ui.Column(c.Key("wiki-suggest")).Absolute().Left(x).Width(w).Radius(8).Clip()
+	box := ui.Column().Key("wiki-suggest").Style(style.Position(style.Absolute), style.Left(x), style.Width(w), style.Radius(8), style.Overflow(style.Clip))
 	if bottom+4+h > view.H && top-4-h >= 0 {
-		box.Top(top - 4 - h)
+		box.Style(style.Top(top - 4 - h))
 	} else {
-		box.Top(bottom + 4)
+		box.Style(style.Top(bottom + 4))
 	}
-	a.floating(c, box, false).Transition(popIn).KeepFocus().Role(ui.RoleList).Label(locales.WikiSuggestLabel())
+	a.floating(box, false).Style(popIn).KeepFocus().Role(ui.RoleList).Label(locales.WikiSuggestLabel())
 	box.Children(func() {
-		ui.Scroll(c.Key("wiki-suggest-rows")).MaxHeight(float32(wikiRows)*wikiRowH + 8).Padding(4).Children(func() {
+		ui.ScrollView().Key("wiki-suggest-rows").Style(style.MaxHeight(float32(wikiRows)*wikiRowH+8), style.Padding(4)).Children(func() {
 			switch {
 			case s.loading:
-				ui.Text(c, locales.WikiSuggestReading()).FontSize(12.5).TextColor(p.muted).Height(wikiRowH).Padding(0, 10).SingleLine()
+				ui.Text(locales.WikiSuggestReading()).Style(style.FontSize(12.5), style.TextColor(p.muted), style.Height(wikiRowH), style.Padding(0, 10), style.SingleLine(true))
 			case len(s.items) == 0:
-				ui.Text(c, a.wikiNone()).FontSize(12.5).TextColor(p.muted).Height(wikiRowH).Padding(0, 10).SingleLine()
+				ui.Text(a.wikiNone()).Style(style.FontSize(12.5), style.TextColor(p.muted), style.Height(wikiRowH), style.Padding(0, 10), style.SingleLine(true))
 			}
 			if s.loading {
 				return
 			}
 			for i, it := range s.items {
-				a.wikiRow(c, d, i, it)
+				a.wikiRow(d, i, it)
 			}
 		})
-		ui.Row(c).Height(28).Padding(0, 12).Gap(6).AlignItems(ui.Center).Background(p.hover).
-			BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {
-			ui.Text(c, locales.WikiSuggestHint()).FontSize(11.5).TextColor(p.muted).SingleLine().Shrink(1)
+		ui.Row().Style(style.Height(28), style.Padding(0, 12), style.Gap(6), style.Align(style.Center), style.Background(p.hover), style.BorderColor(p.border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+			ui.Text(locales.WikiSuggestHint()).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true), style.Shrink(1))
 		})
 	})
 }
@@ -903,24 +903,23 @@ func (a *app) wikiNone() string {
 }
 
 // wikiRow is suggestion i of the box, which a click chooses.
-func (a *app) wikiRow(c *ui.Context, d *editor, i int, it wikiItem) {
+func (a *app) wikiRow(d *editor, i int, it wikiItem) {
 	s := &a.wikiSug
 	p := a.pal
-	row := ui.ButtonBase(c.Key("wiki-"+it.link)).Height(wikiRowH).Padding(0, 10).Gap(8).Radius(6).
-		Justify(ui.Start).AlignItems(ui.Center).Label(it.title)
+	row := ui.ButtonBase().Key("wiki-"+it.link).Style(style.Height(wikiRowH), style.Padding(0, 10), style.Gap(8), style.Radius(6), style.Justify(style.Start), style.Align(style.Center)).Label(it.title)
 	sel := i == s.sel
-	if !sel && row.Hovered() {
-		row.Background(p.hover)
+	if !sel {
+		row.Style(style.Hover(style.Background(p.hover)))
 	}
 	if sel && s.moved {
-		row.ScrollIntoView()
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 		s.moved = false
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.wikiChoose(d, i)
-	}
+	})
 	row.Children(func() {
-		a.pickMark(c, sel)
+		a.pickMark(sel)
 		icon, col := iconHash, p.muted
 		switch it.mode {
 		case wikiFilesMode:
@@ -928,11 +927,11 @@ func (a *app) wikiRow(c *ui.Context, d *editor, i int, it wikiItem) {
 		case wikiBlocksMode:
 			icon = iconQuote
 		}
-		iconElement(c, icon, 14, col)
-		ui.RichText(c, a.matchSpans(it.title, 0, it.positions, p.text)...).FontSize(13).SingleLine().Shrink(1)
+		iconElement(icon, 14, col)
+		ui.Spans(a.matchSpans(it.title, 0, it.positions, p.text)).Style(style.FontSize(13), style.SingleLine(true), style.Shrink(1))
 		if it.detail != "" {
-			ui.Spacer(c)
-			ui.Text(c, it.detail).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(2)
+			ui.Spacer()
+			ui.Text(it.detail).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(2))
 		}
 	})
 }

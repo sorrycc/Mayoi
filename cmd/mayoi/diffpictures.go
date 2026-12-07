@@ -3,6 +3,7 @@ package main
 import (
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/vfs"
@@ -147,10 +148,10 @@ func (a *app) paintDiffPicture(pt *ui.Painter, pic *diffPicture, box ui.Rect, s 
 				}
 			}
 		}
-		pt.ImageRegion(pic.bm, ui.Rect{}, at, ui.ImageOptions{Tint: ui.RGBA(255, 255, 255, alpha)})
+		pt.ImageRegion(pic.bm, ui.Rect{}, at, ui.ImageOptions{Tint: style.RGBA(255, 255, 255, alpha)})
 	})
 	if alpha >= 1 {
-		pt.Stroke(ui.Rect{X: at.X - 1, Y: at.Y - 1, W: at.W + 2, H: at.H + 2}, a.pal.border, 0, 1)
+		pt.Border(ui.Rect{X: at.X - 1, Y: at.Y - 1, W: at.W + 2, H: at.H + 2}, a.pal.border, 1, 0)
 	}
 	return at
 }
@@ -163,7 +164,7 @@ func (a *app) pictureCaption(pt *ui.Painter, x0, x1, y float32, s string, side i
 	if side == 1 {
 		col = a.pal.added
 	}
-	w, _ := pt.MeasureText(0, ui.Span{Text: s, Size: 11.5})
+	w, _ := spanSize(ui.Span{Text: s, Style: style.FontSize(11.5)})
 	x := x0 + (x1-x0-w)/2
 	if x0 == x1 {
 		x = x0

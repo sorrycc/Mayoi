@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/highlight"
@@ -226,17 +227,17 @@ func isThemeIcon(s *ui.SVG) bool {
 
 // iconElement shows an icon of fileIcon or folderIcon, size high: an icon
 // theme's in its own colors, Mayoi's in col.
-func iconElement(c *ui.Context, s *ui.SVG, size float32, col ui.Color) ui.Element {
+func iconElement(s *ui.SVG, size float32, col style.Color) ui.Element {
 	if isThemeIcon(s) {
 		w, h := s.Size()
-		return ui.Image(c, s).Height(size).Width(size * w / max(h, 1)).Shrink(0)
+		return ui.Image(s).Style(style.Height(size), style.Width(size*w/max(h, 1)), style.NoShrink(true))
 	}
-	return ui.Icon(c, s).FontSize(size).TextColor(col)
+	return ui.Icon(s).Style(style.FontSize(size), style.TextColor(col))
 }
 
 // paintIcon paints an icon of fileIcon or folderIcon in r, as iconElement
 // shows it.
-func paintIcon(pt *ui.Painter, s *ui.SVG, r ui.Rect, col ui.Color) {
+func paintIcon(pt *ui.Painter, s *ui.SVG, r ui.Rect, col style.Color) {
 	if isThemeIcon(s) {
 		pt.Image(s, r, ui.Contain)
 		return

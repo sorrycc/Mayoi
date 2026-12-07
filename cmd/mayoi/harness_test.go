@@ -14,7 +14,7 @@ import (
 func TestGitPollingUsesFrameClock(t *testing.T) {
 	hs := newHarness(t, true)
 	hs.gitRepo()
-	want := hs.tt.Now().Add(statusEvery)
+	want := time.Now().Add(statusEvery)
 	hs.tt.Advance(statusEvery)
 	hs.settle()
 	if g := &hs.a.git; g.read.Before(want) || g.checked.Before(want) {
@@ -46,8 +46,10 @@ func TestSettleWaitsForBackgroundWork(t *testing.T) {
 						synctest.Wait()
 					}
 				}()
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.setServices(c.Services())
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+					a.setServices(c)
 					a.drain()
 					if c.Now() != last {
 						last, frames = c.Now(), 0
@@ -84,8 +86,10 @@ func TestSettleWaitsForSlowPolls(t *testing.T) {
 		}{{work: 6 * time.Second}, {work: 11 * time.Second}}
 		var jobs sync.WaitGroup
 		defer func() { jobs.Wait(); synctest.Wait() }()
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.setServices(c.Services())
+		tt := ui.NewTester(func() {
+			c := ui.Current()
+			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+			a.setServices(c)
 			a.drain()
 			for i := range polls {
 				p := &polls[i]

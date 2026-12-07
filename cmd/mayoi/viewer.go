@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
@@ -70,7 +71,7 @@ type viewer struct {
 	panX, panY float32
 	// pane is the box it shows in, and paneW and paneH its size as the
 	// last frame laid it out.
-	pane         ui.Handle
+	pane         ui.Element
 	paneW, paneH float32
 	// grab is where the pointer pressed on it, while it drags it.
 	grab     bool
@@ -471,13 +472,13 @@ func (a *app) viewerInput(v *viewer, ev ui.InputEvent) bool {
 
 // viewerView is the pane of a viewer: the picture on a checkerboard,
 // which shows what is transparent, or what kept it from showing.
-func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
+func (a *app) viewerView(v *viewer, name string) {
 	if v.markdown != nil {
-		a.markdownView(c, v, name)
+		a.markdownView(v, name)
 		return
 	}
 	if v.jsonl != nil {
-		a.jsonlView(c, v, name)
+		a.jsonlView(v, name)
 		return
 	}
 	p := a.pal
@@ -490,23 +491,23 @@ func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
 		a.followMermaid(v)
 	case v.doc != nil && !isSVG(v.doc):
 		a.followPluginPreview(v)
-		if a.pluginPreviewView(c, v, name) {
+		if a.pluginPreviewView(v, name) {
 			return
 		}
 	case v.doc != nil:
 		a.followSVG(v)
 	}
-	b := v.pane.Bounds(c)
+	b := v.pane.Bounds()
 	v.paneW, v.paneH = b.W, b.H
-	pane := ui.Box(c.Key("viewer")).Bind(&v.pane).Fill().Background(p.editor).Clip().Focusable().FocusRing(false).
+	pane := ui.Box().Key("viewer").Ref(&v.pane).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(p.editor), mygostyle.Overflow(mygostyle.Clip)).Focusable().FocusRing(false).
 		Label(label)
 	a.takeKeys(pane, placeViewer, func(ev ui.InputEvent) bool { return a.viewerInput(v, ev) })
 	switch {
 	case v.grab:
-		pane.Cursor(ui.CursorGrabbing)
+		pane.Style(mygostyle.Cursor(mygostyle.CursorGrabbing))
 	case v.src != nil:
 		if r := v.place(b.W, b.H); r.W > b.W+0.5 || r.H > b.H+0.5 {
-			pane.Cursor(ui.CursorGrab)
+			pane.Style(mygostyle.Cursor(mygostyle.CursorGrab))
 		}
 	}
 	pane.Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -542,7 +543,7 @@ func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
 		if at.W < r.W && at.H < r.H {
 			// A hairline sets the picture off from the pane, as the
 			// checks would not where it is transparent at its edges.
-			pt.Stroke(ui.Rect{X: at.X - 1, Y: at.Y - 1, W: at.W + 2, H: at.H + 2}, p.border, 0, 1)
+			pt.Border(ui.Rect{X: at.X - 1, Y: at.Y - 1, W: at.W + 2, H: at.H + 2}, p.border, 1, 0)
 		}
 	})
 	pane.Children(func() {
@@ -553,15 +554,15 @@ func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
 			if v.err != "" {
 				msg = locales.CannotShowWhy(name, v.err)
 			}
-			ui.Column(c).Fill().Center().Padding(24).Children(func() {
-				ui.Icon(c, iconImage).FontSize(32).TextColor(p.faint)
-				ui.Text(c, msg).FontSize(13).TextColor(p.muted).TextAlign(ui.Center).Margin(12, 0, 0, 0).MaxWidth(420)
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(24)).Children(func() {
+				ui.Icon(iconImage).Style(mygostyle.FontSize(32), mygostyle.TextColor(p.faint))
+				ui.Text(msg).Style(mygostyle.FontSize(13), mygostyle.TextColor(p.muted), mygostyle.TextAlign(mygostyle.Center), mygostyle.Margin(12, 0, 0, 0), mygostyle.MaxWidth(420))
 			})
 		case v.err != "":
 			// The picture that parsed last stays, with what is wrong now.
-			ui.Row(c).Absolute().Top(8).Left(8).Right(8).Justify(ui.Center).PassThrough().Children(func() {
-				ui.Text(c, v.err).FontSize(12).TextColor(p.dangerFg).SingleLine().Padding(4, 10).Radius(6).
-					Background(p.chrome).Border(1, p.border).MaxWidthPercent(100)
+			ui.Row().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Top(8), mygostyle.Left(8), mygostyle.Right(8), mygostyle.Justify(mygostyle.Center)).PassThrough(true).Children(func() {
+				ui.Text(v.err).Style(mygostyle.FontSize(12), mygostyle.TextColor(p.dangerFg), mygostyle.SingleLine(true), mygostyle.Padding(4, 10), mygostyle.Radius(6), mygostyle.Background(p.chrome), mygostyle.BorderWidth(1), mygostyle.BorderColor(p.border), mygostyle.MaxWidth(mygostyle.Percent(
+					100)))
 			})
 		}
 	})
@@ -731,12 +732,12 @@ func (a *app) textEditor() *editor {
 
 // viewerStatus is the status bar's part for a picture: its size, the
 // file's, and the zoom, which a click fits.
-func (a *app) viewerStatus(c *ui.Context, v *viewer, item func(key, label, tip string, icon *ui.SVG, fn func()), text func(string) ui.Element) {
+func (a *app) viewerStatus(v *viewer, item func(key, label, tip string, icon *ui.SVG, fn func()), text func(string) ui.Element) {
 	p := a.pal
 	if v.diskGone {
-		ui.Row(c).Padding(0, 6).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconTrash).FontSize(12).TextColor(p.danger)
-			text(locales.DeletedOnDisk()).TextColor(p.dangerFg)
+		ui.Row().Style(mygostyle.Padding(0, 6), mygostyle.Gap(5), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Icon(iconTrash).Style(mygostyle.FontSize(12), mygostyle.TextColor(p.danger))
+			text(locales.DeletedOnDisk()).Style(mygostyle.TextColor(p.dangerFg))
 		})
 	}
 	if v.jsonl != nil {

@@ -180,8 +180,10 @@ type editor struct {
 	landLine int
 	landAt   time.Time
 
-	vscroll ui.ScrollState // the text area's
-	hscroll ui.ScrollState // the container that scrolls it sideways
+	vscroll scrollState // the text area's
+	// area is the text area, as last made.
+	area    ui.Element
+	hscroll scrollState // the container that scrolls it sideways
 	// lines is where the text area lays out the lines, while it wraps
 	// them.
 	lines ui.TextLines

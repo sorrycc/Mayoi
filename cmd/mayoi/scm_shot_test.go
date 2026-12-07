@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // shotRect saves the part of the window in r, in points.
@@ -62,7 +64,7 @@ func TestShotSourceControl(t *testing.T) {
 		for i, r := range v.rows {
 			if r.changed() && v.files[r.file].path == hs.path("main.go") {
 				y := titleBarH + tabStripH + crumbsH + editorPadY + float32(v.tops[i])*a.font.lineH - v.scroll.Y + a.font.lineH/2
-				hs.tt.Move(a.window.SidebarWidth+300, y)
+				hs.tt.MoveTo(ui.Point{X: a.window.SidebarWidth + 300, Y: y})
 				break
 			}
 		}
@@ -92,7 +94,7 @@ func TestShotSourceControlClose(t *testing.T) {
 		if dark {
 			name = "scm-close-dark"
 		}
-		hs.tt.Move(120, 300)
+		hs.tt.MoveTo(ui.Point{X: 120, Y: 300})
 		hs.settle()
 		hs.shotRect(name, image.Rect(0, 0, 250, 420), 2)
 		hs.shotRect(name+"-diff", image.Rect(248, 70, 1200, 470), 2)
@@ -239,7 +241,7 @@ func TestShotScmTree(t *testing.T) {
 		a.settings.ScmTree = true
 		a.run("view.scm")
 		hs.settleGit()
-		hs.tt.Move(120, 300)
+		hs.tt.MoveTo(ui.Point{X: 120, Y: 300})
 		hs.settle()
 		hs.shotRect("scm-tree"+suffix, image.Rect(0, 0, 250, 460), 2)
 	}

@@ -20,9 +20,12 @@ import (
 // column is a column of the editor area: its tabs, and the one it shows.
 // The columns are side by side, and a tab moves from one to another.
 type column struct {
-	id     int
-	tabs   []*colTab
-	active int // the tab shown, -1 for none
+	// tabPressed says a tab took the press going on, before the strip
+	// sees it.
+	tabPressed bool
+	id         int
+	tabs       []*colTab
+	active     int // the tab shown, -1 for none
 	// weight is the column's share of the width of the editor area, among
 	// the weights of the others.
 	weight float32
@@ -32,10 +35,10 @@ type column struct {
 	// tabScroll is where the strip's tabs scroll, so that a wheel scrolls
 	// them sideways as browsers do; tabWheelTo is where the wheel aims them,
 	// which a glide on its way does not tell.
-	tabScroll  ui.ScrollState
+	tabScroll  scrollState
 	tabWheelTo float32
 	// body is where the tab shown is, which a tab dragged is dropped on.
-	body ui.Handle
+	body ui.Element
 	// filesOver is set while files dragged from another app are over the
 	// column, as the frame before found.
 	filesOver bool
@@ -43,7 +46,7 @@ type column struct {
 	node *tile
 	// welcome scrolls the welcome page the column shows while empty: each
 	// empty column its own, as a handle binds one control.
-	welcome ui.Handle
+	welcome ui.Element
 	// holds is how an empty column New Column made holds the keyboard
 	// itself, so that what opens next goes there: asked for, then held,
 	// until the keyboard goes elsewhere or a tab comes. Another empty

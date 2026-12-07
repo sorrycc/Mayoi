@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/locales"
@@ -117,23 +118,32 @@ func TestMathPlaces(t *testing.T) {
 	font := ui.Font{Size: 20}
 	object := mathSpan(f, font.Size)
 	spans := []ui.Span{{Text: strings.Repeat("word ", 30)}, object, {Text: " end"}}
-	tl := ui.ShapeRichText(spans, font, 300)
-	objects := tl.Objects()
-	if len(objects) != 1 || objects[0].Rect.Y <= 0 {
+	tl := ui.ShapeRichText(spans, fontAttrs(font), 300)
+	// The objects are the glyphs marked as such, standing on their line's
+	// baseline, as high and as deep as the object span says.
+	var objects []ui.Rect
+	for _, line := range tl.Lines {
+		for _, g := range line.Glyphs {
+			if g.Object {
+				objects = append(objects, ui.Rect{X: g.X, Y: line.Baseline - object.ObjectHeight, W: g.Advance, H: object.ObjectHeight + object.ObjectDescent})
+			}
+		}
+	}
+	if len(objects) != 1 || objects[0].Y <= 0 {
 		t.Fatalf("objects %+v", objects)
 	}
 	// In the font's own spacing, the boxes are the layout's.
-	if got := mathPlaces(spans, font, 300, 0, ui.Start); len(got) != 1 || got[0] != objects[0].Rect {
-		t.Errorf("places %+v, want %+v", got, objects[0].Rect)
+	if got := mathPlaces(spans, font, 300, 0, s.Start); len(got) != 1 || got[0] != objects[0] {
+		t.Errorf("places %+v, want %+v", got, objects[0])
 	}
 	// Taller lines move it down by what the lines above grew by, and half
 	// what its own did.
-	natural := tl.Caret(0).H
-	line := tl.Caret(len(strings.Repeat("word ", 30)) + 1)
-	lines := line.Y / natural
-	got := mathPlaces(spans, font, 300, 40, ui.Start)
-	want := objects[0].Rect.Y + lines*(40-natural) + (max(40, line.H)-line.H)/2
-	if len(got) != 1 || got[0].X != objects[0].Rect.X || abs32(got[0].Y-want) > 0.01 {
+	_, _, natural := tl.Caret(0)
+	_, lineY, lineH := tl.Caret(len(strings.Repeat("word ", 30)) + 1)
+	lines := lineY / natural
+	got := mathPlaces(spans, font, 300, 40, s.Start)
+	want := objects[0].Y + lines*(40-natural) + (max(40, lineH)-lineH)/2
+	if len(got) != 1 || got[0].X != objects[0].X || abs32(got[0].Y-want) > 0.01 {
 		t.Errorf("places %+v, want y %v", got, want)
 	}
 }
@@ -144,10 +154,10 @@ func TestMathPlaces(t *testing.T) {
 func TestMathPlacesAligned(t *testing.T) {
 	font := ui.Font{Size: 20}
 	spans := []ui.Span{{Text: "short"}, markdownExternalSpan(font.Size)}
-	start := mathPlaces(spans, font, 300, 0, ui.Start)
-	w, _ := ui.ShapeRichText(spans, font, 300).Size()
-	center := mathPlaces(spans, font, 300, 0, ui.Center)
-	right := mathPlaces(spans, font, 300, 0, ui.End)
+	start := mathPlaces(spans, font, 300, 0, s.Start)
+	w := ui.ShapeRichText(spans, fontAttrs(font), 300).Width
+	center := mathPlaces(spans, font, 300, 0, s.Center)
+	right := mathPlaces(spans, font, 300, 0, s.End)
 	if len(start) != 1 || len(center) != 1 || len(right) != 1 {
 		t.Fatalf("places %v %v %v", start, center, right)
 	}
@@ -228,9 +238,10 @@ func TestShotMath(t *testing.T) {
 	hs := newHarness(t, false)
 	blocks := parseMarkdown([]byte("A long line with $E=mc^2$ and a fraction $\\frac{a}{b}$ in it, then $\\sum_{i=1}^n x_i$ wraps "+
 		"onto the next line with $\\sqrt{x}$ there."), "", "", nil, &markdownCache{math: true})
-	img := ui.Render(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(hs.a.pal.editor).Padding(16).Children(func() {
-			hs.a.markdownText(c, nil, "", blocks[0].runs, 18, hs.a.pal.text, false, ui.Start, nil)
+	img := ui.Render(func() {
+		// TODO(mygo 1.0): .Background(hs.a.pal.editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(hs.a.pal.editor), s.Padding(16)).Children(func() {
+			hs.a.markdownText(nil, "", blocks[0].runs, 18, hs.a.pal.text, false, s.Start, nil)
 		})
 	}, 520, 140, 2)
 	f, err := os.Create(filepath.Join(os.Getenv("SHOTS"), "mayoi-math-inline.png"))
@@ -452,14 +463,14 @@ func TestMarkdownMathHoldsTogether(t *testing.T) {
 func TestMarkdownMathDrawsItsText(t *testing.T) {
 	dark := func(f *mathFormula, icon bool) int {
 		const w, h = 240, 80
-		img := ui.Render(func(c *ui.Context) {
-			ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-				ui.Box(c).Width(w).Height(h).Draw(func(pt *ui.Painter, r ui.Rect) {
+		img := ui.Render(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+				ui.Box().Style(s.Width(w), s.Height(h)).Draw(func(pt *ui.Painter, r ui.Rect) {
 					if icon {
-						pt.Icon(f.svg, r, ui.RGB(0, 0, 0))
+						pt.Icon(f.svg, r, s.RGB(0, 0, 0))
 						return
 					}
-					f.draw(pt, r, ui.RGB(0, 0, 0))
+					f.draw(pt, r, s.RGB(0, 0, 0))
 				})
 			})
 		}, w, h, 1)
@@ -580,16 +591,16 @@ func TestLivePreviewMathFence(t *testing.T) {
 // color it is drawn in, as a quote's or a heading's, all of it: its text
 // and its math alike.
 func TestMarkdownMathTextTakesItsColor(t *testing.T) {
-	red := ui.RGB(220, 0, 0)
+	red := s.RGB(220, 0, 0)
 	f := renderMath(`x + \text{é}`, true)
 	if f.err != "" || !f.hasText {
 		t.Fatalf(`x + \text{é}: %+v`, f)
 	}
 	const w, h = 240, 80
 	for range 2 {
-		img := ui.Render(func(c *ui.Context) {
-			ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-				ui.Box(c).Width(w).Height(h).Draw(func(pt *ui.Painter, r ui.Rect) { f.draw(pt, r, red) })
+		img := ui.Render(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255))).Children(func() {
+				ui.Box().Style(s.Width(w), s.Height(h)).Draw(func(pt *ui.Painter, r ui.Rect) { f.draw(pt, r, red) })
 			})
 		}, w, h, 1)
 		reds, darks := 0, 0

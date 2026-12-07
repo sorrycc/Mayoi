@@ -536,7 +536,7 @@ func TestDiffEditPlacesTheCaretByClicking(t *testing.T) {
 	hs.settle()
 	y := titleBarH + tabStripH + crumbsH + editorPadY + float32(v.tops[row])*a.font.lineH - v.scroll.Y + a.font.lineH/2
 	x := a.window.SidebarWidth + l.textX + 3*a.font.charW
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	snap := e.doc.buf.Snapshot()
 	s, _ := snap.LineRange(25)
@@ -547,9 +547,9 @@ func TestDiffEditPlacesTheCaretByClicking(t *testing.T) {
 	// caret where it is, at the character the click had found.
 	y2 := y + 2*a.font.lineH
 	hs.tt.Advance(time.Second)
-	hs.tt.Press(x, y)
-	hs.tt.Move(x, y2)
-	hs.tt.Release(x, y2)
+	hs.tt.Press(ui.Point{X: x, Y: y}, 0)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y2})
+	hs.tt.Release(ui.Point{X: x, Y: y2})
 	hs.settle()
 	if text := e.diffEditedText(); text != "e twenty-five\nline 26\nlin" {
 		t.Fatalf("the drag selected %q", text)

@@ -55,7 +55,7 @@ func TestTabTitlesHoldStill(t *testing.T) {
 	hs.settle()
 	a.openFile(hs.path("second-tab.txt"), true)
 	hs.settle()
-	hs.tt.Move(0, float32(featH))
+	hs.tt.MoveTo(ui.Point{X: 0, Y: float32(featH)})
 	hs.settle()
 
 	// The crosses mark each tab's end: the title bar shows the name too.
@@ -64,13 +64,13 @@ func TestTabTitlesHoldStill(t *testing.T) {
 
 	// The pointer comes over the first tab: its cross shows, nothing moves.
 	x, y := hs.tabCenter("first-tab.txt")
-	hs.tt.Move(x, y)
+	hs.tt.MoveTo(ui.Point{X: x, Y: y})
 	hs.settle()
 	sameLayout(t, "hovered", rest, hs.layoutOf(names...))
 
 	// The file of the second gets unsaved changes: its dot shows where the
 	// cross was, and nothing moves.
-	hs.tt.Move(0, float32(featH))
+	hs.tt.MoveTo(ui.Point{X: 0, Y: float32(featH)})
 	hs.settle()
 	hs.insert("x")
 	if !a.activeEditor().dirty() {
@@ -142,7 +142,7 @@ func TestCheckRowsHoldStill(t *testing.T) {
 	rows := []string{"Test / Unit", "Test / Build", "Test / Lint", "Test / Budgets", "ci/other", pick.checks[4].Description}
 	hover := func(name string) {
 		r, _ := hs.tt.Find(name)
-		hs.tt.Move(r.X+20, r.Y+r.H/2)
+		hs.tt.MoveTo(ui.Point{X: r.X + 20, Y: r.Y + r.H/2})
 		hs.settle()
 	}
 	still := func(state string) {
@@ -182,7 +182,7 @@ func TestCheckRowsHoldStill(t *testing.T) {
 
 	// Scrolled, the rows below hold still as well, and so does the scroll.
 	hover("ci/other")
-	hs.tt.Wheel(row.X+20, row.Y, 0, 200)
+	hs.tt.Wheel(ui.Point{X: row.X + 20, Y: row.Y}, 0, 200, false, 0)
 	hs.settle()
 	deep := []string{"Extra 10", "Extra 11", "Extra 12"}
 	rest := hs.layoutOf(deep...)
@@ -193,15 +193,15 @@ func TestCheckRowsHoldStill(t *testing.T) {
 		hover(n)
 		sameLayout(t, "scrolled, over "+n, rest, hs.layoutOf(deep...))
 	}
-	hs.tt.Wheel(row.X+20, row.Y, 0, -400)
+	hs.tt.Wheel(ui.Point{X: row.X + 20, Y: row.Y}, 0, -400, false, 0)
 	hs.settle()
 
 	// In a narrow window, as in a wide one.
-	hs.tt.SetSize(420, 760)
-	hs.tt.Move(0, 0)
+	hs.tt.Resize(420, 760)
+	hs.tt.MoveTo(ui.Point{X: 0, Y: 0})
 	hs.settle()
 	still("narrow")
-	hs.tt.SetSize(1200, 760)
+	hs.tt.Resize(1200, 760)
 	hs.settle()
 
 	// The actions that show take their clicks, and close the box.

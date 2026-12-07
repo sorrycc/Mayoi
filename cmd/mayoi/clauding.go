@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -54,7 +55,7 @@ func spinAt(in time.Duration, label string) (glyph, word string, light float64) 
 
 // claudeSpinner is the spinner in the status bar while Git does what busy
 // names.
-func (a *app) claudeSpinner(c *ui.Context, busy string) {
+func (a *app) claudeSpinner(busy string) {
 	p := a.pal
 	s := &a.spin
 	if s.label != busy {
@@ -75,14 +76,14 @@ func (a *app) claudeSpinner(c *ui.Context, busy string) {
 	}
 	gap := advance(" ")
 	glyphW, secsW := advance("✻"), advance("(999s)")
-	still := a.mascotStill(c)
-	ui.Row(c.Key("status:busy")).Size(glyphW+words+secsW+3*gap+12, statusBarH).Tooltip(busy).Draw(func(pt *ui.Painter, r ui.Rect) {
+	still := a.mascotStill()
+	ui.Row().Key("status:busy").Style(style.Width(glyphW+words+secsW+3*gap+12), style.Height(statusBarH)).Tooltip(busy).Draw(func(pt *ui.Painter, r ui.Rect) {
 		in := pt.Now().Sub(s.since)
 		glyph, word, light := spinAt(in, busy)
 		if still {
 			glyph, word, light = "✻", busy, -10
 		} else {
-			pt.After(spinStep - in%spinStep)
+			pt.RepaintAfter(spinStep - in%spinStep)
 		}
 		m := f.Metrics()
 		y := r.Y + r.H/2 + (m.Ascent-m.Descent)/2

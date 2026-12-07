@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
@@ -39,16 +40,17 @@ func TestDiffFileHeaderNarrow(t *testing.T) {
 							if kind == "renamed" {
 								f.entry.Orig = hs.path("old/" + path)
 							}
-							tt := ui.NewTester(func(c *ui.Context) {
-								ui.Box(c).Fill().Background(a.pal.editor).Draw(func(pt *ui.Painter, _ ui.Rect) {
-									a.paintFileHeader(pt, f, r, actions, buttonSpace, func(x, y float32, s string, col ui.Color) float32 {
+							tt := ui.NewTester(func() {
+								// TODO(mygo 1.0): .Background(a.pal.editor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(a.pal.editor)).Draw(func(pt *ui.Painter, _ ui.Rect) {
+									a.paintFileHeader(pt, f, r, actions, buttonSpace, func(x, y float32, s string, col style.Color) float32 {
 										span := a.font.span(s, col)
-										w, h := pt.MeasureText(0, span)
+										w, h := spanSize(span)
 										pt.RichText(x, y+(r.H-h)/2, 0, span)
 										return w
 									})
 								})
-							}, width+180, 60)
+							}, float32(width+180), 60)
 							tt.SetDark(dark)
 							step(tt)
 							if path != "x.ts" {
@@ -103,7 +105,7 @@ func TestDiffFileHeaderNarrowActions(t *testing.T) {
 	hs.settleGit()
 	v := a.activeTab().diff
 	a.window.SidebarWidth = 280
-	tt.SetSize(780, 500)
+	tt.Resize(780, 500)
 	hs.settle()
 	if len(v.heads) != 1 {
 		t.Fatalf("file headers: %v", v.heads)
@@ -123,7 +125,7 @@ func TestDiffFileHeaderNarrowActions(t *testing.T) {
 		if sticky {
 			y = pane.Y + a.font.lineH/2
 		}
-		tt.Move(pane.X+60, y)
+		tt.MoveTo(ui.Point{X: pane.X + 60, Y: y})
 		hs.settle()
 		for _, label := range []string{openLabel(v.files[0].entry), locales.StageChanges(), locales.DiscardChangesEllipsis()} {
 			button, ok := tt.Find(label)

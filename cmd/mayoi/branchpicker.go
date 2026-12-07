@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -196,11 +198,55 @@ func (a *gitContext) chooseBranch(ch branchChoice) {
 }
 
 // branchPickerView shows the box of the branches while it is open.
-func (a *gitContext) branchPickerView(c *ui.Context) {
+func (a *gitContext) branchPickerView() {
 	b := &a.app.branches
-	if !b.open {
-		return
-	}
+	ui.Show(follow(func() bool { return b.open }), a.branchPicker)
+}
+
+// branchPicker is the box of the branches, made as it opens: what it lists
+// is made anew each frame.
+func (a *gitContext) branchPicker() {
+	b := &a.app.branches
+	var choices []branchChoice
+	pal := func() *palette { tick(); return a.app.pal }
+	ui.Overlay(func() {
+		back := a.app.dialogBack()
+		back.Children(func() {
+			box := a.app.floating(ui.Column().Style(style.Width(560), style.MaxWidth(style.Percent(92)), style.Margin(titleBarH+8, 0, 0, 0), style.Radius(10)), true).Style(style.Overflow(style.Clip)).
+				Role(ui.RoleDialog).Label(locales.BranchSwitchLabel())
+			box.Children(func() {
+				ui.Row().Style(style.Padding(10, 14), style.Gap(10), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(follow(func() style.Color { return pal().border }))).Children(func() {
+					ui.Icon(iconBranch).Style(style.FontSize(15), style.TextColor(follow(func() style.Color { return pal().muted })))
+					in := ui.TextInputBase(bound(&b.query))
+					a.app.textKeys(in.Element).Key("branch-input").Style(style.Grow(1), style.FontSize(14)).AutoFocus().Disabled(!a.git.canMutate()).
+						Label(locales.BranchSwitchLabel())
+					in.Placeholder(locales.BranchPlaceholder())
+					in.OnShortcut(0, ui.KeyDown, func() {
+						b.sel, b.moved = max(min(b.sel+1, len(choices)-1), 0), true
+					})
+					in.OnShortcut(0, ui.KeyUp, func() {
+						b.sel, b.moved = max(b.sel-1, 0), true
+					})
+					in.OnSubmit(func() {
+						if b.sel >= 0 && b.sel < len(choices) {
+							ch := choices[b.sel]
+							a.app.post(func() { a.chooseBranch(ch) })
+						}
+					})
+				})
+				live(func() { choices = a.branchResults() })
+			})
+			box.OnPressOutside(a.closeBranchPicker)
+			back.OverlayShortcut(0, ui.KeyEscape, a.closeBranchPicker)
+		})
+	})
+}
+
+// branchResults is what the box of the branches lists for the query, as
+// the frame shows it, and returns the choices.
+func (a *gitContext) branchResults() []branchChoice {
+	b := &a.app.branches
 	p := a.app.pal
 	changed := b.stale || b.shown != b.query
 	if changed {
@@ -220,74 +266,51 @@ func (a *gitContext) branchPickerView(c *ui.Context) {
 		// until the query matches no branch.
 		b.sel = 1
 	}
-	ui.Overlay(c, func() {
-		back := a.app.dialogBack(c)
-		back.Children(func() {
-			box := a.app.floating(c, ui.Column(c).Width(560).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip().
-				Role(ui.RoleDialog).Label(locales.BranchSwitchLabel())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					ui.Icon(c, iconBranch).FontSize(15).TextColor(p.muted)
-					in := a.app.textKeys(ui.TextInputBase(c.Key("branch-input"), &b.query)).Grow(1).FontSize(14).AutoFocus().Disabled(!a.git.canMutate()).
-						Placeholder(locales.BranchPlaceholder()).Label(locales.BranchSwitchLabel())
-					if in.Shortcut(0, ui.KeyDown) {
-						b.sel, b.moved = max(min(b.sel+1, len(choices)-1), 0), true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						b.sel, b.moved = max(b.sel-1, 0), true
-					}
-					if in.Submitted() && b.sel >= 0 && b.sel < len(choices) {
-						a.app.post(func() { a.chooseBranch(choices[b.sel]) })
-					}
-				})
-				switch {
-				case len(choices) > 0:
-					ui.Scroll(c.Key("branch-results")).MaxHeight(380).Padding(6).Children(func() {
-						for i, ch := range choices {
-							// Without a query the branches are in two groups, each under
-							// a heading that no key reaches.
-							if group := b.groupOf(ch); group != "" && (i == 0 || b.groupOf(choices[i-1]) != group) {
-								ui.Text(c, group).FontSize(11.5).TextColor(p.faint).Padding(6, 10, 2, 10)
-							}
-							a.branchRow(c, ch, i)
-							if i == 0 && (ch.prompt || ch.create != "") && len(choices) > 1 {
-								ui.Box(c).Height(1).Background(p.border).Margin(4, 6)
-							}
-						}
-					})
-				case b.loading:
-					a.branchShapes(c, readingShown(c, &b.readingAt, true))
-				default:
-					ui.Text(c, locales.BranchNoMatches()).FontSize(13).TextColor(p.muted).Padding(12, 16)
+	switch {
+	case len(choices) > 0:
+		keptScroll(fmt.Sprintf("branch-results-%p", b), style.Of(style.MaxHeight(380), style.Padding(6)), func() {
+			for i, ch := range choices {
+				// Without a query the branches are in two groups, each under
+				// a heading that no key reaches.
+				if group := b.groupOf(ch); group != "" && (i == 0 || b.groupOf(choices[i-1]) != group) {
+					ui.Text(group).Style(style.FontSize(11.5), style.TextColor(p.faint), style.Padding(6, 10, 2, 10))
 				}
-				b.moved = false
-				action := locales.QuickSwitchAction()
-				if b.sel < len(choices) && (choices[b.sel].prompt || choices[b.sel].create != "") {
-					action = locales.QuickCreateAction()
+				a.branchRow(ch, i)
+				if i == 0 && (ch.prompt || ch.create != "") && len(choices) > 1 {
+					ui.Box().Style(style.Height(1), style.Background(p.border), style.Margin(4, 6))
 				}
-				a.app.quickFooter(c, false, action, locales.BranchTypeToCreate(), false, false)
-			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				a.closeBranchPicker()
 			}
+			b.moved = false
 		})
-	})
+	case b.loading:
+		a.branchShapes(readingShown(&b.readingAt, true))
+		b.moved = false
+	default:
+		ui.Text(locales.BranchNoMatches()).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(12, 16))
+		b.moved = false
+	}
+	action := locales.QuickSwitchAction()
+	if b.sel < len(choices) && (choices[b.sel].prompt || choices[b.sel].create != "") {
+		action = locales.QuickCreateAction()
+	}
+	a.app.quickFooter(false, action, locales.BranchTypeToCreate(), false, false)
+	return choices
 }
 
 // branchShapes stand for the rows of the box while it reads the branches,
 // each where the real one comes: the row that creates a branch, the line
 // under it, the heading of the local branches, and a few branches.
-func (a *gitContext) branchShapes(c *ui.Context, shown bool) {
+func (a *gitContext) branchShapes(shown bool) {
 	p := a.app.pal
-	ui.Column(c.Key("branch-shapes")).Padding(6).Label(locales.BranchReading()).Children(func() {
-		a.app.shapeRow(c, 0, shapeDetailAtEnd, shown)
-		line := ui.Box(c).Height(1).Margin(4, 6)
+	ui.Column().Key("branch-shapes").Style(style.Padding(6)).Label(locales.BranchReading()).Children(func() {
+		a.app.shapeRow(0, shapeDetailAtEnd, shown)
+		line := ui.Box().Style(style.Height(1), style.Margin(4, 6))
 		if shown {
-			line.Background(p.border)
+			line.Style(style.Background(p.border))
 		}
-		a.app.shapeLine(c, 11.5, 18, 6, 1, shown).Padding(6, 10, 2, 10)
+		a.app.shapeLine(11.5, 18, 6, 1, shown).Style(style.Padding(6, 10, 2, 10))
 		for k := range 4 {
-			a.app.shapeRow(c, k+2, shapeDetailUnder, shown)
+			a.app.shapeRow(k+2, shapeDetailUnder, shown)
 		}
 	})
 }
@@ -330,18 +353,17 @@ func matchSpans(name string, positions []int, p *palette) []ui.Span {
 
 // matchSpan is text of a match, or of the rest, in its color.
 func matchSpan(text string, match bool, p *palette) ui.Span {
-	sp := ui.Span{Text: text, Color: p.text}
 	if match {
-		sp.Color, sp.Weight = p.accent, 650
+		return ui.Span{Text: text, Style: style.Of(style.TextColor(p.accent), style.FontWeight(650))}
 	}
-	return sp
+	return ui.Span{Text: text, Style: style.TextColor(p.text)}
 }
 
 // branchRow is a row of the box of the branches: a branch, with the
 // characters the query matched in the accent color, a check by the one
 // checked out, and beneath it who made its last commit, how long ago, and
 // its subject; or the branch to create.
-func (a *gitContext) branchRow(c *ui.Context, ch branchChoice, i int) {
+func (a *gitContext) branchRow(ch branchChoice, i int) {
 	b := &a.app.branches
 	p := a.app.pal
 	var br git.Branch
@@ -357,30 +379,29 @@ func (a *gitContext) branchRow(c *ui.Context, ch branchChoice, i int) {
 		br, positions = b.branches[m.Index], m.Positions
 		key, label = "branch:"+br.Name, br.Name
 	}
-	row := ui.ButtonBase(c.Key(key)).Padding(5, 10).Gap(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).Label(label).Disabled(!a.git.canMutate())
-	if i != b.sel && row.Hovered() {
-		row.Background(p.hover)
+	row := ui.ButtonBase().Key(key).Style(style.Padding(5, 10), style.Gap(10), style.Radius(6), style.Justify(style.Start), style.Align(style.Center)).Label(label).Disabled(!a.git.canMutate())
+	if i != b.sel {
+		row.Style(style.Hover(style.Background(p.hover)))
 	}
 	if i == b.sel && b.moved {
-		row.ScrollIntoView()
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.app.post(func() { a.chooseBranch(ch) })
-	}
-	row.Transition(hoverFade)
+	})
+	row.Style(hoverFade)
 	row.Children(func() {
-		a.app.pickMark(c, i == b.sel)
+		a.app.pickMark(i == b.sel)
 		if ch.prompt || ch.create != "" {
-			ui.Icon(c, iconPlus).FontSize(14).TextColor(p.accent)
+			ui.Icon(iconPlus).Style(style.FontSize(14), style.TextColor(p.accent))
 			if ch.prompt {
-				ui.Text(c, label).FontSize(13).TextColor(p.text).SingleLine().Shrink(1)
+				ui.Text(label).Style(style.FontSize(13), style.TextColor(p.text), style.SingleLine(true), style.Shrink(1))
 			} else {
-				ui.RichText(c, ui.Span{Text: locales.BranchCreatePrefix()}, ui.Span{Text: ch.create, Weight: 650}).FontSize(13).
-					TextColor(p.text).SingleLine().Shrink(1)
+				ui.RichText(func() { ui.Text(locales.BranchCreatePrefix()); ui.Text(ch.create).Style(style.FontWeight(650)) }).Style(style.FontSize(13), style.TextColor(p.text), style.SingleLine(true), style.Shrink(1))
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if from := a.branch(); from != "" {
-				ui.Text(c, locales.BranchFrom(from)).FontSize(12).TextColor(p.faint).SingleLine().Shrink(0)
+				ui.Text(locales.BranchFrom(from)).Style(style.FontSize(12), style.TextColor(p.faint), style.SingleLine(true), style.NoShrink(true))
 			}
 			return
 		}
@@ -392,15 +413,15 @@ func (a *gitContext) branchRow(c *ui.Context, ch branchChoice, i int) {
 		if current {
 			icon, col = iconCheck, p.accent
 		}
-		ui.Icon(c, icon).FontSize(14).TextColor(col)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.RichText(c, matchSpans(br.Name, positions, p)...).FontSize(13).SingleLine()
+		ui.Icon(icon).Style(style.FontSize(14), style.TextColor(col))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Spans(matchSpans(br.Name, positions, p)).Style(style.FontSize(13), style.SingleLine(true))
 			info := []string{br.Author, br.Subject}
 			if !br.Time.IsZero() {
 				info = []string{br.Author, shortAgo(br.Time, time.Now()), br.Subject}
 			}
 			info = slices.DeleteFunc(info, func(s string) bool { return s == "" })
-			ui.Text(c, strings.Join(info, " • ")).FontSize(12).TextColor(p.faint).SingleLine()
+			ui.Text(strings.Join(info, " • ")).Style(style.FontSize(12), style.TextColor(p.faint), style.SingleLine(true))
 		})
 	})
 }
@@ -409,7 +430,8 @@ func (a *gitContext) branchRow(c *ui.Context, ch branchChoice, i int) {
 // for readingShows: at is when the first frame saw it, and is cleared once
 // it ends. Until then the frame that shows it is asked for, so a read that
 // ends sooner, as most do, shows nothing that flickers.
-func readingShown(c *ui.Context, at *time.Time, reading bool) bool {
+func readingShown(at *time.Time, reading bool) bool {
+	c := ui.Current()
 	if !reading {
 		*at = time.Time{}
 		return false
@@ -419,7 +441,7 @@ func readingShown(c *ui.Context, at *time.Time, reading bool) bool {
 		*at = now
 	}
 	if wait := readingShows - now.Sub(*at); wait > 0 {
-		c.After(wait)
+		frameAfter(wait)
 		return false
 	}
 	return true
@@ -432,11 +454,12 @@ var shapeWidths = []float32{62, 48, 74, 40, 56, 68}
 // shapeLine is a line of text of size in a row of shapes: as tall as one
 // line of that text, with a bar of width, in percent, and height across
 // its middle. The bar shows only once shown, and pulses as the k-th.
-func (a *app) shapeLine(c *ui.Context, size, width, height float32, k int, shown bool) ui.Element {
-	return ui.Row(c).AlignItems(ui.Center).Children(func() {
+func (a *app) shapeLine(size, width, height float32, k int, shown bool) ui.Element {
+	c := ui.Current()
+	return ui.Row().Style(style.Align(style.Center)).Children(func() {
 		// What sets the line's height: a space of the text's size.
-		ui.Text(c, " ").FontSize(size).Width(0).Role(ui.RoleNone)
-		bar := ui.Box(c).WidthPercent(width).Height(height)
+		ui.Text(" ").Style(style.FontSize(size), style.Width(0)).Role(ui.RoleNone)
+		bar := ui.Box().Style(style.Width(style.Percent(width)), style.Height(height))
 		if shown {
 			pulseShape(bar, a.pal.text.Alpha(0.07), height/2, k, c.Preferences().ReduceMotion)
 		}
@@ -457,27 +480,28 @@ const (
 // shapeRow is the shape of the k-th row of a picker while it reads its
 // rows: its icon, its name and its detail, laid out as how says, at the
 // padding of the row that comes in its place. Blank until shown.
-func (a *app) shapeRow(c *ui.Context, k int, how shapeLayout, shown bool) ui.Element {
+func (a *app) shapeRow(k int, how shapeLayout, shown bool) ui.Element {
+	c := ui.Current()
 	reduce := c.Preferences().ReduceMotion
 	w := shapeWidths[k%len(shapeWidths)]
-	row := ui.Row(c.Key(k)).Padding(5, 10).Gap(10).AlignItems(ui.Center)
+	row := ui.Row().Key(k).Style(style.Padding(5, 10), style.Gap(10), style.Align(style.Center))
 	row.Children(func() {
-		icon := ui.Box(c).Size(14, 14).Shrink(0)
+		icon := ui.Box().Style(style.Width(14), style.Height(14)).Style(style.NoShrink(true))
 		if shown {
 			pulseShape(icon, a.pal.text.Alpha(0.07), 7, k, reduce)
 		}
 		switch how {
 		case shapeDetailUnder:
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				a.shapeLine(c, 13, w, 8, k, shown)
-				a.shapeLine(c, 12, w*0.7, 6, k, shown)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				a.shapeLine(13, w, 8, k, shown)
+				a.shapeLine(12, w*0.7, 6, k, shown)
 			})
 		case shapeDetailAtEnd:
-			a.shapeLine(c, 13, w, 8, k, shown).Grow(1).MinWidth(0)
-			a.shapeLine(c, 12, 70, 6, k, shown).Width(90).Shrink(0)
+			a.shapeLine(13, w, 8, k, shown).Style(style.Grow(1), style.MinWidth(0))
+			a.shapeLine(12, 70, 6, k, shown).Style(style.Width(90), style.NoShrink(true))
 		default:
-			a.shapeLine(c, 13, 100, 8, k, shown).Width(w * 4).Shrink(1).MinWidth(0)
-			a.shapeLine(c, 12, 100, 6, k, shown).Width(90 - w/2).Shrink(1).MinWidth(0)
+			a.shapeLine(13, 100, 8, k, shown).Style(style.Width(w*4), style.Shrink(1), style.MinWidth(0))
+			a.shapeLine(12, 100, 6, k, shown).Style(style.Width(90-w/2), style.Shrink(1), style.MinWidth(0))
 		}
 	})
 	return row
@@ -486,10 +510,57 @@ func (a *app) shapeRow(c *ui.Context, k int, how shapeLayout, shown bool) ui.Ele
 // pickerShapes are the shapes of n rows of a picker, laid out as how and
 // at least minHeight tall as its rows are, in place of its list while it
 // reads them; label says what it reads, for those who do not see them.
-func (a *app) pickerShapes(c *ui.Context, key, label string, n int, how shapeLayout, minHeight float32, shown bool) ui.Element {
-	return ui.Column(c.Key(key)).Label(label).Children(func() {
+func (a *app) pickerShapes(key, label string, n int, how shapeLayout, minHeight float32, shown bool) ui.Element {
+	return ui.Column().Key(key).Label(label).Children(func() {
 		for k := range n {
-			a.shapeRow(c, k, how, shown).MinHeight(minHeight)
+			a.shapeRow(k, how, shown).Style(style.MinHeight(minHeight))
 		}
 	})
+}
+
+// pickerBox is a picker's box over the window while open reports it, of
+// width, named label, made as it opens: build fills it. A press outside
+// it or Escape runs close.
+func (a *app) pickerBox(open func() bool, width float32, label string, close func(), build func(box ui.Element)) {
+	ui.Show(follow(open), func() {
+		ui.Overlay(func() {
+			back := a.dialogBack()
+			back.Children(func() {
+				box := a.floating(ui.Column().Style(style.Width(width), style.MaxWidth(style.Percent(92)), style.Margin(titleBarH+8, 0, 0, 0), style.Radius(10)), true).
+					Style(style.Overflow(style.Clip)).Role(ui.RoleDialog).Label(label)
+				box.Children(func() { build(box) })
+				box.OnPressOutside(func() {
+					close()
+					a.invalidate()
+				})
+				back.OverlayShortcut(0, ui.KeyEscape, func() {
+					close()
+					a.invalidate()
+				})
+			})
+		})
+	})
+}
+
+// pickerField is the field of a picker, made once, of what value holds:
+// the keys pressed in it go first to what keys holds, as the frame last
+// set it, Enter too, then to the field; a change of its text runs
+// changed, when set.
+func (a *app) pickerField(key string, value *string, placeholder, label string, keys *func(ui.KeyEvent) bool, changed func()) *ui.TextInputElement {
+	in := ui.TextInputBase(bound(value)).Placeholder(placeholder)
+	a.textKeys(in.Element).Key(key).Style(style.Grow(1), style.FontSize(14)).AutoFocus().Label(label)
+	in.OnKey(func(ev ui.KeyEvent) bool {
+		if *keys != nil && (*keys)(ev) {
+			a.invalidate()
+			return true
+		}
+		return false
+	})
+	if changed != nil {
+		in.OnChange(func() {
+			changed()
+			a.invalidate()
+		})
+	}
+	return in
 }

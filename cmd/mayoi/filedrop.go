@@ -77,9 +77,17 @@ func (a *app) dragValue(row ui.Element, value any, paths func() []string) {
 	if a.host.nativeDrags() {
 		row.DragDataFrom(func() mtransfer.Data { return fileDragData(paths()...) })
 	}
-	if row.Dragging() {
-		a.dragNow = true
-	}
+	row.OnDragging(func(on bool) {
+		if a.dragEls == nil {
+			a.dragEls = map[ui.Element]bool{}
+		}
+		if on {
+			a.dragEls[row] = true
+		} else {
+			delete(a.dragEls, row)
+		}
+		requestFrame()
+	})
 }
 
 // treeDrag is a file or a folder dragged from the explorer of from, which

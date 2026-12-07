@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"mayoi/internal/claudetheme"
 	"mayoi/internal/settings"
@@ -35,12 +35,12 @@ func TestClaudeThemeOfPalette(t *testing.T) {
 				t.Errorf("%q: %s is %q", c.theme, k, v)
 			}
 		}
-		bg := ui.Hex(th.Overrides["background"])
+		bg := style.Hex(th.Overrides["background"])
 		if bg != termTheme(p).Background {
 			t.Errorf("%q: background %s, the terminal's %v", c.theme, th.Overrides["background"], termTheme(p).Background)
 		}
 		for k, least := range map[string]float64{"text": 7, "claude": 4.5, "error": 4.5, "success": 4.5, "warning": 4.5, "inactive": 4.5, "subtle": 3} {
-			if r := contrast(ui.Hex(th.Overrides[k]), bg); r < least-0.05 {
+			if r := contrast(style.Hex(th.Overrides[k]), bg); r < least-0.05 {
 				t.Errorf("%q dark=%v: %s reads at %.2f", c.theme, c.dark, k, r)
 			}
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"mayoi/internal/bg"
 	"mayoi/locales"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -40,10 +42,16 @@ type findState struct {
 	pending    uint64
 	pendingDoc int
 
-	input ui.Handle
+	input ui.Element
+	// area is the field of the query, and selectAll asks for it to take
+	// the keyboard, its text chosen, once it shows.
+	area      *ui.TextAreaElement
+	selectAll bool
+	// at is what the widget finds in, as the frame shows it.
+	at findBox
 	// box is the find widget, whose bounds tell how far down the editor
 	// it covers.
-	box ui.Handle
+	box ui.Element
 	// shook is when Return found no match, which shakes the box.
 	shook  time.Time
 	reveal bool // select the current match
@@ -73,20 +81,18 @@ func (a *app) openFind(replace bool) {
 		if text := v.selectedText(); text != "" && !strings.Contains(text, "\n") && len(text) < 200 {
 			f.query = text
 		}
-		f.open, f.replacing = true, false
-		f.input.SelectAll()
+		f.open, f.replacing, f.selectAll = true, false, true
 		return
 	}
 	if d := a.activeEditor(); d != nil && d.preview != nil && d.preview.jsonl != nil {
 		// A table finds the rows that hold the query.
-		d.preview.jsonl.input.SelectAll()
+		d.preview.jsonl.selectAll = true
 		return
 	}
 	if v := a.activeMarkdown(); v != nil && !replace {
 		// A preview finds in its rendered text, which it cannot replace.
 		a.findPreview = v.markdown
-		f.open, f.replacing = true, false
-		f.input.SelectAll()
+		f.open, f.replacing, f.selectAll = true, false, true
 		return
 	}
 	if d := a.textEditor(); d != nil {
@@ -104,8 +110,7 @@ func (a *app) openFind(replace bool) {
 	}
 	f.open = true
 	f.replacing = replace || f.replacing && f.open
-	f.stale = true
-	f.input.SelectAll()
+	f.stale, f.selectAll = true, true
 }
 
 // maxFindQuery is the longest selection find takes as its query, in bytes.
@@ -407,13 +412,13 @@ const findCountMin = 74
 // findCountWidth is the width of find's count of matches: that of the
 // widest text it shows in the app's language, so that none is cut short
 // and the buttons after it stay put as the count grows.
-func (a *app) findCountWidth(c *ui.Context) float32 {
+func (a *app) findCountWidth() float32 {
 	f := &a.find
 	if loc := i18n.Locale(); loc != f.countFor || f.countW == 0 {
 		m := locales.In(loc)
 		w := float32(findCountMin)
 		for _, s := range []string{m.FindCountMore(maxMatches, maxMatches), m.FindInvalid(), m.FindNoResults()} {
-			tw, _ := c.MeasureText(0, ui.Span{Text: s, Size: findCountSize, Features: "tnum"})
+			tw, _ := spanSize(ui.Span{Text: s, Style: style.Of(style.FontSize(findCountSize), style.FontFeatures("tnum"))})
 			w = max(w, tw+4)
 		}
 		f.countW, f.countFor = w, loc
@@ -424,23 +429,25 @@ func (a *app) findCountWidth(c *ui.Context) float32 {
 // findCountSize is the font size of find's count of matches.
 const findCountSize = 11.5
 
-// findView is the find widget, over the top right of the editor.
-func (a *app) findView(c *ui.Context, d *editor) {
+// findView is the find widget, over the top right of the editor, while
+// it is open.
+func (a *app) findView(d *editor) {
 	f := &a.find
-	if !f.open {
-		return
-	}
-	if a.findReveal(d) {
-		// Asked for after d was built, as by a match typed: the editor
-		// goes there in the next frame built, which nothing else may ask
-		// for.
-		c.Invalidate()
-	}
-	a.findBoxView(c, findBox{
-		n: len(f.matches), cur: f.cur, err: f.err,
-		step:       func(by int) { a.step(d, by) },
-		replaceOne: func(by int) { a.replaceOne(d, by) },
-		replaceAll: func() { a.replaceAll(d) },
+	live(func() {
+		if !f.open {
+			return
+		}
+		if a.findReveal(d) {
+			// Asked for after d was made, as by a match typed: the editor
+			// goes there in the next frame.
+			requestFrame()
+		}
+		a.findBoxView(findBox{
+			n: len(f.matches), cur: f.cur, err: f.err,
+			step:       func(by int) { a.step(d, by) },
+			replaceOne: func(by int) { a.replaceOne(d, by) },
+			replaceAll: func() { a.replaceAll(d) },
+		})
 	})
 }
 
@@ -474,69 +481,36 @@ type findBox struct {
 	replaceAll func()
 }
 
-// findBoxView is the find widget of b, over the top right of the column.
-func (a *app) findBoxView(c *ui.Context, b findBox) {
+// findBoxView is the find widget of b, over the top right of the column,
+// as the frame shows it. Its fields are made once.
+func (a *app) findBoxView(b findBox) {
 	f, p := &a.find, a.pal
+	f.at = b
 	canReplace := b.replaceOne != nil
-	countW := a.findCountWidth(c)
-	toggle := func(icon *ui.SVG, label string, on *bool) {
-		if a.optionToggle(c, icon, label, on) {
-			f.stale = true
-		}
-	}
-	box := a.floating(c, ui.Column(c).Absolute().Top(4).Right(22).Width(430).Padding(5, 6).Gap(4).Radius(8), false).Bind(&f.box)
-	shake(c, box, f.shook)
+	countW := a.findCountWidth()
+	box := a.floating(ui.Column().Style(style.Position(style.Absolute), style.Top(4), style.Right(22), style.Width(430), style.Padding(5, 6), style.Gap(4), style.Radius(8)), false).Ref(&f.box)
+	shake(box, f.shook)
 	box.Role(ui.RoleToolbar).Label(locales.FindLabel())
 	// The fields grow with their lines, down from their first: what is
 	// beside them stays on that line.
-	padY := a.findFieldPad(c)
 	firstLine := func(gap float32, children func()) {
-		ui.Row(c).Height(findFieldH).Gap(gap).AlignItems(ui.Center).Children(children)
+		ui.Row().Style(style.Height(findFieldH), style.Gap(gap), style.Align(style.Center)).Children(children)
 	}
 	box.Children(func() {
-		ui.Row(c).Gap(4).AlignItems(ui.Start).Children(func() {
+		ui.Row().Style(style.Gap(4), style.Align(style.Start)).Children(func() {
 			if canReplace {
 				firstLine(0, func() {
-					t := ui.ButtonBase(c).Size(18, 22).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Label(locales.FindToggleReplace())
-					if t.Hovered() {
-						t.Background(p.hover)
-					}
-					t.Transition(hoverFade)
-					t.Children(func() { chevron(c, f.replacing).FontSize(13).TextColor(p.muted) })
-					if t.Clicked() {
+					t := ui.ButtonBase().Style(style.Width(18), style.Height(22), style.Radius(4), style.Justify(style.Center), style.Align(style.Center), style.Hover(style.Background(p.hover)), hoverFade).Label(locales.FindToggleReplace())
+					t.Children(func() {
+						chevron(f.replacing).Style(style.FontSize(13), style.TextColor(p.muted))
+					})
+					t.OnClick(func() {
 						f.replacing = !f.replacing
-					}
+						a.invalidate()
+					})
 				})
 			}
-			field := ui.Row(c).Grow(1).MinHeight(findFieldH).Padding(0, 4, 0, 8).Gap(2).AlignItems(ui.Start).Radius(5).
-				Background(p.editor).Border(1, p.border).Transition(fieldFocus)
-			field.Children(func() {
-				in := a.textKeys(ui.TextAreaBase(c.Key("find-query"), &f.query)).Bind(&f.input).Grow(1).FontSize(findFieldSize).
-					Padding(padY, 0).Lines(1, 6).Placeholder(locales.FindLabel()).Label(locales.FindLabel())
-				if in.Focused() {
-					field.Border(1, p.accentDim)
-				}
-				if in.Changed() {
-					f.stale = true
-				}
-				// The input keeps Return, Shift or not, so no Shortcut sees
-				// it: a text area would break the line, and find steps.
-				in.OnTextKey(func(k ui.TextKey) bool {
-					if k.Key != ui.KeyEnter {
-						return false
-					}
-					if b.n == 0 && f.query != "" {
-						f.shook = c.Now()
-					}
-					b.step(enterStepMods(k.Mods))
-					return true
-				})
-				ui.Row(c).Height(findFieldH - 2).Gap(2).AlignItems(ui.Center).Children(func() {
-					toggle(iconCase, locales.FindMatchCase(), &f.matchCase)
-					toggle(iconWord, locales.FindWholeWord(), &f.word)
-					toggle(iconRegex, locales.FindRegex(), &f.regex)
-				})
-			})
+			ui.Keep(fmt.Sprintf("find-query-%p", f), a.findQueryField)
 			count, none := locales.FindNoResults(), true
 			switch {
 			case b.err != "":
@@ -553,61 +527,124 @@ func (a *app) findBoxView(c *ui.Context, b findBox) {
 				col = p.dangerFg
 			}
 			firstLine(4, func() {
-				ui.Text(c, count).FontSize(findCountSize).FontFeatures("tnum").TextColor(col).Width(countW).SingleLine().TextAlign(ui.Center)
-				if a.iconButton(c, iconArrowUp, locales.FindPrevMatch(keyText("Shift+Enter")), false).Disabled(b.n == 0).Clicked() {
+				ui.Text(count).Style(style.FontSize(findCountSize), style.FontFeatures("tnum"), style.TextColor(col), style.Width(countW), style.SingleLine(true), style.TextAlign(style.Center))
+				a.iconButton(iconArrowUp, locales.FindPrevMatch(keyText("Shift+Enter")), false).Disabled(b.n == 0).OnClick(func() {
 					b.step(-1)
-				}
-				if a.iconButton(c, iconArrowDown, locales.FindNextMatch(), false).Disabled(b.n == 0).Clicked() {
+				})
+				a.iconButton(iconArrowDown, locales.FindNextMatch(), false).Disabled(b.n == 0).OnClick(func() {
 					b.step(1)
-				}
-				if a.iconButton(c, iconX, locales.CloseEsc(), false).Clicked() {
+				})
+				a.iconButton(iconX, locales.CloseEsc(), false).OnClick(func() {
 					a.closeFind()
-				}
+				})
 			})
 		})
 		if !f.replacing || !canReplace {
 			return
 		}
-		ui.Row(c).Gap(4).AlignItems(ui.Start).Padding(0, 0, 0, 22).Children(func() {
-			field := ui.Row(c).Grow(1).MinHeight(findFieldH).Padding(0, 8).AlignItems(ui.Start).Radius(5).
-				Background(p.editor).Border(1, p.border).Transition(fieldFocus)
-			field.Children(func() {
-				in := a.textKeys(ui.TextAreaBase(c.Key("find-with"), &f.with)).Grow(1).FontSize(findFieldSize).
-					Padding(padY, 0).Lines(1, 6).Placeholder(locales.FindReplace()).Label(locales.FindReplace())
-				if in.Focused() {
-					field.Border(1, p.accentDim)
-				}
-				// Return replaces the match and goes on, Shift+Return back.
-				in.OnTextKey(func(k ui.TextKey) bool {
-					if k.Key != ui.KeyEnter {
-						return false
-					}
-					b.replaceOne(enterStepMods(k.Mods))
-					return true
-				})
-			})
+		ui.Row().Style(style.Gap(4), style.Align(style.Start), style.Padding(0, 0, 0, 22)).Children(func() {
+			ui.Keep(fmt.Sprintf("find-with-%p", f), a.findWithField)
 			firstLine(4, func() {
-				if a.iconButton(c, iconReplace, locales.FindReplaceOne(), false).Disabled(b.n == 0).Clicked() {
+				a.iconButton(iconReplace, locales.FindReplaceOne(), false).Disabled(b.n == 0).OnClick(func() {
 					b.replaceOne(1)
-				}
-				if a.iconButton(c, iconReplaceAll, locales.FindReplaceAll(), false).Disabled(b.n == 0).Clicked() {
+				})
+				a.iconButton(iconReplaceAll, locales.FindReplaceAll(), false).Disabled(b.n == 0).OnClick(func() {
 					b.replaceAll()
-				}
+				})
 				// Under the count and the buttons after it, so that the
 				// fields end alike: what is left of them past these two.
-				ui.Box(c).Width(countW + 3*26 + 4*4 - (2*26 + 3*4))
+				ui.Box().Style(style.Width(countW + 3*26 + 4*4 - (2*26 + 3*4)))
 			})
 		})
 	})
-	if box.OverlayShortcut(0, ui.KeyEscape) || box.Shortcut(0, ui.KeyEscape) {
-		a.closeFind()
+	box.OverlayShortcut(0, ui.KeyEscape, a.closeFind)
+	box.OnShortcut(0, ui.KeyEscape, a.closeFind)
+	if f.selectAll && f.area != nil {
+		f.selectAll = false
+		area := f.area
+		ui.Current().Post(func() {
+			area.SetTextSelection(0, math.MaxInt)
+			area.Focus()
+		})
 	}
 }
 
-// enterStep is which way the Enter submitting in goes: back to the
-// previous match with Shift, else on to the next.
-func enterStep(in ui.Element) int {
-	return enterStepMods(in.SubmittedMods())
+// findField is a field of find, of what value holds, made once: its
+// border takes the accent with the keyboard.
+func (a *app) findField(value *string, padX float32, fill func(area *ui.TextAreaElement)) ui.Element {
+	var area *ui.TextAreaElement
+	field := ui.Row().Style(style.Grow(1), style.MinHeight(findFieldH), style.Padding(0, padX, 0, 8), style.Gap(2), style.Align(style.Start), style.Radius(5), style.BorderWidth(1),
+		frameStyle(func() style.Attr {
+			edge := a.pal.border
+			if area != nil && area.Focused() {
+				edge = a.pal.accentDim
+			}
+			return style.Of(style.Background(a.pal.editor), style.BorderColor(edge))
+		})).Style(fieldFocus)
+	field.Children(func() {
+		area = ui.TextAreaBase(bound(value)).Lines(1, 6)
+		area.Style(style.Grow(1), style.FontSize(findFieldSize), style.Padding(a.findFieldPad(), 0))
+		a.textKeys(area.Element)
+		fill(area)
+	})
+	return field
+}
+
+// findQueryField is the field of the query of find, with its options,
+// made once.
+func (a *app) findQueryField() ui.Element {
+	f := &a.find
+	return a.findField(&f.query, 4, func(in *ui.TextAreaElement) {
+		f.area = in
+		in.Placeholder(locales.FindLabel()).Key("find-query").Ref(&f.input).Label(locales.FindLabel())
+		in.OnChange(func() { f.stale = true })
+		// The input keeps Return, Shift or not, so no Shortcut sees it: a
+		// text area would break the line, and find steps.
+		in.OnTextKey(func(k ui.TextKey) bool {
+			if k.Key != ui.KeyEnter {
+				return false
+			}
+			if f.at.n == 0 && f.query != "" {
+				f.shook = ui.Current().Now()
+			}
+			if f.at.step != nil {
+				f.at.step(enterStepMods(k.Mods))
+			}
+			a.invalidate()
+			return true
+		})
+		ui.Row().Style(style.Height(findFieldH-2), style.Gap(2), style.Align(style.Center)).Children(func() {
+			live(func() {
+				stale := func() { f.stale = true }
+				a.optionToggle(iconCase, locales.FindMatchCase(), &f.matchCase, stale)
+				a.optionToggle(iconWord, locales.FindWholeWord(), &f.word, stale)
+				a.optionToggle(iconRegex, locales.FindRegex(), &f.regex, stale)
+			})
+		})
+	})
+}
+
+// findWithField is the field of what replaces the matches of find, made
+// once: Return replaces the match and goes on, Shift+Return back.
+func (a *app) findWithField() ui.Element {
+	f := &a.find
+	return a.findField(&f.with, 8, func(in *ui.TextAreaElement) {
+		in.Placeholder(locales.FindReplace()).Key("find-with").Label(locales.FindReplace())
+		in.OnTextKey(func(k ui.TextKey) bool {
+			if k.Key != ui.KeyEnter || f.at.replaceOne == nil {
+				return false
+			}
+			f.at.replaceOne(enterStepMods(k.Mods))
+			a.invalidate()
+			return true
+		})
+	})
+}
+
+// enterStep is which way the Enter submitting goes: back to the previous
+// match with Shift, else on to the next.
+func enterStep() int {
+	return enterStepMods(ui.Current().Modifiers())
 }
 
 // findFieldH is the height of a field of find on one line, and of each
@@ -619,10 +656,10 @@ const findFieldSize = 12.5
 
 // findFieldPad is the room above and below the text of a field of find
 // that sets its one line in the middle of findFieldH.
-func (a *app) findFieldPad(c *ui.Context) float32 {
+func (a *app) findFieldPad() float32 {
 	f := &a.find
 	if f.lineH == 0 {
-		_, f.lineH = c.MeasureText(0, ui.Span{Text: "Xg", Size: findFieldSize})
+		_, f.lineH = spanSize(ui.Span{Text: "Xg", Style: style.FontSize(findFieldSize)})
 	}
 	return max(0, (findFieldH-2-f.lineH)/2)
 }
@@ -636,23 +673,28 @@ func enterStepMods(mods ui.Modifiers) int {
 }
 
 // optionToggle is a button of an option of find or search, as Match
-// Case, shown pressed while *on is set. A click flips it, and reports so.
-func (a *app) optionToggle(c *ui.Context, icon *ui.SVG, label string, on *bool) bool {
+// Case, shown pressed while *on is set. A click flips it, and runs
+// changed, when set.
+func (a *app) optionToggle(icon *ui.SVG, label string, on *bool, changed func()) {
 	p := a.pal
-	b := ui.ButtonBase(c.Key(label)).Size(22, 20).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+	b := ui.ButtonBase().Key(label).Style(style.Width(22), style.Height(20), style.Radius(4), style.Justify(style.Center), style.Align(style.Center)).Label(label).Tooltip(label)
 	col := p.muted
 	if *on {
-		b.Background(p.active).Border(1, p.accentDim)
+		b.Style(style.Background(p.active), style.BorderWidth(1), style.BorderColor(p.accentDim))
 		col = p.text
-	} else if b.Hovered() {
-		b.Background(p.hover)
+	} else {
+		b.Style(style.Hover(style.Background(p.hover)))
 	}
-	b.Transition(hoverFade)
+	b.Style(hoverFade)
 	pressPose(b)
-	b.Children(func() { ui.Icon(c, icon).FontSize(13).TextColor(col) })
-	if b.Clicked() {
+	b.Children(func() {
+		ui.Icon(icon).Style(style.FontSize(13), style.TextColor(col))
+	})
+	b.OnClick(func() {
 		*on = !*on
-		return true
-	}
-	return false
+		if changed != nil {
+			changed()
+		}
+		a.invalidate()
+	})
 }

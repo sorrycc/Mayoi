@@ -386,10 +386,10 @@ func TestColumnsShareTheWidth(t *testing.T) {
 	}
 	// The handle between them moves the width from one to the other.
 	x := r.X + 1
-	tt.Press(x, 300)
-	tt.Move(x+50, 300)
-	tt.Move(x+100, 300)
-	tt.Release(x+100, 300)
+	tt.Press(ui.Point{X: x, Y: 300}, 0)
+	tt.MoveTo(ui.Point{X: x + 50, Y: 300})
+	tt.MoveTo(ui.Point{X: x + 100, Y: 300})
+	tt.Release(ui.Point{X: x + 100, Y: 300})
 	hs.settle()
 	m2, r2 := box("main.go"), box("README.md")
 	if d := m2.W - m.W; d < 90 || d > 110 || r2.W > r.W-90 {
@@ -454,15 +454,15 @@ func TestFileGivenAtStartJoinsTheSession(t *testing.T) {
 // does.
 func (hs *harness) drag(x0, y0, x1, y1 float32) {
 	tt := hs.tt
-	tt.Press(x0, y0)
+	tt.Press(ui.Point{X: x0, Y: y0}, 0)
 	step(tt)
 	for i := 1; i <= 4; i++ {
 		f := float32(i) / 4
-		tt.Move(x0+(x1-x0)*f, y0+(y1-y0)*f)
+		tt.MoveTo(ui.Point{X: x0 + (x1-x0)*f, Y: y0 + (y1-y0)*f})
 		step(tt)
 	}
 	step(tt)
-	tt.Release(x1, y1)
+	tt.Release(ui.Point{X: x1, Y: y1})
 	hs.settle()
 }
 
@@ -702,9 +702,9 @@ func TestFindStaysInOneColumnAsATabIsPressed(t *testing.T) {
 		t.Fatalf("find open %v in column %d", a.find.open, a.col)
 	}
 	x, y := hs.tabCenter("a.go")
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	hs.settle()
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	hs.settle()
 	if a.col != 1 || a.find.doc != a.cols[1].tab().ed.id {
 		t.Fatalf("column %d has the keyboard, find is of document %d", a.col, a.find.doc)
@@ -817,7 +817,7 @@ func TestCloseLastTabOfColumn(t *testing.T) {
 		name := mid.tab().name()
 		if menu {
 			x, y := hs.tabCenter(name)
-			tt.RightClickAt(x, y)
+			tt.RightClickAt(ui.Point{X: x, Y: y})
 			hs.settle()
 			if err := tt.ChooseMenuItem("Close"); err != nil {
 				t.Fatalf("%v: %q", err, tt.Menu())
@@ -858,7 +858,7 @@ func TestSplitDiffRight(t *testing.T) {
 		t.Fatalf("%d columns", len(a.cols))
 	}
 	first, last := a.cols[0].tab().diff, a.column().tab().diff
-	if first == nil || last == nil || first == last || first.scroll.Handle == last.scroll.Handle {
+	if first == nil || last == nil || first == last || first.scroll.el == last.scroll.el {
 		t.Errorf("diffs share their scroll: %p %p", first, last)
 	}
 }

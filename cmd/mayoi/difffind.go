@@ -301,7 +301,7 @@ func (a *app) revealDiffMatch(v *diffView) {
 
 // diffFindView is the find widget over a diff, which finds in the lines
 // of each side of every file it shows.
-func (a *app) diffFindView(c *ui.Context, v *diffView) {
+func (a *app) diffFindView(v *diffView) {
 	f := &a.find
 	v.find.on = f.open && f.query != ""
 	if !f.open {
@@ -309,7 +309,7 @@ func (a *app) diffFindView(c *ui.Context, v *diffView) {
 	}
 	a.searchDiff(v)
 	a.revealDiffMatch(v)
-	a.findBoxView(c, findBox{
+	a.findBoxView(findBox{
 		n: len(v.find.found), cur: v.find.cur, err: v.find.err,
 		step: func(by int) { a.stepDiff(v, by) },
 	})
@@ -355,7 +355,7 @@ func (a *app) paintDiffHits(pt *ui.Painter, v *diffView, f *diffFile, row *diffR
 			box := ui.Rect{X: rc.X - 1, Y: rc.Y + 1, W: rc.W + 2, H: rc.H - 2}
 			if k == d.cur {
 				pt.Fill(box, p.matchNow, 3)
-				pt.Stroke(box, p.matchRing, 3, 1)
+				pt.Border(box, p.matchRing, 1, 3)
 			} else {
 				pt.Fill(box, p.match, 3)
 			}

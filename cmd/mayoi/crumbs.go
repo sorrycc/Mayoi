@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/bg"
@@ -84,9 +85,9 @@ type crumbsPicker struct {
 	// gen counts the boxes opened: what a read for an earlier one posts
 	// back is dropped.
 	gen  int
-	tree ui.OutlineState[string]
+	tree outlineState[string]
 	sel  int
-	view ui.Handle
+	view ui.Element
 	// focus gives the tree the keyboard as it shows, and reveal chooses
 	// the row of the entry on the way to the file, once it shows.
 	focus  bool
@@ -104,7 +105,7 @@ type crumbsPicker struct {
 	// the breadcrumbs opened it, in outline.
 	heads   bool
 	at      int
-	outline ui.OutlineState[int]
+	outline outlineState[int]
 	// query filters the headings; filter is what it found, for the
 	// version of the outline it was found in.
 	query  string
@@ -133,7 +134,7 @@ func (a *app) openCrumbs(col *column, t *colTab, dir string) {
 	}
 	*k = crumbsPicker{
 		open: true, col: col, tab: t, file: file, dir: dir, gen: k.gen + 1,
-		tree: ui.OutlineState[string]{Indent: treeStep}, sel: -1, focus: true, reveal: reveal,
+		tree: outlineState[string]{Indent: treeStep}, sel: -1, focus: true, reveal: reveal,
 		kids: map[string][]string{}, dirs: map[string]bool{dir: true}, loading: map[string]bool{}, errs: map[string]string{},
 		readingAt: map[string]time.Time{},
 	}
@@ -205,12 +206,12 @@ func (a *app) crumbsOpen(path string) {
 }
 
 // crumbsBox shows the box below the crumb anchor, while it is open.
-func (a *app) crumbsBox(c *ui.Context, anchor ui.Element) {
+func (a *app) crumbsBox(anchor ui.Element) {
 	k := &a.crumbs
 	if !k.open {
 		return
 	}
-	ui.PopoverBase(c, anchor, &k.open, func(panel ui.Element) {
+	ui.PopoverBase(anchor, bound(&k.open), func(panel ui.Element) {
 		p := a.pal
 		label := locales.CrumbsFolderTip(filepath.Base(k.dir))
 		switch {
@@ -219,30 +220,30 @@ func (a *app) crumbsBox(c *ui.Context, anchor ui.Element) {
 		case k.self:
 			label = locales.CrumbsCurrentFileTip(filepath.Base(k.file))
 		}
-		dropIn(a.floating(c, panel.Width(300).Radius(8).Padding(4).Gap(0), false), 4).
+		dropIn(a.floating(panel.Style(style.Width(300)).Style(style.Radius(8)).Style(style.Padding(4)).Style(style.Gap(0)), false), 4).
 			Role(ui.RoleDialog).Label(label)
 		panel.Children(func() {
 			switch {
 			case k.heads:
-				a.headingsTree(c, k.tab.ed)
+				a.headingsTree(k.tab.ed)
 				return
 			case k.self:
-				a.fileSymbols(c, k.tab.ed)
+				a.fileSymbols(k.tab.ed)
 				return
 			}
 			kids, read := k.kids[k.dir]
-			note := func(s string, col ui.Color) {
-				ui.Text(c, s).FontSize(12.5).TextColor(col).Padding(6, 10).MaxWidthPercent(100)
+			note := func(s string, col style.Color) {
+				ui.Text(s).Style(style.FontSize(12.5), style.TextColor(col), style.Padding(6, 10), style.MaxWidth(style.Percent(100)))
 			}
 			switch {
 			case k.errs[k.dir] != "":
 				note(locales.RemoteCouldNotRead(filepath.Base(k.dir), k.errs[k.dir]), p.dangerFg)
 			case !read:
-				a.crumbsShapes(c)
+				a.crumbsShapes()
 			case len(kids) == 0:
 				note(locales.CrumbsEmpty(), p.muted)
 			default:
-				a.crumbsTree(c, kids)
+				a.crumbsTree(kids)
 			}
 		})
 	})
@@ -253,13 +254,13 @@ func (a *app) crumbsBox(c *ui.Context, anchor ui.Element) {
 
 // crumbsReadingShown reports whether the read of a folder of the box has
 // run for readingShows, as readingShown does.
-func (a *app) crumbsReadingShown(c *ui.Context, dir string) bool {
+func (a *app) crumbsReadingShown(dir string) bool {
 	k := &a.crumbs
 	if k.readingAt == nil {
 		k.readingAt = map[string]time.Time{}
 	}
 	at := k.readingAt[dir]
-	shown := readingShown(c, &at, k.loading[dir])
+	shown := readingShown(&at, k.loading[dir])
 	k.readingAt[dir] = at
 	return shown
 }
@@ -273,13 +274,14 @@ const crumbsShapeRows = 4
 // and as tall as the outline's rows, so that the rows take their places.
 // Blank for readingShows, so a folder read sooner shows nothing more;
 // then they pulse until the rows come.
-func (a *app) crumbsShapes(c *ui.Context) {
+func (a *app) crumbsShapes() {
+	c := ui.Current()
 	k := &a.crumbs
-	shown := a.crumbsReadingShown(c, k.dir)
+	shown := a.crumbsReadingShown(k.dir)
 	bar := a.pal.text.Alpha(0.07)
 	reduce := c.Preferences().ReduceMotion
 	t := c.Theme()
-	ui.Column(c.Key("crumbs-shapes")).Label(locales.Loading()).Children(func() {
+	ui.Column().Key("crumbs-shapes").Label(locales.Loading()).Children(func() {
 		for i := range crumbsShapeRows {
 			pulse := func(e ui.Element, radius float32) {
 				if shown {
@@ -287,11 +289,11 @@ func (a *app) crumbsShapes(c *ui.Context) {
 				}
 			}
 			// As an outline lays out a row: its padding, gap and arrow.
-			ui.Row(c.Key(i)).AlignItems(ui.Center).Gap(t.Space(1)).Padding(t.Space(1), t.Space(2)).Children(func() {
-				ui.Box(c).Size(t.Space(4), t.Space(4)).Shrink(0)
-				ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(explorerRowH).Children(func() {
-					pulse(ui.Box(c).Size(14, 14).Shrink(0), 3)
-					pulse(ui.Box(c).Width(shapeWidths[i%len(shapeWidths)]*1.2).Height(8).Shrink(1).MinWidth(0), 4)
+			ui.Row().Key(i).Style(style.Align(style.Center), style.Gap(t.Space(1)), style.Padding(t.Space(1), t.Space(2))).Children(func() {
+				ui.Box().Style(style.Width(t.Space(4)), style.Height(t.Space(4))).Style(style.NoShrink(true))
+				ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center), style.Height(explorerRowH)).Children(func() {
+					pulse(ui.Box().Style(style.Width(14), style.Height(14)).Style(style.NoShrink(true)), 3)
+					pulse(ui.Box().Style(style.Width(shapeWidths[i%len(shapeWidths)]*1.2), style.Height(8), style.Shrink(1), style.MinWidth(0)), 4)
 				})
 			})
 		}
@@ -303,26 +305,19 @@ const crumbsMaxH = 360
 
 // crumbsTreeH is how tall the box's tree is for rows: an outline's row
 // is its content's height and the outline's padding above and below.
-func crumbsTreeH(c *ui.Context, rows int) float32 {
+func crumbsTreeH(rows int) float32 {
+	c := ui.Current()
 	return min(float32(rows)*(explorerRowH+2*c.Theme().Space(1)), crumbsMaxH)
 }
 
 // crumbsTree is the tree of the box: a click on a folder opens or closes
 // it, on a file shows it; the keys move among the rows, and Enter does
 // what a click does.
-func (a *app) crumbsTree(c *ui.Context, kids []string) {
+func (a *app) crumbsTree(kids []string) {
+	c := ui.Current()
 	p := a.pal
 	k := &a.crumbs
-	rows := k.tree.Rows()
-	if rows == 0 {
-		rows = len(kids)
-	}
-	base := c.Theme()
-	quiet := *base
-	quiet.Accent, quiet.AccentText, quiet.SurfaceHover = p.active, p.text, p.hover
-	c.SetTheme(&quiet)
-	var clicked string
-	out := ui.Outline(c.Key("crumbs-tree"), &k.tree, kids, func(path string) []string {
+	children := func(path string) []string {
 		if !k.dirs[path] {
 			return nil
 		}
@@ -333,51 +328,115 @@ func (a *app) crumbsTree(c *ui.Context, kids []string) {
 			return kk
 		}
 		return []string{}
-	}, func(path string) {
-		isDir := k.dirs[path]
-		name := filepath.Base(path)
-		row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(explorerRowH).Label(name)
-		if row.Clicked() {
-			clicked = path
+	}
+	k.tree.flatten(kids, children)
+	rows := k.tree.Rows()
+	if rows == 0 {
+		rows = len(kids)
+	}
+	base := c.Theme()
+	quiet := *base
+	quiet.Accent, quiet.AccentText, quiet.SurfaceHover = p.active, p.text, p.hover
+	c.SetTheme(&quiet)
+	expanded := ui.NewSet[string]()
+	for path := range k.tree.Open.All() {
+		expanded.Add(path)
+	}
+	ui.Effect(func() {
+		keys := expanded.Keys()
+		k.tree.Open.Clear()
+		for _, path := range keys {
+			k.tree.Open.Add(path)
 		}
-		row.Children(func() {
-			var icon *ui.SVG
-			var col ui.Color
-			if isDir {
-				icon, col = folderIcon(p, path, k.tree.Open.Has(path))
-			} else {
-				icon, col = fileIcon(p, path)
-			}
-			iconElement(c, icon, 14, col)
-			label := ui.Text(c, name).FontSize(13).SingleLine().Shrink(1).TextColor(p.text)
-			if path == k.file {
-				label.FontWeight(600)
-			}
-			if !isDir || !k.tree.Open.Has(path) {
+	})
+	sel := ui.NewSignal("")
+	ui.Effect(func() {
+		tick()
+		want := ""
+		if k.sel >= 0 && k.sel < k.tree.Rows() {
+			want = k.tree.Item(k.sel)
+		}
+		if want != sel.Peek() {
+			sel.Set(want)
+		}
+	})
+	ui.Watch(sel.Get, func(path, _ string) {
+		for i := range k.tree.Rows() {
+			if k.tree.Item(i) == path {
+				if k.sel != i {
+					k.sel = i
+					requestFrame()
+				}
 				return
 			}
-			_, read := k.kids[path]
-			switch {
-			case k.errs[path] != "":
-				ui.Spacer(c)
-				ui.Icon(c, iconX).FontSize(11).TextColor(p.dangerFg).Tooltip(k.errs[path]).Margin(0, 4, 0, 0)
-			case !read:
-				// It says so once the read takes readingShows; its place
-				// is kept from the start, so the name does not narrow
-				// then.
-				ui.Spacer(c)
-				col := p.faint
-				if !a.crumbsReadingShown(c, path) {
-					col = col.Alpha(0)
-				}
-				ui.Text(c, locales.Loading()).FontSize(11).TextColor(col).SingleLine().Shrink(0).Margin(0, 4, 0, 0)
-			case len(k.kids[path]) == 0:
-				ui.Spacer(c)
-				ui.Text(c, locales.CrumbsEmpty()).FontSize(11).TextColor(p.faint).SingleLine().Shrink(0).Margin(0, 4, 0, 0)
+		}
+	})
+	crumbsChoose := func(path string) {
+		if !k.dirs[path] {
+			a.crumbsOpen(path)
+			return
+		}
+		for i := range k.tree.Rows() {
+			if k.tree.Item(i) == path {
+				k.sel = i
 			}
+		}
+		if k.tree.Open.Has(path) {
+			k.tree.Open.Remove(path)
+		} else {
+			k.tree.Open.Add(path)
+		}
+		requestFrame()
+	}
+	out := ui.Tree(kids, func(path string) string { return path }, children, func(path string, r ui.TreeRow) {
+		live(func() {
+			isDir := k.dirs[path]
+			name := filepath.Base(path)
+			row := ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center), style.Height(explorerRowH)).Label(name)
+			row.OnClick(func() { a.post(func() { crumbsChoose(path) }) })
+			row.Children(func() {
+				var icon *ui.SVG
+				var col style.Color
+				if isDir {
+					icon, col = folderIcon(p, path, k.tree.Open.Has(path))
+				} else {
+					icon, col = fileIcon(p, path)
+				}
+				iconElement(icon, 14, col)
+				label := ui.Text(name).Style(style.FontSize(13), style.SingleLine(true), style.Shrink(1), style.TextColor(p.text))
+				if path == k.file {
+					label.Style(style.FontWeight(600))
+				}
+				if !isDir || !k.tree.Open.Has(path) {
+					return
+				}
+				_, read := k.kids[path]
+				switch {
+				case k.errs[path] != "":
+					ui.Spacer()
+					ui.Icon(iconX).Style(style.FontSize(11), style.TextColor(p.dangerFg), style.Margin(0, 4, 0, 0)).Tooltip(k.errs[path])
+				case !read:
+					ui.Spacer()
+					col := p.faint
+					if !a.crumbsReadingShown(path) {
+						col = col.Alpha(0)
+					}
+					ui.Text(locales.Loading()).Style(style.FontSize(11), style.TextColor(col), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 4, 0, 0))
+				case len(k.kids[path]) == 0:
+					ui.Spacer()
+					ui.Text(locales.CrumbsEmpty()).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 4, 0, 0))
+				}
+			})
 		})
-	}).Height(crumbsTreeH(c, rows)).Gap(0)
-	out.Bind(&k.view)
+	}).Expanded(expanded).Select(sel)
+	out.Key("crumbs-tree").Style(style.Height(crumbsTreeH(rows)), style.Gap(0))
+	out.Ref(&k.view)
+	k.tree.List.bind(out, out.Element)
+	out.OnShortcut(0, ui.KeyEnter, func() {
+		if k.sel >= 0 && k.sel < k.tree.Rows() {
+			a.post(func() { crumbsChoose(k.tree.Item(k.sel)) })
+		}
+	})
 	if k.focus {
 		k.focus = false
 		k.view.Focus()
@@ -391,26 +450,6 @@ func (a *app) crumbsTree(c *ui.Context, kids []string) {
 				k.reveal = ""
 			}
 		}
-	}
-	if clicked == "" && out.Submitted() && k.sel >= 0 && k.sel < k.tree.Rows() {
-		clicked = k.tree.Item(k.sel)
-	}
-	if clicked == "" {
-		return
-	}
-	if !k.dirs[clicked] {
-		a.crumbsOpen(clicked)
-		return
-	}
-	for i := range k.tree.Rows() {
-		if k.tree.Item(i) == clicked {
-			k.sel = i
-		}
-	}
-	if k.tree.Open.Has(clicked) {
-		k.tree.Open.Remove(clicked)
-	} else {
-		k.tree.Open.Add(clicked)
 	}
 }
 

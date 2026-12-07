@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
@@ -247,31 +248,29 @@ func checksSummary(st git.CommitStatus) string {
 // commitChecksIcon is the icon of how a commit's checks went, in the
 // history's row of the commit, which a click lists them from. It keeps
 // its room in a row without checks, so that the rows line up.
-func (a *gitContext) commitChecksIcon(c *ui.Context, hash string, action *func()) {
+func (a *gitContext) commitChecksIcon(hash string, action *func()) {
 	p := a.app.pal
 	st, ok := a.checksOf(hash)
 	if !ok {
-		ui.Box(c).Size(14, 16).Shrink(0)
+		ui.Box().Style(s.Width(14), s.Height(16)).Style(s.NoShrink(true))
 		return
 	}
 	icon, col := prChecksIcon(p, st.Checks)
 	tip := checksSummary(st)
-	b := ui.ButtonBase(c.Key("checks:"+hash)).Size(14, 16).Shrink(0).Radius(3).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase().Key("checks:"+hash).Style(s.Width(14), s.Height(16)).Style(s.NoShrink(true), s.Radius(3), s.Justify(s.Center), s.Align(s.Center), s.Hover(s.Background(p.hover)), hoverFade).
 		Label(locales.PrShowChecks()).Tooltip(tip)
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
-	b.Transition(hoverFade)
-	b.Children(func() { ui.Icon(c, icon).FontSize(11).TextColor(col) })
-	if b.Clicked() {
-		*action = func() { a.openCommitChecks(hash) }
-	}
+	b.Children(func() {
+		ui.Icon(icon).Style(s.FontSize(11), s.TextColor(col))
+	})
+	b.OnClick(func() {
+		a.post(func() { a.openCommitChecks(hash) })
+	})
 }
 
 // headChecksBadge shows how the checks of HEAD went in the status bar,
 // while the branch has no pull request, whose badge says so; a click
 // lists them.
-func (a *gitContext) headChecksBadge(c *ui.Context) {
+func (a *gitContext) headChecksBadge() {
 	st, ok := a.headChecks()
 	if !ok {
 		return
@@ -279,16 +278,15 @@ func (a *gitContext) headChecksBadge(c *ui.Context) {
 	p := a.app.pal
 	tip := locales.ChecksOfCommit(git.ShortHash(a.git.status.Head)) + " · " + checksSummary(st)
 	icon, _ := prChecksIcon(p, st.Checks)
-	b := ui.ButtonBase(c.Key("status:checks")).Height(statusBarH-6).Padding(0, 6).Radius(4).AlignItems(ui.Center).
-		Shrink(0).Label(tip).Tooltip(tip)
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
-	b.Transition(hoverFade)
-	b.Children(func() { ui.Icon(c, icon).FontSize(11).TextColor(p.statusFg) })
-	if b.Clicked() {
+	b := ui.ButtonBase().Key("status:checks").Style(s.Height(statusBarH-6), s.Padding(0, 6), s.Radius(4), s.Align(s.Center), s.NoShrink(true)).Label(tip).Tooltip(tip)
+	b.Style(s.Hover(s.Background(p.hover)))
+	b.Style(hoverFade)
+	b.Children(func() {
+		ui.Icon(icon).Style(s.FontSize(11), s.TextColor(p.statusFg))
+	})
+	b.OnClick(func() {
 		a.app.post(a.openChecks)
-	}
+	})
 }
 
 // headChecks is how the checks of HEAD went, while the branch, which the

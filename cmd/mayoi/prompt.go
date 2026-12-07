@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -48,29 +49,38 @@ func (a *app) cancelPrompt() {
 	}
 }
 
-func (a *app) promptView(c *ui.Context) {
-	pr := a.prompt
-	if pr == nil {
-		return
-	}
-	p := a.pal
+func (a *app) promptView() {
+	liveOn(func() *prompt { return a.prompt }, func(pr *prompt) {
+		if pr != nil {
+			a.promptBox(pr)
+		}
+	})
+}
+
+// promptBox is the box of the prompt pr, made as it shows.
+func (a *app) promptBox(pr *prompt) {
+	pc := func(get func(p *palette) s.Color) func() s.Color { return follow(func() s.Color { return get(a.pal) }) }
 	submit := func() {
 		if msg := pr.done(pr.value); msg != "" {
 			pr.err = msg
+			a.invalidate()
 			return
 		}
-		a.prompt = nil
+		if a.prompt == pr {
+			a.prompt = nil
+		}
+		a.invalidate()
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
+	ui.Overlay(func() {
+		back := a.dialogBack()
 		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(420).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Padding(14, 16).Gap(10).Radius(10), true).
+			box := a.floating(ui.Column().Style(s.Width(420), s.MaxWidth(s.Percent(92)), s.Margin(titleBarH+8, 0, 0, 0), s.Padding(14, 16), s.Gap(10), s.Radius(10)), true).
 				Role(ui.RoleDialog).Label(pr.title)
 			box.Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					// The title keeps its line: a long path's hint gives way.
-					ui.Text(c, pr.title).FontSize(13).FontWeight(600).TextColor(p.text).SingleLine().Shrink(0)
-					ui.Text(c, pr.hint).FontSize(12).TextColor(p.faint).SingleLine().Shrink(1)
+					ui.Text(pr.title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(pc(func(p *palette) s.Color { return p.text })), s.SingleLine(true), s.NoShrink(true))
+					ui.Text(pr.hint).Style(s.FontSize(12), s.TextColor(pc(func(p *palette) s.Color { return p.faint })), s.SingleLine(true), s.Shrink(1))
 				})
 				// A field with a label gets it above, as a tag's name and
 				// description; one without keeps the title above it.
@@ -79,62 +89,59 @@ func (a *app) promptView(c *ui.Context) {
 						input()
 						return
 					}
-					ui.Column(c).Gap(4).Children(func() {
-						ui.Text(c, label).FontSize(12).TextColor(p.muted)
+					ui.Column().Style(s.Gap(4)).Children(func() {
+						ui.Text(label).Style(s.FontSize(12), s.TextColor(pc(func(p *palette) s.Color { return p.muted })))
 						input()
 					})
 				}
 				field(pr.valueLabel, func() {
-					in := a.textKeys(ui.TextInput(c.Key("prompt-"+pr.title), &pr.value)).AutoFocus().FontSize(13).
-						Label(cmp.Or(pr.valueLabel, pr.title))
-					if !pr.selected {
-						// Select the name without its extension, as Finder does.
-						pr.selected = true
-						in.SetTextSelection(0, stemLen(pr.value))
-					}
-					if pr.err != "" {
-						in.Error(pr.err)
-						ui.Text(c, pr.err).FontSize(12).TextColor(p.dangerFg)
-					}
-					if in.Changed() {
-						pr.err = ""
-					}
-					if in.Submitted() {
-						submit()
-					}
+					in := ui.TextInput(bound(&pr.value))
+					// Select the name without its extension, as Finder does.
+					in.SetTextSelection(0, stemLen(pr.value))
+					pr.selected = true
+					a.textKeys(in.Element).Key("prompt-" + pr.title).AutoFocus().Style(s.FontSize(13)).
+						Label(cmp.Or(pr.valueLabel, pr.title)).Error(func() string { tick(); return pr.err })
+					ui.Show(follow(func() bool { return pr.err != "" }), func() {
+						ui.Text(func() string { tick(); return pr.err }).Style(s.FontSize(12), s.TextColor(pc(func(p *palette) s.Color { return p.dangerFg })))
+					})
+					in.OnChange(func() { pr.err = "" })
+					in.OnSubmit(submit)
 				})
 				if pr.descriptionLabel != "" {
 					field(pr.descriptionLabel, func() {
-						desc := a.textKeys(ui.TextInput(c.Key("prompt-description"), &pr.description)).FontSize(13).Label(pr.descriptionLabel)
-						if desc.Submitted() {
-							submit()
-						}
+						desc := ui.TextInput(bound(&pr.description))
+						a.textKeys(desc.Element).Key("prompt-description").Style(s.FontSize(13)).Label(pr.descriptionLabel)
+						desc.OnSubmit(submit)
 					})
 				}
 				if pr.check != "" {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Checkbox(c.Key("prompt-check"), &pr.checked, pr.check)
+					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Checkbox(bound(&pr.checked), pr.check).Key("prompt-check")
 						switch len(pr.options) {
 						case 0:
 						case 1:
-							ui.Text(c, pr.option).FontSize(12.5).TextColor(p.text).SingleLine()
+							ui.Text(pr.option).Style(s.FontSize(12.5), s.TextColor(pc(func(p *palette) s.Color { return p.text })), s.SingleLine(true))
 						default:
-							ui.Select(c.Key("prompt-option"), &pr.option, pr.options).Label(pr.optionLabel)
+							ui.Select(bound(&pr.option), pr.options).Key("prompt-option").Label(pr.optionLabel)
 						}
 					})
 				}
-				ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-					if ui.Button(c, locales.ButtonCancel()).Clicked() {
+				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+					ui.Button(locales.ButtonCancel()).OnClick(func() {
 						a.cancelPrompt()
-					}
-					if ui.PrimaryButton(c, strings.TrimSuffix(pr.title, "…")).Disabled(!pr.optional && strings.TrimSpace(pr.value) == "").Clicked() {
-						submit()
-					}
+						a.invalidate()
+					})
+					ui.PrimaryButton(strings.TrimSuffix(pr.title, "…")).Disabled(follow(func() bool { return !pr.optional && strings.TrimSpace(pr.value) == "" })).OnClick(submit)
 				})
 			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
+			box.OnPressOutside(func() {
 				a.cancelPrompt()
-			}
+				a.invalidate()
+			})
+			back.OverlayShortcut(0, ui.KeyEscape, func() {
+				a.cancelPrompt()
+				a.invalidate()
+			})
 		})
 	})
 }
@@ -217,100 +224,113 @@ func (a *app) overlaid() bool {
 		a.themes.open || a.remotePick.open || a.conflicts.open
 }
 
-func (a *app) confirmView(c *ui.Context) {
+func (a *app) confirmView() {
 	// A box closed since, as a picker, makes way for the question waiting.
-	a.nextAsk()
-	cf := a.confirm
-	if cf == nil {
-		return
-	}
-	p := a.pal
+	live(a.nextAsk)
+	liveOn(func() *confirm { return a.confirm }, func(cf *confirm) {
+		if cf != nil {
+			a.confirmBox(cf)
+		}
+	})
+}
+
+// confirmBox is the box of the question cf, made as it shows.
+func (a *app) confirmBox(cf *confirm) {
+	c := ui.Current()
+	pc := func(get func(p *palette) s.Color) func() s.Color { return follow(func() s.Color { return get(a.pal) }) }
+	compact := func() bool { return cf.alternate != "" && c.Size().Get().Width < 560 }
+	small := frameStyle(func() s.Attr {
+		if compact() {
+			return s.Of(s.FontSize(12), s.Padding(6, 8))
+		}
+		return s.Attr{}
+	})
 	width := float32(420)
-	viewport, _ := c.Size()
-	okLabel, alternate := cf.ok, cf.alternate
-	compact := cf.alternate != "" && viewport < 560
-	if compact {
-		okLabel, alternate = cmp.Or(cf.okShort, okLabel), cmp.Or(cf.alternateShort, alternate)
-	}
 	if cf.alternate != "" {
 		width = 560
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
+	run := func() {
+		if a.confirm == cf {
+			a.confirm = nil
+			cf.run()
+		}
+		a.invalidate()
+	}
+	ui.Overlay(func() {
+		back := a.dialogBack()
 		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(width).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Padding(14, 16).Gap(10).Radius(10), true).
+			box := a.floating(ui.Column().Style(s.Width(width), s.MaxWidth(s.Percent(92)), s.Margin(titleBarH+8, 0, 0, 0), s.Padding(14, 16), s.Gap(10), s.Radius(10)), true).
 				Role(ui.RoleDialog).Label(cf.title)
 			box.Children(func() {
-				ui.Text(c, cf.title).FontSize(13).FontWeight(600).TextColor(p.text)
+				ui.Text(cf.title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(pc(func(p *palette) s.Color { return p.text })))
 				if cf.message != "" {
 					// Clipped, so that a path too long to break cannot widen the box.
-					ui.Text(c, cf.message).FontSize(12.5).TextColor(p.muted).ClipX()
+					ui.Text(cf.message).Style(s.FontSize(12.5), s.TextColor(pc(func(p *palette) s.Color { return p.muted })), s.Overflow(s.ClipX))
 				}
 				if len(cf.choices) > 0 {
 					labels := make([]string, len(cf.choices))
 					for i, ch := range cf.choices {
 						labels[i] = ch.label
 					}
-					ui.Segmented(c.Key("confirm-choice"), &cf.choice, labels...)
-					ch := cf.choices[min(max(cf.choice, 0), len(cf.choices)-1)]
-					col := p.muted
-					if ch.danger {
-						col = p.dangerFg
-					}
-					ui.Text(c, ch.message).FontSize(12.5).TextColor(col).ClipX()
+					ui.Segmented(bound(&cf.choice), labels...).Key("confirm-choice")
+					live(func() {
+						ch := cf.choices[min(max(cf.choice, 0), len(cf.choices)-1)]
+						col := a.pal.muted
+						if ch.danger {
+							col = a.pal.dangerFg
+						}
+						ui.Text(ch.message).Style(s.FontSize(12.5), s.TextColor(col), s.Overflow(s.ClipX))
+					})
 				}
 				if cf.check != "" {
 					// Return chooses the button named ok with the checkbox
 					// focused too, as Space ticks it.
-					ui.Checkbox(c.Key("confirm-check"), &cf.checked, cf.check).OnShortcut(0, ui.KeyEnter, func() {
-						if a.confirm == cf {
-							a.confirm = nil
-							cf.run()
-						}
-					})
+					ui.Checkbox(bound(&cf.checked), cf.check).Key("confirm-check").OnShortcut(0, ui.KeyEnter, run)
 				}
-				buttons := ui.Row(c).Gap(8).Justify(ui.End)
-				buttons.Children(func() {
-					cancel := ui.Button(c, locales.ButtonCancel())
-					if compact {
-						cancel.FontSize(12).Padding(6, 8)
-					}
-					if cancel.Clicked() {
+				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+					ui.Button(locales.ButtonCancel()).Style(small).OnClick(func() {
 						a.dismiss()
+						a.invalidate()
+					})
+					if cf.alternate != "" {
+						ui.Button(func() string {
+							if compact() {
+								return cmp.Or(cf.alternateShort, cf.alternate)
+							}
+							return cf.alternate
+						}).Style(small).OnClick(func() {
+							if a.confirm == cf {
+								a.confirm = nil
+								cf.runAlternate()
+							}
+							a.invalidate()
+						})
 					}
-					if alternate != "" {
-						button := ui.Button(c, alternate)
-						if compact {
-							button.FontSize(12).Padding(6, 8)
+					ok := ui.PrimaryButton(func() string {
+						if compact() {
+							return cmp.Or(cf.okShort, cf.ok)
 						}
-						if button.Clicked() {
-							a.confirm = nil
-							cf.runAlternate()
+						return cf.ok
+					}).AutoFocus()
+					ok.Style(small, frameStyle(func() s.Attr {
+						if !cf.danger && (len(cf.choices) == 0 || !cf.choices[min(max(cf.choice, 0), len(cf.choices)-1)].danger) {
+							return s.Attr{}
 						}
-					}
-					ok := ui.PrimaryButton(c, okLabel).AutoFocus()
-					if compact {
-						ok.FontSize(12).Padding(6, 8)
-					}
-					if cf.danger || len(cf.choices) > 0 && cf.choices[min(max(cf.choice, 0), len(cf.choices)-1)].danger {
-						bg := p.dangerFill
-						switch {
-						case ok.Pressed():
-							bg = p.dangerPressed
-						case ok.Hovered():
-							bg = p.dangerHover
-						}
-						ok.Background(bg).TextColor(p.dangerText)
-					}
-					if ok.Clicked() {
-						a.confirm = nil
-						cf.run()
-					}
+						p := a.pal
+						return s.Of(s.Background(p.dangerFill), s.TextColor(p.dangerText),
+							s.Hover(s.Background(p.dangerHover)), s.Pressed(s.Background(p.dangerPressed)))
+					}))
+					ok.OnClick(run)
 				})
 			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
+			box.OnPressOutside(func() {
 				a.dismiss()
-			}
+				a.invalidate()
+			})
+			back.OverlayShortcut(0, ui.KeyEscape, func() {
+				a.dismiss()
+				a.invalidate()
+			})
 		})
 	})
 }

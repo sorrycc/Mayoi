@@ -120,7 +120,7 @@ func onDiffText(v *diffView, l diffGeometry, x float32) (side int, ok bool) {
 // buttons over its rows, or on the header of the file at its top.
 func (a *app) overDiffControl(v *diffView, x, y float32) bool {
 	cx, cy := x+v.scroll.X, y+v.scroll.Y
-	if slices.ContainsFunc(v.controls, func(r ui.Rect) bool { return r.Contains(cx, cy) }) {
+	if slices.ContainsFunc(v.controls, func(r ui.Rect) bool { return r.Contains(ui.Point{X: cx, Y: cy}) }) {
 		return true
 	}
 	lineH := a.font.lineH

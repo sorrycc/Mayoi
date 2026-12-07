@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/plugin"
@@ -101,23 +102,23 @@ func testTerminalCommandClickFile(t *testing.T, rel string) {
 	}
 	t.Cleanup(func() { term.Close() })
 	s.term = term
-	tt := ui.NewTester(func(c *ui.Context) { terminal.View(c, term).Fill() }, 800, 200)
+	tt := ui.NewTester(func() { terminal.View(term).Style(style.Width(style.Fill), style.Height(style.Fill)) }, 800, 200)
 	tt.Frame()
 	cwd := (&url.URL{Scheme: "file", Host: "localhost", Path: filepath.ToSlash(hs.root)}).String()
 	term.Feed([]byte("\x1b]7;" + cwd + "\x07write(" + rel + ")\r\n"))
 	tt.Frame()
 	cols, rows := term.Size()
 	x, y := 7.5*800/float32(cols), 0.5*200/float32(rows)
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	if hs.a.activeEditor() != nil {
 		t.Fatal("an unmodified click opened a file instead of selecting terminal text")
 	}
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.HoldModifiers(ui.Cmd)
-	if link, path, at := term.HoveredLink(); link != rel || !path || !at.Contains(x, y) {
+	if link, path, at := term.HoveredLink(); link != rel || !path || !at.Contains(ui.Point{X: x, Y: y}) {
 		t.Fatalf("file path did not become an underlined link on hover: %q, %v, %+v", link, path, at)
 	}
-	tt.ClickAtWith(ui.Cmd, x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	if d := hs.a.activeEditor(); d == nil || d.path != hs.path(rel) {
 		t.Fatalf("modifier-click did not open the file in the shell's directory: %v", d)
 	}
@@ -243,7 +244,7 @@ func TestTerminalClickGivesPluginShellDir(t *testing.T) {
 		}
 		t.Cleanup(func() { term.Close() })
 		s.term = term
-		tt := ui.NewTester(func(c *ui.Context) { terminal.View(c, term).Fill() }, 800, 200)
+		tt := ui.NewTester(func() { terminal.View(term).Style(style.Width(style.Fill), style.Height(style.Fill)) }, 800, 200)
 		tt.Frame()
 		return shell{s, term, tt}
 	}
@@ -256,9 +257,9 @@ func TestTerminalClickGivesPluginShellDir(t *testing.T) {
 		sh.tt.Frame()
 		cols, rows := sh.term.Size()
 		x, y := 3.5*800/float32(cols), 0.5*200/float32(rows)
-		sh.tt.Move(x, y)
+		sh.tt.MoveTo(ui.Point{X: x, Y: y})
 		sh.tt.HoldModifiers(ui.Cmd)
-		sh.tt.ClickAtWith(ui.Cmd, x, y)
+		sh.tt.ClickAt(ui.Point{X: x, Y: y})
 	}
 
 	a, b := start(), start()

@@ -350,7 +350,7 @@ func pressFailure(t *testing.T, hs *harness, path string, dy float32) {
 	if !ok {
 		t.Fatal("failure page lost its path")
 	}
-	hs.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2+dy)
+	hs.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2 + dy})
 	hs.settle()
 }
 
@@ -422,7 +422,7 @@ func TestLocalOpenFailureRetryLeftAlone(t *testing.T) {
 	if !ok {
 		t.Fatal("other text not shown")
 	}
-	hs.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	hs.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	step(hs.tt)
 	step(hs.tt)
 	if a.activeEditor() != kept {

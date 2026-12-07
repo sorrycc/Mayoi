@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
@@ -27,7 +28,7 @@ type issueView struct {
 	info    *git.GHIssue
 	reading bool
 	err     string
-	pane    ui.Handle
+	pane    ui.Element
 	// shapesAt is when the first read began to show, for its shapes to
 	// show once it ran readingShows.
 	shapesAt time.Time
@@ -264,31 +265,31 @@ const issueWidth = 760
 // issueViewUI draws the tab of an issue. While it is read the first time
 // it shows the shapes of an issue, which say so, where the issue will be;
 // a read that ends within readingShows shows none.
-func (a *app) issueViewUI(c *ui.Context, v *issueView) {
+func (a *app) issueViewUI(v *issueView) {
 	p := a.pal
 	ctx := a.issueContext(v)
 	if v.info == nil && v.err == "" && !v.reading && v.number > 0 {
 		a.readIssue(v)
 	}
 	a.parseIssue(v)
-	shown := readingShown(c, &v.shapesAt, v.reading && v.info == nil)
-	pane := ui.Column(c.Key("issue")).Bind(&v.pane).Fill().Background(p.editor).Focusable().FocusRing(false).Label(v.name())
+	shown := readingShown(&v.shapesAt, v.reading && v.info == nil)
+	pane := ui.Column().Key("issue").Ref(&v.pane).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.editor)).Focusable().FocusRing(false).Label(v.name())
 	pane.Children(func() {
-		ui.Scroll(c.Key("issue-scroll")).Grow(1).Children(func() {
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 24, 48, 24).Children(func() {
-				body := ui.Column(c).FillWidth().MaxWidth(issueWidth).Gap(14)
+		ui.ScrollView().Key("issue-scroll").Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(24, 24, 48, 24)).Children(func() {
+				body := ui.Column().Style(s.Width(s.Fill), s.MaxWidth(issueWidth), s.Gap(14))
 				body.Children(func() {
 					switch {
 					case v.number == 0:
-						a.issueCompose(c, ctx, v)
+						a.issueCompose(ctx, v)
 					case v.info != nil:
-						a.issueContent(c, ctx, v)
+						a.issueContent(ctx, v)
 					case v.err != "":
-						a.issueFailed(c, v)
+						a.issueFailed(v)
 					case !v.reading && !a.online():
-						a.ghOffline(c, "issue-offline", v.name())
+						a.ghOffline("issue-offline", v.name())
 					default:
-						a.issueSkeleton(c, v, shown)
+						a.issueSkeleton(v, shown)
 					}
 				})
 			})
@@ -298,7 +299,8 @@ func (a *app) issueViewUI(c *ui.Context, v *issueView) {
 
 // shapeOf paints e as the k-th shape of what a tab reads, pulsing, once
 // shown; until then it only keeps the room of what comes in its place.
-func (a *app) shapeOf(c *ui.Context, e ui.Element, radius float32, k int, shown bool) ui.Element {
+func (a *app) shapeOf(e ui.Element, radius float32, k int, shown bool) ui.Element {
+	c := ui.Current()
 	if shown {
 		pulseShape(e, a.pal.text.Alpha(0.07), radius, k, c.Preferences().ReduceMotion)
 	}
@@ -308,24 +310,25 @@ func (a *app) shapeOf(c *ui.Context, e ui.Element, radius float32, k int, shown 
 // shapeText is the shape of a line of text of size, at line height lh, 0
 // for the text's own: as tall as the line, with a bar width percent of it
 // across and height tall at its middle, the k-th to pulse once shown.
-func (a *app) shapeText(c *ui.Context, size, lh, width, height float32, k int, shown bool) ui.Element {
-	return ui.Row(c).AlignItems(ui.Center).Children(func() {
-		line := ui.Text(c, " ").FontSize(size).Width(0).Role(ui.RoleNone)
+func (a *app) shapeText(size, lh, width, height float32, k int, shown bool) ui.Element {
+	return ui.Row().Style(s.Align(s.Center)).Children(func() {
+		line := ui.Text(" ").Style(s.FontSize(size), s.Width(0)).Role(ui.RoleNone)
 		if lh > 0 {
-			line.LineHeight(lh)
+			line.Style(s.LineHeight(lh))
 		}
-		a.shapeOf(c, ui.Box(c).WidthPercent(width).Height(height), height/2, k, shown)
+		a.shapeOf(ui.Box().Style(s.Width(s.Percent(width)), s.Height(height)), height/2, k, shown)
 	})
 }
 
 // shapeButton is the shape of a button of the theme, wide across, as tall
 // as one with a border.
-func (a *app) shapeButton(c *ui.Context, wide float32, k int, shown bool) ui.Element {
+func (a *app) shapeButton(wide float32, k int, shown bool) ui.Element {
+	c := ui.Current()
 	t := c.Theme()
-	b := ui.Row(c).Padding(t.Space(1.5), 0).Border(1, a.pal.border.Alpha(0)).Children(func() {
-		ui.Text(c, " ").FontSize(t.FontSize).Width(wide).Role(ui.RoleNone)
+	b := ui.Row().Style(s.Padding(t.Space(1.5), 0), s.BorderWidth(1), s.BorderColor(a.pal.border.Alpha(0))).Children(func() {
+		ui.Text(" ").Style(s.FontSize(t.FontSize), s.Width(wide)).Role(ui.RoleNone)
 	})
-	return a.shapeOf(c, b, t.Radius, k, shown)
+	return a.shapeOf(b, t.Radius, k, shown)
 }
 
 // issueSkeleton is the shapes of an issue while it is read, each where
@@ -333,51 +336,51 @@ func (a *app) shapeButton(c *ui.Context, wide float32, k int, shown bool) ui.Ele
 // number, which is known, its title, who opened it, its buttons, and the
 // cards of its body and a comment. label says what is read, for those who
 // do not see them.
-func (a *app) issueSkeleton(c *ui.Context, v *issueView, shown bool) {
+func (a *app) issueSkeleton(v *issueView, shown bool) {
 	p := a.pal
-	ui.Column(c.Key("issue-skeleton")).Gap(14).Label(locales.GhReadingIssue(v.name())).Children(func() {
-		ui.Row(c.Key("issue-head")).Gap(8).AlignItems(ui.Center).Children(func() {
-			chip := ui.Row(c).Padding(2, 9).Children(func() { ui.Text(c, " ").FontSize(12).Width(30).Role(ui.RoleNone) })
-			a.shapeOf(c, chip, 10, 0, shown)
-			ui.Text(c, "#"+strconv.Itoa(v.number)).FontSize(13).TextColor(p.muted).FontFeatures("tnum")
+	ui.Column().Key("issue-skeleton").Style(s.Gap(14)).Label(locales.GhReadingIssue(v.name())).Children(func() {
+		ui.Row().Key("issue-head").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			chip := ui.Row().Style(s.Padding(2, 9)).Children(func() { ui.Text(" ").Style(s.FontSize(12), s.Width(30)).Role(ui.RoleNone) })
+			a.shapeOf(chip, 10, 0, shown)
+			ui.Text("#"+strconv.Itoa(v.number)).Style(s.FontSize(13), s.TextColor(p.muted), s.FontFeatures("tnum"))
 		})
-		a.shapeText(c, 20, 1.3, 46, 12, 1, shown)
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			a.shapeOf(c, ui.Box(c).Size(issueMetaAvatar, issueMetaAvatar), issueMetaAvatar/2, 2, shown)
-			a.shapeOf(c, ui.Box(c).Size(220, 8), 4, 2, shown)
+		a.shapeText(20, 1.3, 46, 12, 1, shown)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			a.shapeOf(ui.Box().Style(s.Width(issueMetaAvatar), s.Height(issueMetaAvatar)), issueMetaAvatar/2, 2, shown)
+			a.shapeOf(ui.Box().Style(s.Width(220), s.Height(8)), 4, 2, shown)
 		})
-		ui.Row(c).Gap(6).Children(func() {
-			for i, w := range []float32{84, 104, 76} {
-				a.shapeButton(c.Key(i), w, 3, shown)
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			for _, w := range []float32{84, 104, 76} {
+				a.shapeButton(w, 3, shown)
 			}
 		})
-		a.issueCardShape(c, "issue-body", []float32{92, 84, 48}, 4, shown)
-		a.issueCardShape(c, "comment", []float32{36}, 5, shown)
+		a.issueCardShape("issue-body", []float32{92, 84, 48}, 4, shown)
+		a.issueCardShape("comment", []float32{36}, 5, shown)
 	})
 }
 
 // issueCardShape is the shape of the card of a body or a comment, as
 // issueCard lays it out, with lines of text of the widths in percent;
 // its border shows with its shapes.
-func (a *app) issueCardShape(c *ui.Context, key string, lines []float32, k int, shown bool) {
+func (a *app) issueCardShape(key string, lines []float32, k int, shown bool) {
 	p := a.pal
 	border := p.border.Alpha(0)
 	if shown {
 		border = p.border
 	}
-	ui.Column(c.Key(key)).Radius(8).Border(1, border).Clip().Children(func() {
-		head := ui.Row(c).Height(36).Padding(0, 8, 0, 10).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(border)
+	ui.Column().Key(key).Style(s.Radius(8), s.BorderWidth(1), s.BorderColor(border), s.Overflow(s.Clip)).Children(func() {
+		head := ui.Row().Style(s.Height(36), s.Padding(0, 8, 0, 10), s.Gap(8), s.Align(s.Center), s.BorderColor(border), s.BorderWidth(0, 0, 1, 0))
 		if shown {
-			head.Background(p.chrome)
+			head.Style(s.Background(p.chrome))
 		}
 		head.Children(func() {
-			a.shapeOf(c, ui.Box(c).Size(issueCardAvatar, issueCardAvatar), issueCardAvatar/2, k, shown)
-			a.shapeOf(c, ui.Box(c).Size(64, 8), 4, k, shown)
-			a.shapeOf(c, ui.Box(c).Size(48, 7), 3.5, k, shown)
+			a.shapeOf(ui.Box().Style(s.Width(issueCardAvatar), s.Height(issueCardAvatar)), issueCardAvatar/2, k, shown)
+			a.shapeOf(ui.Box().Style(s.Width(64), s.Height(8)), 4, k, shown)
+			a.shapeOf(ui.Box().Style(s.Width(48), s.Height(7)), 3.5, k, shown)
 		})
-		ui.Column(c).Padding(10, 14, 12, 14).Children(func() {
-			for i, w := range lines {
-				a.shapeText(c.Key(i), a.settings.FontSize, a.settings.LineHeight, w, 8, k, shown)
+		ui.Column().Style(s.Padding(10, 14, 12, 14)).Children(func() {
+			for _, w := range lines {
+				a.shapeText(a.settings.FontSize, a.settings.LineHeight, w, 8, k, shown)
 			}
 		})
 	})
@@ -385,8 +388,8 @@ func (a *app) issueCardShape(c *ui.Context, key string, lines []float32, k int, 
 
 // issueFailed says why an issue could not be read, with what to do, on
 // the card of the GitHub view's states.
-func (a *app) issueFailed(c *ui.Context, v *issueView) {
-	a.ghReadFailed(c, "issue-failed", v.name(), v.err, v.repoRoot, func() {
+func (a *app) issueFailed(v *issueView) {
+	a.ghReadFailed("issue-failed", v.name(), v.err, v.repoRoot, func() {
 		v.err = ""
 		a.readIssue(v)
 	})
@@ -395,33 +398,33 @@ func (a *app) issueFailed(c *ui.Context, v *issueView) {
 // ghReadFailed says why name, which a tab reads of GitHub, could not be
 // read, with what to do next: sign gh in when that is why, else try
 // again.
-func (a *app) ghReadFailed(c *ui.Context, key, name, why, root string, retry func()) {
+func (a *app) ghReadFailed(key, name, why, root string, retry func()) {
 	if git.GitHubProblem(errors.New(why)) == git.GHSignedOut {
-		a.githubCard(c, key, iconLock, locales.GhSignedOut(), locales.GhSignedOutDetail(), time.Time{}, func() {
-			if ui.PrimaryButton(c, locales.GhSignIn()).Clicked() {
+		a.githubCard(key, iconLock, locales.GhSignedOut(), locales.GhSignedOutDetail(), time.Time{}, func() {
+			ui.PrimaryButton(locales.GhSignIn()).OnClick(func() {
 				a.post(func() { a.runInTerminal(root, "gh auth login") })
-			}
-			if ui.Button(c.Key("gh-retry"), locales.GhRetry()).Clicked() {
+			})
+			ui.Button(locales.GhRetry()).Key("gh-retry").OnClick(func() {
 				retry()
-			}
+			})
 		})
 		return
 	}
-	a.githubCard(c, key, iconTriangleAlert, locales.GhIssueFailed(name), why, time.Time{}, func() {
-		if ui.PrimaryButton(c, locales.GhRetry()).Clicked() {
+	a.githubCard(key, iconTriangleAlert, locales.GhIssueFailed(name), why, time.Time{}, func() {
+		ui.PrimaryButton(locales.GhRetry()).OnClick(func() {
 			retry()
-		}
+		})
 	})
 }
 
 // ghOffline says that name, which a tab reads of GitHub, cannot be read
 // while the folder's host is away; it is read once the host is back.
-func (a *app) ghOffline(c *ui.Context, key, name string) {
-	a.githubCard(c, key, iconWifiOff, locales.GhIssueFailed(name), locales.NotConnectedTo(a.conn.Host), time.Time{}, func() {})
+func (a *app) ghOffline(key, name string) {
+	a.githubCard(key, iconWifiOff, locales.GhIssueFailed(name), locales.NotConnectedTo(a.conn.Host), time.Time{}, func() {})
 }
 
 // issueState is how an issue's state shows: its word and color.
-func (a *app) issueState(is *git.GHIssue) (string, ui.Color) {
+func (a *app) issueState(is *git.GHIssue) (string, s.Color) {
 	p := a.pal
 	switch {
 	case is.State == "MERGED":
@@ -439,26 +442,27 @@ func (a *app) issueState(is *git.GHIssue) (string, ui.Color) {
 // issueContent is an issue as read: its state and title, who opened it
 // and when, its labels, assignees and milestone, what it can do, the pull
 // requests that close it, its body and comments, and the box to comment.
-func (a *app) issueContent(c *ui.Context, ctx *gitContext, v *issueView) {
+func (a *app) issueContent(ctx *gitContext, v *issueView) {
+	c := ui.Current()
 	p := a.pal
 	is := v.info
 	now := c.Now()
 	state, col := a.issueState(is)
-	ui.Row(c.Key("issue-head")).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, state).FontSize(12).FontWeight(600).TextColor(col).Padding(2, 9).Radius(10).Background(col.Alpha(0.14))
-		ui.Text(c, "#"+strconv.Itoa(is.Number)).FontSize(13).TextColor(p.muted).FontFeatures("tnum")
+	ui.Row().Key("issue-head").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(state).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(col), s.Padding(2, 9), s.Radius(10), s.Background(col.Alpha(0.14)))
+		ui.Text("#"+strconv.Itoa(is.Number)).Style(s.FontSize(13), s.TextColor(p.muted), s.FontFeatures("tnum"))
 		if is.PR && is.HeadRef != "" {
-			ui.Text(c, is.BaseRef+" ← "+is.HeadRef).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(is.BaseRef+" ← "+is.HeadRef).Style(s.FontSize(12), s.TextColor(p.muted), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if v.reading {
-			ui.Text(c, locales.GhReading()).FontSize(11.5).TextColor(p.faint)
+			ui.Text(locales.GhReading()).Style(s.FontSize(11.5), s.TextColor(p.faint))
 		}
 	})
-	ui.Text(c.Key("issue-title"), is.Title).FontSize(20).FontWeight(600).TextColor(p.text).LineHeight(1.3).Selectable()
+	ui.Text(is.Title).Key("issue-title").Style(s.FontSize(20), s.FontWeight(600), s.TextColor(p.text), s.LineHeight(1.3)).Selectable()
 	// Who opened it, by their picture, and when; then its labels, on the
 	// chips of the list, who it is assigned to and its milestone.
-	ui.Row(c.Key("issue-meta")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+	ui.Row().Key("issue-meta").Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		var parts []string
 		if !is.Created.IsZero() {
 			parts = append(parts, locales.GhOpenedBy(is.Author, ago(is.Created, now)))
@@ -466,97 +470,98 @@ func (a *app) issueContent(c *ui.Context, ctx *gitContext, v *issueView) {
 		if is.AllComments > 0 {
 			parts = append(parts, locales.GhComments(is.AllComments))
 		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			if is.Author != "" {
-				a.ghAvatar(c, is.Author, is.Avatars[is.Author], issueMetaAvatar, now)
+				a.ghAvatar(is.Author, is.Avatars[is.Author], issueMetaAvatar, now)
 			}
-			ui.Text(c, strings.Join(parts, " · ")).FontSize(12).TextColor(p.muted)
+			ui.Text(strings.Join(parts, " · ")).Style(s.FontSize(12), s.TextColor(p.muted))
 		})
 		for _, l := range is.Labels {
-			a.ghLabel(c, l, 10.5)
+			a.ghLabel(l, 10.5)
 		}
 		if len(is.Assignees) > 0 {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Margin(0, 0, 0, 4).Children(func() {
-				ui.Row(c).Gap(2).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Margin(0, 0, 0, 4)).Children(func() {
+				ui.Row().Style(s.Gap(2)).Children(func() {
 					for _, as := range is.Assignees {
-						a.ghAvatar(c.Key(as), as, is.Avatars[as], issueMetaAvatar, now)
+						a.ghAvatar(as, is.Avatars[as], issueMetaAvatar, now)
 					}
 				})
-				ui.Text(c, locales.GhAssignees(strings.Join(is.Assignees, ", "))).FontSize(12).TextColor(p.muted)
+				ui.Text(locales.GhAssignees(strings.Join(is.Assignees, ", "))).Style(s.FontSize(12), s.TextColor(p.muted))
 			})
 		}
 		if is.Milestone != "" {
-			ui.Text(c, locales.GhMilestone(is.Milestone)).FontSize(12).TextColor(p.muted).Margin(0, 0, 0, 4)
+			ui.Text(locales.GhMilestone(is.Milestone)).Style(s.FontSize(12), s.TextColor(p.muted), s.Margin(0, 0, 0, 4))
 		}
 	})
-	a.issueActions(c, ctx, v)
+	a.issueActions(ctx, v)
 	for _, l := range is.Linked {
 		n := l.Number
-		b := ui.ButtonBase(c.Key("linked:"+strconv.Itoa(n))).Padding(6, 10).Gap(8).Radius(6).AlignItems(ui.Center).
-			Border(1, p.border).Label(l.Title)
-		if b.Hovered() {
-			b.Background(p.hover)
-		}
-		b.Transition(hoverFade)
+		b := ui.ButtonBase().Key("linked:"+strconv.Itoa(n)).Style(s.Padding(6, 10), s.Gap(8), s.Radius(6), s.Align(s.Center), s.BorderWidth(1), s.BorderColor(p.border)).Label(l.Title)
+		b.Style(s.Hover(s.Background(p.hover)))
+		b.Style(hoverFade)
 		b.Children(func() {
-			ui.Icon(c, iconPullRequest).FontSize(13).TextColor(p.accent)
-			ui.Text(c, locales.GhLinkedPR("#"+strconv.Itoa(n), l.Title)).FontSize(12.5).TextColor(p.text).SingleLine().Shrink(1).MinWidth(0)
+			ui.Icon(iconPullRequest).Style(s.FontSize(13), s.TextColor(p.accent))
+			ui.Text(locales.GhLinkedPR("#"+strconv.Itoa(n), l.Title)).Style(s.FontSize(12.5), s.TextColor(p.text), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 		})
-		if b.Clicked() {
+		b.OnClick(func() {
 			title := l.Title
 			a.post(func() { ctx.openPullRequestWith(n, prConversation, false, true, title) })
-		}
+		})
 	}
 	if len(v.texts) > 0 {
-		a.issueCard(c, "issue-body", is.Author, is.Avatars[is.Author], is.Created, "", v.texts[0], now)
+		a.issueCard("issue-body", is.Author, is.Avatars[is.Author], is.Created, "", v.texts[0], now)
 	}
 	for i, cm := range is.Comments {
 		if i+1 < len(v.texts) {
-			a.issueCard(c, "comment:"+strconv.Itoa(i), cm.Author, is.Avatars[cm.Author], cm.Created, cm.URL, v.texts[i+1], now)
+			a.issueCard("comment:"+strconv.Itoa(i), cm.Author, is.Avatars[cm.Author], cm.Created, cm.URL, v.texts[i+1], now)
 		}
 	}
 	if more := is.AllComments - len(is.Comments); more > 0 {
-		b := ui.ButtonBase(c.Key("issue-more")).Padding(4, 2).Label(locales.GhMoreComments(more))
-		b.Children(func() { ui.Text(c, locales.GhMoreComments(more)).FontSize(12).TextColor(p.accent) })
-		if b.Clicked() {
+		b := ui.ButtonBase().Key("issue-more").Style(s.Padding(4, 2)).Label(locales.GhMoreComments(more))
+		b.Children(func() {
+			ui.Text(locales.GhMoreComments(more)).Style(s.FontSize(12), s.TextColor(p.accent))
+		})
+		b.OnClick(func() {
 			a.services.OpenURL(is.URL)
-		}
+		})
 	}
-	a.issueReply(c, ctx, v)
+	a.issueReply(ctx, v)
 }
 
 // issueActions are the buttons of an issue's tab.
-func (a *app) issueActions(c *ui.Context, ctx *gitContext, v *issueView) {
+func (a *app) issueActions(ctx *gitContext, v *issueView) {
 	is := v.info
 	o := ctx.githubOverview()
-	ui.Row(c.Key("issue-actions")).Gap(6).Wrap().Children(func() {
+	ui.Row().Key("issue-actions").Style(s.Gap(6), s.Wrap(true)).Children(func() {
 		if is.State == "OPEN" {
-			if ui.PrimaryButton(c, locales.GhWorkOnIssue()).Disabled(!ctx.git.canMutate() || o == nil || o.DefaultBranch == "").Clicked() {
+			ui.PrimaryButton(locales.GhWorkOnIssue()).Disabled(!ctx.git.canMutate() || o == nil || o.DefaultBranch == "").OnClick(func() {
 				a.post(func() { a.workOnIssue(ctx, is.Number) })
-			}
-			if ui.Button(c.Key("issue-send"), locales.GhSendIssue()).Clicked() {
+			})
+			ui.Button(locales.GhSendIssue()).Key("issue-send").OnClick(func() {
 				a.post(func() { a.sendIssue(ctx, is.Number) })
-			}
+			})
 		}
 		if !is.PR && is.CanUpdate {
 			if is.State == "OPEN" {
-				if ui.Button(c.Key("issue-close"), locales.GhCloseIssue()).Disabled(v.acting).Clicked() {
+				ui.Button(locales.GhCloseIssue()).Key("issue-close").Disabled(v.acting).OnClick(func() {
 					a.post(func() { a.setIssueOpen(ctx, v, false, false) })
-				}
-				if ui.Button(c.Key("issue-close-np"), locales.GhCloseNotPlanned()).Disabled(v.acting).Clicked() {
+				})
+				ui.Button(locales.GhCloseNotPlanned()).Key("issue-close-np").Disabled(v.acting).OnClick(func() {
 					a.post(func() { a.setIssueOpen(ctx, v, false, true) })
-				}
-			} else if ui.Button(c.Key("issue-reopen"), locales.GhReopenIssue()).Disabled(v.acting).Clicked() {
-				a.post(func() { a.setIssueOpen(ctx, v, true, false) })
+				})
+			} else {
+				ui.Button(locales.GhReopenIssue()).Key("issue-reopen").Disabled(v.acting).OnClick(func() {
+					a.post(func() { a.setIssueOpen(ctx, v, true, false) })
+				})
 			}
 		}
-		if ui.Button(c.Key("issue-web"), locales.PrOpenOnGitHub()).Clicked() {
+		ui.Button(locales.PrOpenOnGitHub()).Key("issue-web").OnClick(func() {
 			a.services.OpenURL(is.URL)
-		}
-		if ui.Button(c.Key("issue-copy"), locales.GhCopyLink()).Clicked() {
+		})
+		ui.Button(locales.GhCopyLink()).Key("issue-copy").OnClick(func() {
 			a.services.WriteClipboard(is.URL)
 			a.tell(note{message: locales.GhLinkCopied("#" + strconv.Itoa(is.Number))})
-		}
+		})
 	})
 }
 
@@ -569,70 +574,72 @@ const (
 
 // issueCard is the body or a comment of an issue: who wrote it, by their
 // picture at avatar, and when, over its text.
-func (a *app) issueCard(c *ui.Context, key, author, avatar string, at time.Time, link string, blocks []markdownBlock, now time.Time) {
+func (a *app) issueCard(key, author, avatar string, at time.Time, link string, blocks []markdownBlock, now time.Time) {
 	p := a.pal
-	ui.Column(c.Key(key)).Radius(8).Border(1, p.border).Clip().Children(func() {
-		ui.Row(c).Height(36).Padding(0, 8, 0, 10).Gap(8).AlignItems(ui.Center).Background(p.chrome).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
+	ui.Column().Key(key).Style(s.Radius(8), s.BorderWidth(1), s.BorderColor(p.border), s.Overflow(s.Clip)).Children(func() {
+		ui.Row().Style(s.Height(36), s.Padding(0, 8, 0, 10), s.Gap(8), s.Align(s.Center), s.Background(p.chrome), s.BorderColor(p.border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 			name := author
 			if name == "" {
 				name = locales.GhGhost()
 			}
-			a.ghAvatar(c, name, avatar, issueCardAvatar, now)
-			ui.Text(c, name).FontSize(12.5).FontWeight(600).TextColor(p.text).SingleLine()
+			a.ghAvatar(name, avatar, issueCardAvatar, now)
+			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true))
 			if !at.IsZero() {
-				ui.Text(c, ago(at, now)).FontSize(12).TextColor(p.muted).SingleLine().Tooltip(dateTime(at.Local()))
+				ui.Text(ago(at, now)).Style(s.FontSize(12), s.TextColor(p.muted), s.SingleLine(true)).Tooltip(dateTime(at.Local()))
 			}
-			ui.Spacer(c)
-			if link != "" && a.smallButton(c, iconExternal, locales.PrOpenOnGitHub()) {
-				a.services.OpenURL(link)
+			ui.Spacer()
+			if link != "" {
+				a.smallButton(iconExternal, locales.PrOpenOnGitHub(), func() {
+					a.services.OpenURL(link)
+				})
 			}
 		})
-		ui.Column(c).Padding(10, 14, 12, 14).Gap(8).Selectable().Children(func() {
+		ui.Column().Style(s.Padding(10, 14, 12, 14), s.Gap(8)).Selectable().Children(func() {
 			if len(blocks) == 0 {
-				ui.Text(c, locales.GhNoDescription()).FontSize(13).TextColor(p.faint).Italic()
+				ui.Text(locales.GhNoDescription()).Style(s.FontSize(13), s.TextColor(p.faint), s.Italic(true))
 				return
 			}
-			a.issueMarkdown(c, blocks)
+			a.issueMarkdown(blocks)
 		})
 	})
 }
 
 // issueMarkdown draws the blocks of an issue's text: headings, paragraphs
 // whose links open, lists, quotes, code and the pictures GitHub holds.
-func (a *app) issueMarkdown(c *ui.Context, blocks []markdownBlock) {
+func (a *app) issueMarkdown(blocks []markdownBlock) {
 	p := a.pal
 	size := a.settings.FontSize
 	width := float32(issueWidth - 28)
 	for k, b := range blocks {
 		indent := float32(b.indent)*16 + float32(b.quote)*14
 		// A marker stands by the first line of its item, not the middle.
-		row := ui.Row(c.Key(k)).Gap(6).Padding(0, 0, 0, indent).AlignItems(ui.Start)
+		row := ui.Row().Key(k).Style(s.Gap(6), s.Padding(0, 0, 0, indent), s.Align(s.Start))
 		if b.quote > 0 {
-			row.BorderWidth(0, 0, 0, 3).BorderColor(p.border)
+			row.Style(s.BorderWidth(0, 0, 0, 3)).Style(s.BorderColor(p.border))
 		}
 		row.Children(func() {
 			if b.marker != "" {
-				a.markdownMarker(c, b, size, nil)
+				a.markdownMarker(b, size, nil)
 			}
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				switch b.kind {
 				case markdownHeading:
 					sz := size * (1.5 - 0.12*float32(min(b.level, 4)))
-					a.markdownText(c, nil, "", b.runs, sz, p.text, false, ui.Start, nil)
+					a.markdownText(nil, "", b.runs, sz, p.text, false, s.Start, nil)
 				case markdownRule:
-					ui.Box(c).FillWidth().Height(1).Background(p.border).Margin(4, 0)
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(p.border), s.Margin(4, 0))
 				case markdownCodeBlock:
 					var spans []ui.Span
 					for _, r := range b.runs {
 						spans = append(spans, a.markdownSpan(r, p.text, size*0.9, true))
 					}
-					ui.RichText(c, spans...).FontSize(size*0.9).Background(p.chrome).Padding(8, 10).Radius(6)
+					ui.Spans(spans).Style(s.FontSize(size*0.9), s.Background(p.chrome), s.Padding(8, 10), s.Radius(6))
 				case markdownImageBlock:
 					for _, r := range b.runs {
 						if r.bitmap != nil && r.w > 0 {
-							a.markdownImage(c, nil, "", r, width)
+							a.markdownImage(nil, "", r, width)
 						} else if r.image != "" {
-							a.markdownNoImage(c, nil, "", r, size, ui.Start)
+							a.markdownNoImage(nil, "", r, size, s.Start)
 						}
 					}
 				case markdownTable, markdownTableHeader:
@@ -649,13 +656,13 @@ func (a *app) issueMarkdown(c *ui.Context, blocks []markdownBlock) {
 							}
 						}
 					}
-					a.markdownText(c, nil, "", runs, size, p.text, false, ui.Start, nil)
+					a.markdownText(nil, "", runs, size, p.text, false, s.Start, nil)
 				default:
 					if len(b.runs) == 1 && b.runs[0].image != "" {
 						if r := b.runs[0]; r.bitmap != nil && r.w > 0 {
-							a.markdownImage(c, nil, "", r, width)
+							a.markdownImage(nil, "", r, width)
 						} else {
-							a.markdownNoImage(c, nil, "", r, size, ui.Start)
+							a.markdownNoImage(nil, "", r, size, s.Start)
 						}
 						return
 					}
@@ -663,7 +670,7 @@ func (a *app) issueMarkdown(c *ui.Context, blocks []markdownBlock) {
 					if b.quote > 0 {
 						color = p.muted
 					}
-					a.markdownText(c, nil, "", b.runs, size, color, false, b.align, nil)
+					a.markdownText(nil, "", b.runs, size, color, false, b.align, nil)
 				}
 			})
 		})
@@ -671,24 +678,24 @@ func (a *app) issueMarkdown(c *ui.Context, blocks []markdownBlock) {
 }
 
 // issueReply is the box to comment on an issue: ⌘↵ sends what it has.
-func (a *app) issueReply(c *ui.Context, ctx *gitContext, v *issueView) {
+func (a *app) issueReply(ctx *gitContext, v *issueView) {
 	p := a.pal
-	ui.Column(c.Key("issue-reply")).Gap(8).Margin(6, 0, 0, 0).Children(func() {
-		in := a.textKeys(ui.TextArea(c.Key("issue-reply-text"), &v.reply)).FontSize(13).Lines(3, 14).Padding(8, 10).
-			Placeholder(locales.GhCommentPlaceholder()).Label(locales.GhCommentLabel())
+	ui.Column().Key("issue-reply").Style(s.Gap(8), s.Margin(6, 0, 0, 0)).Children(func() {
+		tin := ui.TextArea(bound(&v.reply)).Lines(3, 14).Placeholder(locales.GhCommentPlaceholder())
+		in := a.textKeys(tin.Element.Key("issue-reply-text")).Style(s.FontSize(13), s.Padding(8, 10)).Label(locales.GhCommentLabel())
 		if v.sending {
 			in.ReadOnly(true)
 		}
-		send := in.Shortcut(ui.Cmd, ui.KeyEnter)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.GhMarkdownHint()).FontSize(11.5).TextColor(p.faint).Grow(1)
-			if ui.PrimaryButton(c, locales.GhComment()).Disabled(strings.TrimSpace(v.reply) == "" || v.sending).Clicked() {
-				send = true
+		sendReply := func() {
+			if strings.TrimSpace(v.reply) != "" && !v.sending {
+				a.post(func() { a.sendComment(ctx, v) })
 			}
-		})
-		if send && strings.TrimSpace(v.reply) != "" && !v.sending {
-			a.post(func() { a.sendComment(ctx, v) })
 		}
+		in.OnShortcut(ui.Cmd, ui.KeyEnter, sendReply)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(locales.GhMarkdownHint()).Style(s.FontSize(11.5), s.TextColor(p.faint), s.Grow(1))
+			ui.PrimaryButton(locales.GhComment()).Disabled(strings.TrimSpace(v.reply) == "" || v.sending).OnClick(sendReply)
+		})
 	})
 }
 
@@ -761,31 +768,32 @@ func (a *app) setIssueOpen(ctx *gitContext, v *issueView, open, notPlanned bool)
 
 // issueCompose is the form of a new issue: its title and its body, which
 // Create Issue sends.
-func (a *app) issueCompose(c *ui.Context, ctx *gitContext, v *issueView) {
+func (a *app) issueCompose(ctx *gitContext, v *issueView) {
 	p := a.pal
 	o := ctx.githubOverview()
-	ui.Text(c.Key("compose-title"), locales.GhNewIssueTitle()).FontSize(20).FontWeight(600).TextColor(p.text)
+	ui.Text(locales.GhNewIssueTitle()).Key("compose-title").Style(s.FontSize(20), s.FontWeight(600), s.TextColor(p.text))
 	if o != nil {
-		ui.Text(c.Key("compose-repo"), o.Repo).FontSize(12).TextColor(p.muted)
+		ui.Text(o.Repo).Key("compose-repo").Style(s.FontSize(12), s.TextColor(p.muted))
 	}
-	title := a.textKeys(ui.TextInput(c.Key("compose-title-input"), &v.title)).FontSize(14).AutoFocus().
-		Placeholder(locales.GhIssueTitlePlaceholder()).Label(locales.GhIssueTitleLabel())
-	body := a.textKeys(ui.TextArea(c.Key("compose-body"), &v.body)).FontSize(13).Lines(8, 30).Padding(8, 10).
-		Placeholder(locales.GhIssueBodyPlaceholder()).Label(locales.GhIssueBodyLabel())
+	tin := ui.TextInput(bound(&v.title)).Placeholder(locales.GhIssueTitlePlaceholder())
+	title := a.textKeys(tin.Element.Key("compose-title-input")).Style(s.FontSize(14)).AutoFocus().Label(locales.GhIssueTitleLabel())
+	bod := ui.TextArea(bound(&v.body)).Lines(8, 30).Placeholder(locales.GhIssueBodyPlaceholder())
+	body := a.textKeys(bod.Element.Key("compose-body")).Style(s.FontSize(13), s.Padding(8, 10)).Label(locales.GhIssueBodyLabel())
 	if v.creating {
 		title.ReadOnly(true)
 		body.ReadOnly(true)
 	}
-	create := body.Shortcut(ui.Cmd, ui.KeyEnter) || title.Shortcut(ui.Cmd, ui.KeyEnter)
-	ui.Row(c.Key("compose-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, locales.GhMarkdownHint()).FontSize(11.5).TextColor(p.faint).Grow(1)
-		if ui.PrimaryButton(c, locales.GhCreateIssue()).Disabled(strings.TrimSpace(v.title) == "" || v.creating).Clicked() {
-			create = true
+	createIssue := func() {
+		if strings.TrimSpace(v.title) != "" && !v.creating {
+			a.post(func() { a.createIssue(ctx, v) })
 		}
-	})
-	if create && strings.TrimSpace(v.title) != "" && !v.creating {
-		a.post(func() { a.createIssue(ctx, v) })
 	}
+	body.OnShortcut(ui.Cmd, ui.KeyEnter, createIssue)
+	title.OnShortcut(ui.Cmd, ui.KeyEnter, createIssue)
+	ui.Row().Key("compose-actions").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(locales.GhMarkdownHint()).Style(s.FontSize(11.5), s.TextColor(p.faint), s.Grow(1))
+		ui.PrimaryButton(locales.GhCreateIssue()).Disabled(strings.TrimSpace(v.title) == "" || v.creating).OnClick(createIssue)
+	})
 }
 
 // createIssue sends a new issue, and has its tab show it once made.

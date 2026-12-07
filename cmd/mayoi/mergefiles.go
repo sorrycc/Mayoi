@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
@@ -225,11 +227,34 @@ func (a *app) saveCloseMerge(v *mergeView) {
 }
 
 // conflictsView shows the box of the files in conflict while it is open.
-func (a *app) conflictsView(c *ui.Context) {
+func (a *app) conflictsView() {
 	cl := &a.conflicts
-	if !cl.open {
-		return
-	}
+	ui.Show(follow(func() bool { return cl.open }), func() {
+		ui.Overlay(func() {
+			back := a.dialogBack()
+			back.Children(func() {
+				box := a.floating(ui.Column().Style(s.Width(520), s.MaxWidth(s.Percent(92)), s.Margin(titleBarH+8, 0, 0, 0), s.Radius(10)), true).Style(s.Overflow(s.Clip)).
+					Role(ui.RoleDialog).Label(locales.MergeFilesTitle())
+				box.Children(func() { live(a.conflictsBody) })
+				back.OverlayShortcut(0, ui.KeyDown, func() {
+					cl.sel, cl.moved = min(cl.sel+1, len(a.mergeFiles())-1), true
+					a.invalidate()
+				})
+				back.OverlayShortcut(0, ui.KeyUp, func() {
+					cl.sel, cl.moved = max(cl.sel-1, 0), true
+					a.invalidate()
+				})
+				box.OnPressOutside(a.closeConflicts)
+				back.OverlayShortcut(0, ui.KeyEscape, a.closeConflicts)
+			})
+		})
+	})
+}
+
+// conflictsBody is what the box of the files in conflict shows, as the
+// frame has it.
+func (a *app) conflictsBody() {
+	cl := &a.conflicts
 	p := a.pal
 	files := a.mergeFiles()
 	if len(files) == 0 {
@@ -238,54 +263,36 @@ func (a *app) conflictsView(c *ui.Context) {
 		return
 	}
 	cl.sel = min(max(cl.sel, 0), len(files)-1)
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(520).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip().
-				Role(ui.RoleDialog).Label(locales.MergeFilesTitle())
-			box.Children(func() {
-				resolved, total := a.mergeResolvedCount()
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).
-					Label(locales.MergeFilesTitle()).Children(func() {
-					ui.Icon(c, iconMerge).FontSize(15).TextColor(p.changed)
-					ui.Text(c, locales.MergeFilesTitle()).FontSize(14).FontWeight(600).TextColor(p.text)
-					ui.Spacer(c)
-					ui.Text(c, locales.MergeFilesToResolve(total-resolved)).FontSize(12).TextColor(p.muted).SingleLine()
-				})
-				ui.Scroll(c.Key("conflicts-results")).MaxHeight(380).Padding(6).Children(func() {
-					for i, f := range files {
-						a.mergeFileRow(c, f, i)
-					}
-				})
-				ui.Row(c).Height(26).Padding(0, 10, 2, 8).Gap(6).AlignItems(ui.Center).Background(p.chrome).Children(func() {
-					ui.Text(c, locales.MergeFilesResolved(total, strconv.Itoa(resolved))).
-						FontSize(11.5).TextColor(p.muted).SingleLine()
-					ui.Spacer(c)
-					if st := a.git.status; st != nil && st.Op != "" {
-						op := st.Op
-						if a.mergeButton(c, "conflicts-continue", locales.MergeContinueOp(op.Title()), locales.MergeContinueOpTipFiles(op.Title())) {
-							a.post(a.continueOp)
-						}
-					}
-				})
-				cl.moved = false
+	resolved, total := a.mergeResolvedCount()
+	ui.Row().Style(s.Padding(10, 14), s.Gap(10), s.Align(s.Center), s.BorderColor(p.border), s.BorderWidth(0, 0, 1, 0)).
+		Label(locales.MergeFilesTitle()).Children(func() {
+		ui.Icon(iconMerge).Style(s.FontSize(15), s.TextColor(p.changed))
+		ui.Text(locales.MergeFilesTitle()).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(p.text))
+		ui.Spacer()
+		ui.Text(locales.MergeFilesToResolve(total-resolved)).Style(s.FontSize(12), s.TextColor(p.muted), s.SingleLine(true))
+	})
+	keptScroll(fmt.Sprintf("conflicts-results-%p", cl), s.Of(s.MaxHeight(380), s.Padding(6)), func() {
+		for i, f := range files {
+			a.mergeFileRow(f, i)
+		}
+		cl.moved = false
+	})
+	ui.Row().Style(s.Height(26), s.Padding(0, 10, 2, 8), s.Gap(6), s.Align(s.Center), s.Background(p.chrome)).Children(func() {
+		ui.Text(locales.MergeFilesResolved(total, strconv.Itoa(resolved))).
+			Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
+		ui.Spacer()
+		if st := a.git.status; st != nil && st.Op != "" {
+			op := st.Op
+			a.mergeButton("conflicts-continue", locales.MergeContinueOp(op.Title()), locales.MergeContinueOpTipFiles(op.Title()), func() {
+				a.post(a.continueOp)
 			})
-			if back.OverlayShortcut(0, ui.KeyDown) {
-				cl.sel, cl.moved = min(cl.sel+1, len(files)-1), true
-			}
-			if back.OverlayShortcut(0, ui.KeyUp) {
-				cl.sel, cl.moved = max(cl.sel-1, 0), true
-			}
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				a.closeConflicts()
-			}
-		})
+		}
 	})
 }
 
 // mergeFileRow is a row of the box of the files in conflict: the file, by
 // the state its resolution stands in, and the folder it is in.
-func (a *app) mergeFileRow(c *ui.Context, f mergeFile, i int) {
+func (a *app) mergeFileRow(f mergeFile, i int) {
 	cl := &a.conflicts
 	p := a.pal
 	name, dir := filepath.Base(f.path), ""
@@ -298,33 +305,33 @@ func (a *app) mergeFileRow(c *ui.Context, f mergeFile, i int) {
 	if f.resolved {
 		label, tip = locales.MergeShowResolved(name), locales.MergeShowResolvedTip()
 	}
-	row := ui.ButtonBase(c.Key("conflict:"+f.path)).Padding(5, 10).Gap(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).
+	row := ui.ButtonBase().Key("conflict:"+f.path).Style(s.Padding(5, 10), s.Gap(10), s.Radius(6), s.Justify(s.Start), s.Align(s.Center)).
 		Label(label).Tooltip(tip)
-	switch {
-	case i == cl.sel:
-		row.Background(p.active)
-	case row.Hovered():
-		row.Background(p.hover)
+	if i == cl.sel {
+		row.Style(s.Background(p.active))
+	} else {
+		row.Style(s.Hover(s.Background(p.hover)))
 	}
 	// The keyboard follows the choice, for Enter to open it.
 	if i == cl.sel && cl.moved {
-		row.ScrollIntoView().Focus()
+		row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+		ui.Current().Post(func() { row.Focus() })
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.post(func() { a.chooseMergeFile(f) })
-	}
+	})
 	row.Children(func() {
 		icon, col := iconMerge, p.changed
 		if f.resolved {
 			icon, col = iconCheck, p.added
 		}
-		ui.Icon(c, icon).FontSize(14).TextColor(col)
-		ui.Text(c, name).FontSize(13).TextColor(p.text).SingleLine().Shrink(0)
-		ui.Text(c, dir).FontSize(12).TextColor(p.faint).SingleLine().Shrink(1).Grow(1).MinWidth(0)
+		ui.Icon(icon).Style(s.FontSize(14), s.TextColor(col))
+		ui.Text(name).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true), s.NoShrink(true))
+		ui.Text(dir).Style(s.FontSize(12), s.TextColor(p.faint), s.SingleLine(true), s.Shrink(1), s.Grow(1), s.MinWidth(0))
 		if f.resolved {
-			if a.mergeButton(c, "conflict-revert:"+f.path, locales.RevertButton(), locales.MergeRestoreConflictTip()) {
+			a.mergeButton("conflict-revert:"+f.path, locales.RevertButton(), locales.MergeRestoreConflictTip(), func() {
 				a.post(func() { a.revertMergeConflict(f.path) })
-			}
+			})
 		}
 	})
 }

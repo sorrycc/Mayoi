@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/remote"
@@ -39,8 +40,8 @@ func (d *mermaidDiagram) png() ([]byte, error) {
 	dg.shaped, dg.scale = nil, 0
 	w, h := int(math.Ceil(float64(d.w+2*mermaidExportPad))), int(math.Ceil(float64(d.h+2*mermaidExportPad)))
 	scale := min(float32(mermaidExportScale), mermaidExportSide/float32(max(w, h)))
-	img := ui.Render(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(d.style.bg).Draw(func(pt *ui.Painter, r ui.Rect) {
+	img := ui.Render(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(d.style.bg)).Draw(func(pt *ui.Painter, r ui.Rect) {
 			dg.draw(pt, ui.Rect{X: r.X + mermaidExportPad, Y: r.Y + mermaidExportPad, W: d.w, H: d.h})
 		})
 	}, w, h, scale)
@@ -74,8 +75,7 @@ func (d *mermaidDiagram) exportSVG() []byte {
 		fmt.Fprintf(&b, `<g transform="translate(%d %d)">`, mermaidExportPad, mermaidExportPad)
 	}
 	for _, l := range d.labels {
-		lay := ui.ShapeText(l.text, l.font, 0)
-		_, lh := lay.Size()
+		lh := ui.ShapeText(l.text, fontAttrs(l.font), 0).Height
 		m := l.font.Metrics()
 		base := (lh-m.Ascent-m.Descent)/2 + m.Ascent
 		fmt.Fprintf(&b, `<text x="%g" y="%g" xml:space="preserve" font-family="%s" font-size="%g" fill="%s"`,
@@ -170,32 +170,28 @@ func (a *app) exportDiagram(d *mermaidDiagram, doc *document, n int, ext string)
 // diagramExportMenu is the menu of a diagram's export button.
 func (a *app) diagramExportMenu(d *mermaidDiagram, doc *document, n int) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
-		if m.Item(locales.ExportPNG()).Chosen() {
+		m.Item(locales.ExportPNG()).OnClick(func() {
 			a.post(func() { a.exportDiagram(d, doc, n, "png") })
-		}
-		if m.Item(locales.ExportSVG()).Chosen() {
+		})
+		m.Item(locales.ExportSVG()).OnClick(func() {
 			a.post(func() { a.exportDiagram(d, doc, n, "svg") })
-		}
+		})
 	}
 }
 
 // diagramButtons are the buttons that copy a diagram as an image and
 // export it, in a row of small buttons.
-func (a *app) diagramButtons(c *ui.Context, d *mermaidDiagram, doc *document, n int) {
-	if a.smallButton(c, iconImage, locales.CopyAsImage()) {
+func (a *app) diagramButtons(d *mermaidDiagram, doc *document, n int) {
+	a.smallButton(iconImage, locales.CopyAsImage(), func() {
 		a.copyDiagramImage(d)
-	}
+	})
 	p := a.pal
 	label := locales.ExportDiagram()
-	b := ui.ButtonBase(c.Key(label)).Size(20, 20).Radius(4).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
-	col := p.muted
-	if b.Hovered() {
-		b.Background(p.hover)
-		col = p.text
-	}
-	b.Transition(revealFade)
+	b := ui.ButtonBase().Key(label).Style(s.Width(20), s.Height(20)).Style(s.Radius(4), s.Justify(s.Center), s.Align(s.Center), s.Hover(s.Background(p.hover)), revealFade).Label(label).Tooltip(label).Group()
 	pressPose(b)
-	b.Children(func() { ui.Icon(c, iconDownload).FontSize(13).TextColor(col) })
+	b.Children(func() {
+		ui.Icon(iconDownload).Style(s.FontSize(13), s.TextColor(p.muted), s.GroupHover(s.TextColor(p.text)))
+	})
 	b.Menu(a.diagramExportMenu(d, doc, n))
 }
 

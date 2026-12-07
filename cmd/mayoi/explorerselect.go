@@ -223,46 +223,25 @@ func (a *app) explorerSelectionDraw(pt *ui.Painter, r ui.Rect, depth int) {
 	pt.Fill(ui.Rect{X: left, Y: r.Y - gap, W: r.X + r.W + pad - left, H: r.H + 2*gap}, a.pal.active, th.Radius)
 }
 
-// explorerSelectionInput takes what chooses several rows in a frame of the
-// explorer: a row Shift or Cmd clicked, with mods, which gives the tree
-// the keyboard; Shift with Up, Down, Home and End, from the anchor; and a
-// row dragged, which alone moves, and so is chosen alone. The list's own
-// keys and a plain click choose a row alone.
-func (a *app) explorerSelectionInput(out ui.Element, view explorerTree, picked string, mods ui.Modifiers, dragged string) {
-	if out.Changed() {
-		a.clearExplorerSelection()
+// explorerShiftKey chooses rows with Shift and Up, Down, Home or End,
+// from the anchor. The list's own keys and a plain click choose a row
+// alone.
+func (a *app) explorerShiftKey(k ui.Key) {
+	n, to := a.files.Rows(), a.fileRow
+	switch k {
+	case ui.KeyUp:
+		to--
+	case ui.KeyDown:
+		to++
+	case ui.KeyHome:
+		to = 0
+	case ui.KeyEnd:
+		to = n - 1
 	}
-	if picked != "" {
-		a.selectExplorerRow(a.explorerRowOf(picked), mods)
-		a.filesView.Focus()
+	if to = max(0, min(to, n-1)); to != a.fileRow || a.fileRow < 0 {
+		a.selectExplorerRow(to, ui.Shift)
+		a.files.List.ScrollIntoView(to)
 	}
-	for _, k := range []ui.Key{ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd} {
-		if !out.Shortcut(ui.Shift, k) {
-			continue
-		}
-		n, to := a.files.Rows(), a.fileRow
-		switch k {
-		case ui.KeyUp:
-			to--
-		case ui.KeyDown:
-			to++
-		case ui.KeyHome:
-			to = 0
-		case ui.KeyEnd:
-			to = n - 1
-		}
-		if to = max(0, min(to, n-1)); to != a.fileRow || a.fileRow < 0 {
-			a.selectExplorerRow(to, ui.Shift)
-			a.files.List.ScrollIntoView(to)
-		}
-	}
-	if dragged != "" && a.explorerSel.Len() > 0 {
-		a.clearExplorerSelection()
-		if i := a.explorerRowOf(dragged); i >= 0 {
-			a.fileRow = i
-		}
-	}
-	a.pruneExplorerSelection(view)
 }
 
 // joinPaths is each of paths as as says, one a line.

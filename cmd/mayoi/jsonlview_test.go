@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/settings"
@@ -154,12 +155,12 @@ func TestJSONLCopies(t *testing.T) {
 	tt := hs.tt
 	d := openJSONL(t, hs, "copy.jsonl", testJSONL)
 	j := d.preview.jsonl
-	j.list.Cells.Cursor = pathID([]jsonlStep{{key: "name"}})
+	j.cellSel.Set(ui.ColumnRange{Cursor: pathID([]jsonlStep{{key: "name"}})})
 	hs.a.jsonlInput(d.preview, ui.InputEvent{Kind: ui.InputCommand, Text: "copy"})
 	if got := tt.Clipboard(); got != "ann" {
 		t.Errorf("copied %q, want the cell's ann", got)
 	}
-	j.list.Cells.Cursor = "#"
+	j.cellSel.Set(ui.ColumnRange{Cursor: "#"})
 	hs.a.jsonlInput(d.preview, ui.InputEvent{Kind: ui.InputCommand, Text: "copy"})
 	if got := tt.Clipboard(); !strings.HasPrefix(got, `{"id":1`) {
 		t.Errorf("copied %q, want the line", got)
@@ -173,9 +174,9 @@ func TestJSONLDetailsField(t *testing.T) {
 	tt := hs.tt
 	d := openJSONL(t, hs, "field.jsonl", testJSONL)
 	j := d.preview.jsonl
-	j.list.Cells.Cursor = pathID([]jsonlStep{{key: "age"}})
+	j.cellSel.Set(ui.ColumnRange{Cursor: pathID([]jsonlStep{{key: "age"}})})
 	hs.settle()
-	if !tt.HasText("age") || !strings.Contains(j.prettyOf, ":"+j.list.Cells.Cursor) {
+	if !tt.HasText("age") || !strings.Contains(j.prettyOf, ":"+j.cellSel.Peek().Cursor) {
 		t.Errorf("the details don't name age: %q, of %q", tt.Texts(), j.prettyOf)
 	}
 	if err := tt.Click("Copy Line"); err != nil {
@@ -254,14 +255,14 @@ func TestJSONLDetailsFollowField(t *testing.T) {
 	d := openJSONL(t, hs, "tall.jsonl", tallJSONL(3, 80))
 	j := d.preview.jsonl
 	hs.settle()
-	j.list.Cells.Cursor = pathID([]jsonlStep{{key: "k70"}})
+	j.cellSel.Set(ui.ColumnRange{Cursor: pathID([]jsonlStep{{key: "k70"}})})
 	hs.settle()
 	far := j.prettyScroll.Y
 	if far <= 0 || j.markAt < 0 {
 		t.Fatalf("the details didn't scroll to k70: at %v, mark %d", far, j.markAt)
 	}
 	// Another field of the row glides there.
-	j.list.Cells.Cursor = pathID([]jsonlStep{{key: "k05"}})
+	j.cellSel.Set(ui.ColumnRange{Cursor: pathID([]jsonlStep{{key: "k05"}})})
 	hs.settle()
 	if !j.prettyScroll.Scrolling() && j.prettyScroll.Y == far {
 		t.Error("the details stayed at k70")
@@ -273,7 +274,7 @@ func TestJSONLDetailsFollowField(t *testing.T) {
 		t.Errorf("the details are at %v for k05, %v for k70", near, far)
 	}
 	// The keys moving to the next row show its field at once.
-	j.list.Cells.Cursor = pathID([]jsonlStep{{key: "k70"}})
+	j.cellSel.Set(ui.ColumnRange{Cursor: pathID([]jsonlStep{{key: "k70"}})})
 	hs.settle()
 	tt.Advance(motionMove)
 	hs.settle()
@@ -283,7 +284,7 @@ func TestJSONLDetailsFollowField(t *testing.T) {
 		t.Errorf("row %d, details at %v gliding %v", j.row, j.prettyScroll.Y, j.prettyScroll.Scrolling())
 	}
 	// With no field, another row shows from its top.
-	j.list.Cells.Cursor = "#"
+	j.cellSel.Set(ui.ColumnRange{Cursor: "#"})
 	hs.settle()
 	tt.Key(0, ui.KeyDown)
 	hs.settle()
@@ -299,16 +300,16 @@ func TestJSONLCopyWashes(t *testing.T) {
 	tt := hs.tt
 	d := openJSONL(t, hs, "wash.jsonl", testJSONL)
 	j := d.preview.jsonl
-	j.list.Cells.Cursor = pathID([]jsonlStep{{key: "name"}})
+	j.cellSel.Set(ui.ColumnRange{Cursor: pathID([]jsonlStep{{key: "name"}})})
 	hs.a.jsonlInput(d.preview, ui.InputEvent{Kind: ui.InputCommand, Text: "copy"})
 	hs.settle()
-	if j.wash.at.IsZero() || j.wash.id != j.list.Cells.Cursor || j.wash.row != 0 {
+	if j.wash.at.IsZero() || j.wash.id != j.cellSel.Peek().Cursor || j.wash.row != 0 {
 		t.Errorf("no wash of the cell: %+v", j.wash)
 	}
 	if tt.HasText("Copied the line") {
 		t.Error("copying a value says it copied the line")
 	}
-	j.list.Cells.Cursor = "#"
+	j.cellSel.Set(ui.ColumnRange{Cursor: "#"})
 	hs.a.jsonlInput(d.preview, ui.InputEvent{Kind: ui.InputCommand, Text: "copy"})
 	hs.settle()
 	if j.wash.id != "" || j.wash.at.IsZero() {
@@ -336,7 +337,7 @@ func TestJSONLFiltersByValue(t *testing.T) {
 	if !ok {
 		t.Fatalf("no bob in %q", tt.Texts())
 	}
-	tt.RightClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	hs.settle()
 	if err := tt.ChooseMenuItem("Hide Rows with This Value"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Menu())
@@ -403,7 +404,7 @@ func TestJSONLLongRecordOpens(t *testing.T) {
 	j.row = 1121
 	j.chosen.Clear()
 	j.chosen.Add(1121)
-	j.list.ScrollTo(1121, ui.Start)
+	j.list.ScrollTo(1121, style.Start)
 	hs.settle()
 	if !tt.HasText("Line 1,122") || len(j.prettyText) > jsonlPrettyMax+64 {
 		t.Fatalf("the long row's details: %d bytes, texts %q", len(j.prettyText), tt.Texts())

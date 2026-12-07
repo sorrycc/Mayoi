@@ -250,15 +250,15 @@ func TestAgentContextPointerSelection(t *testing.T) {
 	hs, d := editHarness(t, "context.txt", "first line\nsecond line\nthird line\n")
 	a, tt := hs.a, hs.tt
 	a.settings.EditorAgentContext = true
-	tt.SetSize(650, 550)
+	tt.Resize(650, 550)
 	hs.settle()
 	r, ok := tt.Find(locales.EditorLabel(d.name()))
 	if !ok {
 		t.Fatal("no editor")
 	}
 	x, y := r.X+d.gutterW+gutterGap+2, r.Y+editorPadY+a.font.lineH/2
-	tt.Press(x, y)
-	tt.Move(x+5*a.font.charW, y+a.font.lineH)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 5*a.font.charW, Y: y + a.font.lineH})
 	hs.settle()
 	if !d.selecting {
 		t.Fatal("selection drag was not tracked")
@@ -266,7 +266,7 @@ func TestAgentContextPointerSelection(t *testing.T) {
 	if _, ok := tt.Find(locales.AgentContextComment()); ok {
 		t.Fatal("toolbar obstructs an ongoing drag")
 	}
-	tt.Release(x+5*a.font.charW, y+a.font.lineH)
+	tt.Release(ui.Point{X: x + 5*a.font.charW, Y: y + a.font.lineH})
 	hs.settle()
 	if d.selecting {
 		t.Fatal("drag did not end")
@@ -330,7 +330,7 @@ func TestAgentContextSingleLineAndCancel(t *testing.T) {
 			if !ok {
 				t.Fatal("no source editor")
 			}
-			tt.Move(area.X+d.gutterW+gutterGap+20, area.Y+editorPadY+2.5*a.font.lineH)
+			tt.MoveTo(ui.Point{X: area.X + d.gutterW + gutterGap + 20, Y: area.Y + editorPadY + 2.5*a.font.lineH})
 			hs.settle()
 			if err := tt.Click(locales.AgentContextComment()); err != nil {
 				t.Fatal(err)
@@ -387,7 +387,7 @@ func TestAgentContextHorizontalScroll(t *testing.T) {
 				t.Fatal("no source editor")
 			}
 			x, y := area.X+area.W/2, area.Y+editorPadY+a.font.lineH/2
-			tt.Scroll(x, y, 120, 0)
+			tt.Scroll(ui.Point{X: x, Y: y}, 120, 0)
 			hs.settle()
 			initialX := d.hscroll.X
 			if !wrap && initialX <= 0 {
@@ -418,7 +418,7 @@ func TestAgentContextHorizontalScroll(t *testing.T) {
 				return string(pixels)
 			}
 			beforeGutter := gutter()
-			tt.Scroll(x, y, 120, 0)
+			tt.Scroll(ui.Point{X: x, Y: y}, 120, 0)
 			hs.settle()
 			if wrap {
 				if v.scroll.X != 0 || v.scroll.MaxX != 0 {
@@ -556,7 +556,7 @@ func TestAgentContextDraftSourceFocus(t *testing.T) {
 			hs.settle()
 			tt.Type("before")
 			hs.settle()
-			tt.ClickAt(area.X+d.gutterW+40, area.Y+editorPadY+a.font.lineH/2)
+			tt.ClickAt(ui.Point{X: area.X + d.gutterW + 40, Y: area.Y + editorPadY + a.font.lineH/2})
 			hs.settle()
 			tt.Type(" after")
 			hs.settle()
@@ -582,7 +582,7 @@ func TestAgentContextGrowingCard(t *testing.T) {
 	hs, d := editHarness(t, "context.go", strings.Repeat("next()\n", 100))
 	a, tt := hs.a, hs.tt
 	a.settings.EditorAgentContext = true
-	tt.SetSize(1000, 760)
+	tt.Resize(1000, 760)
 	hs.settle()
 	area, _ := tt.Find(locales.EditorLabel(d.name()))
 	line := int((area.H - 150) / a.font.lineH)
@@ -602,7 +602,7 @@ func TestAgentContextGrowingCard(t *testing.T) {
 		}
 	}
 	check(area.Y + area.H)
-	tt.SetSize(1000, 500)
+	tt.Resize(1000, 500)
 	hs.settle()
 	check(500 - statusBarH)
 	if d.reviewSource.width > maxNoteBoxW {
@@ -666,7 +666,7 @@ func TestAgentContextUnwrappedResize(t *testing.T) {
 	if v.file.new.lines[90000] != "" {
 		t.Fatal("opening a card copied offscreen source")
 	}
-	hs.tt.SetSize(900, 600)
+	hs.tt.Resize(900, 600)
 	hs.settle()
 	if tops != &v.tops[0] {
 		t.Fatal("unwrapped resize rebuilt all line positions")
@@ -760,9 +760,9 @@ func TestAgentContextSourceReclaimsFocus(t *testing.T) {
 	hs.settle()
 	leftText, rightText := left.buf.String(), right.buf.String()
 	rightArea, _ := tt.Find(locales.EditorLabel(right.name()))
-	tt.ClickAt(rightArea.X+right.gutterW+50, rightArea.Y+editorPadY+a.font.lineH/2)
+	tt.ClickAt(ui.Point{X: rightArea.X + right.gutterW + 50, Y: rightArea.Y + editorPadY + a.font.lineH/2})
 	hs.settle()
-	tt.ClickAt(leftArea.X+left.gutterW+50, leftArea.Y+editorPadY+a.font.lineH/2)
+	tt.ClickAt(ui.Point{X: leftArea.X + left.gutterW + 50, Y: leftArea.Y + editorPadY + a.font.lineH/2})
 	hs.settle()
 	tt.Type("back in the comment")
 	hs.settle()

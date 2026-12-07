@@ -100,9 +100,9 @@ jobs:
             ~/AppData/Local/mayoi/test-times.json
           key: mayoi-test-times-${{ matrix.os }}-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mayoi-test-times-${{ matrix.os }}-${{ matrix.shard }}-
-      # Pango and cairo lay out and draw the text, by way of GTK.
+      # GTK 4 and WebKitGTK 6 lay out and draw the text and the web views.
       - name: Install GTK and fonts
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 fonts-dejavu-core
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 fonts-dejavu-core
       - &vet
         if: matrix.shard == 1
         run: go vet ./...

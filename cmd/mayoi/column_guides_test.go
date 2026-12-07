@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/locales"
@@ -27,10 +28,12 @@ func columnGuideFrame(hs *harness, columns []int) *image.RGBA {
 // boundary from the editor's cell-width formula.
 func columnGuideTextWidth(t *testing.T, f codeFont, column int) float32 {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, strings.Repeat("0", column)).Font(f.family).FontSize(f.size).FontWeight(f.weight).
-				FontFeatures(f.featureList()...).SingleLine().Label("column-boundary")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Align(s.Start)).Children(func() {
+			// TODO(mygo 1.0): .Font(f.family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .FontSize(f.size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .FontWeight(f.weight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontWeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(strings.Repeat("0", column)).Style(s.Font(f.family), s.FontSize(f.size), s.FontWeight(s.Weight(f.weight)), s.SingleLine(true), s.FontFeatures(f.features)).Label("column-boundary")
 		})
 	}, 4000, 100)
 	r, ok := tt.Find("column-boundary")
@@ -67,7 +70,7 @@ func assertColumnGuideRow(t *testing.T, hs *harness, d *editor, off, on *image.R
 		matched := false
 		for i, at := range want {
 			if float32(x) >= at-1 && float32(x) <= at+zs+1 {
-				seen[i] = max(seen[i], contrast(ui.RGBA(before.R, before.G, before.B, 1), ui.RGBA(after.R, after.G, after.B, 1)))
+				seen[i] = max(seen[i], contrast(s.RGBA(before.R, before.G, before.B, 1), s.RGBA(after.R, after.G, after.B, 1)))
 				matched = true
 			}
 		}
@@ -117,7 +120,7 @@ func TestColumnGuidesRender(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			hs, d := editHarness(t, "guides.txt", tc.text)
 			hs.a.window.SidebarClosed = true
-			hs.tt.SetSize(tc.width, 760)
+			hs.tt.Resize(float32(tc.width), 760)
 			hs.tt.SetDark(tc.dark)
 			hs.tt.SetScale(tc.scale)
 			p := hs.a.settings.Prefs
@@ -263,7 +266,7 @@ func TestColumnGuidesFolderRendering(t *testing.T) {
 func TestColumnGuidesNoWrapEdge(t *testing.T) {
 	hs, d := editHarness(t, "guides.txt", strings.Repeat("0", 400)+strings.Repeat("\n", 200))
 	hs.a.window.SidebarClosed = true
-	hs.tt.SetSize(1200, 760)
+	hs.tt.Resize(1200, 760)
 	hs.settle()
 	v := d.lastView
 	if d.vscroll.MaxY <= 0 || hs.a.wraps(d) {

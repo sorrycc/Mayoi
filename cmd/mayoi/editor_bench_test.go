@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // benchDoc opens a Go file of some 25,000 lines, for the cost of a frame
@@ -61,7 +63,7 @@ func BenchmarkScrollFrame(b *testing.B) {
 		if i/200%2 == 1 {
 			dy = -60
 		}
-		hs.tt.Scroll(700, 400, 0, dy)
+		hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 		step(hs.tt)
 	}
 }
@@ -91,7 +93,7 @@ func BenchmarkWrapScrollFrame(b *testing.B) {
 		if i/200%2 == 1 {
 			dy = -60
 		}
-		hs.tt.Scroll(700, 400, 0, dy)
+		hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 		step(hs.tt)
 	}
 }
@@ -135,7 +137,7 @@ func BenchmarkCJKScrollFrame(b *testing.B) {
 		if i/200%2 == 1 {
 			dy = -60
 		}
-		hs.tt.Scroll(700, 400, 0, dy)
+		hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 		step(hs.tt)
 	}
 }

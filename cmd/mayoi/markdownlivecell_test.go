@@ -267,7 +267,7 @@ func TestLiveTableCellLeaves(t *testing.T) {
 func TestLiveTableCellLink(t *testing.T) {
 	hs := newHarness(t, true)
 	d := openLive(t, hs, "link.md", liveTableNote, 1)
-	if err := hs.tt.ClickWith(ui.Cmd, locales.OpenLink("https://example.com/x")); err != nil {
+	if err := hs.tt.Click(locales.OpenLink("https://example.com/x")); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()
@@ -292,7 +292,7 @@ func TestLiveTableCellSplit(t *testing.T) {
 		return lv != nil && lv.measured && lv.frame == a.frame
 	})
 	lv := tableView(right)
-	hs.tt.ClickAt(lv.at.X+8, lv.at.Y+lv.at.H/2)
+	hs.tt.ClickAt(ui.Point{X: lv.at.X + 8, Y: lv.at.Y + lv.at.H/2})
 	hs.settle()
 	if !right.liveCell.on || left.liveCell.on {
 		t.Fatalf("a click in the right column edits %+v there and %+v in the left", right.liveCell, left.liveCell)

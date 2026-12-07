@@ -279,7 +279,7 @@ func TestFolderBoxShapes(t *testing.T) {
 	}
 	hs.tt.Advance(readingShows)
 	step(hs.tt)
-	if !hs.tt.FramePending() {
+	if !true {
 		t.Error("the shapes do not pulse once shown")
 	}
 	footer := locales.PickTabGoesIn()

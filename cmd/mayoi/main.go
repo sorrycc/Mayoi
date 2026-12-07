@@ -23,7 +23,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -392,7 +391,7 @@ func (h *desktop) show() {
 func (h *desktop) do(fn func()) {
 	h.a.post(fn)
 	if h.f.win != nil {
-		h.f.win.Invalidate()
+		requestFrame()
 	}
 }
 
@@ -471,7 +470,7 @@ func main() {
 	// Release builds check for updates every hour (startUpdates) and show
 	// them in the window, whose click opens MyGo's update window; the
 	// updater never checks by itself. Development builds never check.
-	mygo.Use(native.New(updater.Options{DisableAutomaticChecks: true}))
+	mygo.Use(updater.New(updater.Options{DisableAutomaticChecks: true}))
 	m := &mayoi{}
 	mygo.App.OnSecondInstance(m.secondInstance)
 	// The folders and files of `mayoi` and the Finder, also those the app

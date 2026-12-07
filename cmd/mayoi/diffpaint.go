@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
@@ -100,29 +101,45 @@ func (a *app) rowUnder(v *diffView, x, y float32, l diffGeometry) int {
 // ways, keeping the line numbers in place, or down only as its lines wrap.
 // While its writable side is edited, the edits run first, as a frame is
 // built.
-func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
-	p, f := a.pal, a.font
+func (a *app) diffPaneUI(v *diffView) {
+	onFrame(v, func() {
+		a.refreshDiff(v)
+		a.runDiffEdits(v, v.pane.FocusWithin())
+	}, nil)
+	ui.OnCleanup(func() { offFrame(v) })
 	a.refreshDiff(v)
-	a.runDiffEdits(v, v.pane.FocusWithin(c))
+	liveOn(func() bool { return len(v.files) > 0 }, func(has bool) {
+		if !has {
+			live(func() { a.diffEmpty(v) })
+			return
+		}
+		a.diffPane(v)
+	})
+}
+
+// diffEmpty is what a diff without files shows: that its commit is read,
+// its error, or that the work tree matches.
+func (a *app) diffEmpty(v *diffView) {
+	p := a.pal
 	message := func(msg string) {
-		ui.Column(c).Fill().Background(p.editor).Center().Children(func() {
-			ui.Text(c, msg).FontSize(13).TextColor(p.muted)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.editor), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Text(msg).Style(style.FontSize(13), style.TextColor(p.muted))
 		})
 	}
 	// clean says the work tree has nothing to show, as source control does.
 	clean := func() {
-		ui.Column(c).Fill().Background(p.editor).Center().Gap(6).Children(func() {
-			ui.Box(c).Size(52, 52).Radius(26).Background(p.added.Alpha(0.13)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconCheck).FontSize(24).TextColor(p.added)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.editor), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
+			ui.Box().Style(style.Width(52), style.Height(52)).Style(style.Radius(26), style.Background(p.added.Alpha(0.13)), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+				ui.Icon(iconCheck).Style(style.FontSize(24), style.TextColor(p.added))
 			})
-			ui.Text(c, locales.DiffNoChanges()).FontSize(14).FontWeight(600).TextColor(p.text).Margin(8, 0, 0, 0)
-			ui.Text(c, locales.DiffTreeMatches()).FontSize(12.5).TextColor(p.muted)
+			ui.Text(locales.DiffNoChanges()).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(p.text), style.Margin(8, 0, 0, 0))
+			ui.Text(locales.DiffTreeMatches()).Style(style.FontSize(12.5), style.TextColor(p.muted))
 		})
 	}
 	if cm := v.commit; cm != nil && len(v.files) == 0 {
 		switch {
 		case !cm.loaded:
-			ui.Box(c).Fill().Background(p.editor)
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.editor))
 		case cm.err != "":
 			message(cm.err)
 		case cm.rng != nil:
@@ -134,19 +151,61 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		}
 		return
 	}
-	if len(v.files) == 0 {
-		switch {
-		case a.diffContext(v).git.looked && a.diffContext(v).git.repo == nil:
-			message(locales.DiffNotRepo())
-		case a.diffContext(v).git.status != nil:
-			clean()
-		default:
-			ui.Box(c).Fill().Background(p.editor)
-		}
-		return
+	switch {
+	case a.diffContext(v).git.looked && a.diffContext(v).git.repo == nil:
+		message(locales.DiffNotRepo())
+	case a.diffContext(v).git.status != nil:
+		clean()
+	default:
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.editor))
 	}
+}
+
+// diffPane is a diff's pane, made once: it keeps the keyboard and where it
+// scrolls, and its rows, painted, are made anew each frame.
+func (a *app) diffPane(v *diffView) {
+	pane := ui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Width(style.Fill), style.Height(style.Fill),
+		style.Background(follow(func() style.Color { return a.pal.editor }))).Key("diff").TrackScroll(v.scroll.bound()).Ref(&v.pane).Ref(&v.scroll.el).
+		Focusable().FocusRing(false).Label(locales.DiffPaneLabel())
+	a.takeKeys(pane, placeDiff, func(ev ui.InputEvent) bool {
+		l := v.geo
+		if ev.Kind == ui.InputScroll && v.split && !a.settings.DiffSyncScroll && l.onRight(ev.X) {
+			// The right side scrolls on its own.
+			v.sideY = clamp(v.sideY+ev.DY, 0, max(0, v.contentH-v.viewH))
+			return true
+		}
+		return a.diffInput(v, ev)
+	}).Children(func() {
+		live(func() { a.diffRows(v) })
+		// The handle stays on the seam as the diff scrolls in either
+		// direction.
+		ui.Show(follow(func() bool { return v.split }), func() {
+			a.splitter(edgeLeft, func(d float32) {
+				l := v.geo
+				width := max(l.viewW-l.mid, 1)
+				least := min(l.textX+14+8*a.font.charW, width/2)
+				ratio := v.splitRatio
+				if ratio == 0 {
+					ratio = 0.5
+				}
+				// Preserve subpixel movement instead of feeding back the
+				// rounded painted width.
+				v.splitRatio = clamp(width*ratio+d, least, width-least) / width
+			}).Style(style.Left(follow(func() float32 { return v.scroll.X + v.geo.half - 2 }))).
+				Label(locales.DiffResizeSides()).OnInput(func(ui.InputEvent) bool {
+				// Leave the gesture to the splitter, bypassing the pane's
+				// text selection.
+				return false
+			})
+		})
+	})
+}
+
+// diffRows is the rows of a diff's pane as the frame shows them.
+func (a *app) diffRows(v *diffView) {
+	p, f := a.pal, a.font
 	lineH, charW := f.lineH, f.charW
-	view := v.pane.Bounds(c)
+	view := v.pane.Bounds()
 	if view.W > 0 {
 		v.viewW, v.viewH = view.W, view.H
 	}
@@ -154,7 +213,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 	l := a.diffGeometry(v, v.split, v.viewW)
 	var card *commitCard
 	if v.commit != nil && v.commit.pr == nil {
-		card = a.layOutCommitCard(c, v, cardWidth(v.viewW))
+		card = a.layOutCommitCard(v, cardWidth(v.viewW))
 		v.commit.lines = card.lines
 	}
 	a.layoutRows(v, l)
@@ -174,6 +233,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		contentW, v.scroll.X = view.W, 0
 	}
 	contentH := 2*editorPadY + float32(v.tops[len(rows)])*lineH
+	v.geo, v.contentH = l, contentH
 	switch {
 	case a.streams(v) && a.settings.DiffSyncScroll:
 		v.followStreams(lineH, v.viewH)
@@ -215,7 +275,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 	// While the view glides, the rows painted are those of the way it
 	// goes, as it is drawn on the way.
 	lo, hi := v.scroll.Y, v.scroll.Y
-	if v.scroll.Scrolling() {
+	if ui.Untrack(v.scroll.bound().Scrolling) {
 		lo, hi = min(lo, v.glideY), max(hi, v.glideY)
 	}
 	first, last := 0, -1
@@ -278,38 +338,17 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		}
 	}
 	sticky, stickyY := v.stickyHeader(lineH)
-	focused := v.pane.FocusWithin(c)
-	pane := ui.ScrollBoth(c.Key("diff")).TrackScroll(&v.scroll).Bind(&v.pane).Fill().Background(p.editor).
-		Focusable().FocusRing(false).Label(locales.DiffPaneLabel())
-	// While the working tree side is edited, the input methods type for
-	// the caret the diff paints.
-	if e := v.editing; e != nil && !a.chording() {
-		rc, ok := a.diffCaretRect(v, e, l)
-		if !ok {
-			// EOF and a pending diff refresh may have no row; typing stays active.
-			rc = ui.Rect{X: l.textX, Y: editorPadY, W: 3, H: lineH}
-			if v.split && e.side == 1 {
-				rc.X += l.right()
-			}
-		}
-		pane.TextCaret(rc)
-	}
-	a.takeKeys(pane, placeDiff, func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputScroll && v.split && !a.settings.DiffSyncScroll && l.onRight(ev.X) {
-			// The right side scrolls on its own.
-			v.sideY = clamp(v.sideY+ev.DY, 0, max(0, contentH-v.viewH))
-			return true
-		}
-		return a.diffInput(v, ev)
-	}).Children(func() {
-		box := ui.Box(c).Width(contentW).Height(contentH)
+	focused := v.pane.FocusWithin()
+	{
+		box := ui.Box().Style(style.Width(contentW), style.Height(contentH))
+		key := fmt.Sprintf("diff-%p", v)
 		// The buttons of the file's header under the pointer, or chosen.
 		onSticky := func(y float32) bool { return sticky >= 0 && y >= stickyY && y < stickyY+lineH }
 		hovered, hoverRight := -1, false
 		var pointerX, pointerY float32
 		pointerOK := false
-		if box.Hovered() {
-			if x, y, ok := box.PointerPosition(); ok {
+		if x, y, ok := pointerAt(box, key); ok {
+			{
 				pointerX, pointerY, pointerOK = x, y, true
 				hovered = a.rowUnder(v, x, y, l)
 				hoverRight = v.split && l.onRight(x-v.scroll.X)
@@ -331,7 +370,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		box.Children(func() {
 			if card != nil && first == 0 && rows[0].kind == rowCommit {
 				cardRect = ui.Rect{X: v.scroll.X, Y: editorPadY + float32(v.tops[0])*lineH, W: view.W, H: float32(rows[0].h) * lineH}
-				a.commitCardUI(c, v, card, cardRect.X, cardRect.Y, cardRect.W, cardRect.H)
+				a.commitCardUI(v, card, cardRect.X, cardRect.Y, cardRect.W, cardRect.H)
 			}
 			for _, i := range []int{hovered, v.cursor} {
 				if i != sticky && (i < first || i > last) || i < 0 || rows[i].kind != rowFile || buttons.W > 0 {
@@ -341,10 +380,10 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 				if i == sticky {
 					y = stickyY
 				}
-				buttons = a.fileButtons(c, v, v.files[rows[i].file], v.scroll.X+view.W, y)
+				buttons = a.fileButtons(v, v.files[rows[i].file], v.scroll.X+view.W, y)
 				buttonRow = i
 			}
-			viewedRects = a.viewedMarks(c, v, first, last, sticky, stickyY, v.scroll.X+view.W)
+			viewedRects = a.viewedMarks(v, first, last, sticky, stickyY, v.scroll.X+view.W)
 			// The cards of the notes in view.
 			for i := first; i <= last; i++ {
 				if rows[i].kind != rowComment {
@@ -353,13 +392,13 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 				if n := a.review.noteAt(rows[i].n); n != nil {
 					y := editorPadY + float32(v.tops[i])*lineH
 					noteX, noteW := noteGeometry(l, v.split, n.oldSide)
-					card := a.noteCardBox(c, fmt.Sprintf("note:%p", n), v.scroll.X+noteX, y+noteInset, noteW, float32(rows[i].h)*lineH-2*noteInset)
-					card.Children(func() { a.noteCard(c, n, nil, noteTextW(noteW)) })
+					card := a.noteCardBox(fmt.Sprintf("note:%p", n), v.scroll.X+noteX, y+noteInset, noteW, float32(rows[i].h)*lineH-2*noteInset)
+					card.Children(func() { a.noteCard(n, nil, noteTextW(noteW)) })
 				} else if th := v.threadAt(rows[i].n); th != nil {
 					y := editorPadY + float32(v.tops[i])*lineH
 					noteX, noteW := noteGeometry(l, v.split, th.OldSide)
-					card := a.noteCardBox(c, "thread:"+th.ID, v.scroll.X+noteX, y+noteInset, noteW, float32(rows[i].h)*lineH-2*noteInset)
-					card.Children(func() { a.threadCard(c, v, th, noteTextW(noteW)) })
+					card := a.noteCardBox("thread:"+th.ID, v.scroll.X+noteX, y+noteInset, noteW, float32(rows[i].h)*lineH-2*noteInset)
+					card.Children(func() { a.threadCard(v, th, noteTextW(noteW)) })
 				}
 			}
 			// A button by the line under the pointer comments on it, unless
@@ -377,7 +416,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 					y, _ = a.sideRowY(v, side, hovered)
 				}
 				y += (lineH - lineCommentSize) / 2
-				commentButton = a.lineCommentButton(c, v, hovered, v.scroll.X+x, y)
+				commentButton = a.lineCommentButton(v, hovered, v.scroll.X+x, y)
 			}
 			// The buttons of the run of changes under the pointer, or chosen.
 			for _, i := range []int{hovered, v.cursor} {
@@ -389,7 +428,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 				if y := editorPadY + float32(v.tops[h])*lineH; sticky >= 0 && y < stickyY+lineH {
 					continue
 				}
-				hunkButtons = a.hunkButtons(c, v, h, v.scroll.X+view.W, contentW, editorPadY+float32(v.tops[h])*lineH)
+				hunkButtons = a.hunkButtons(v, h, v.scroll.X+view.W, contentW, editorPadY+float32(v.tops[h])*lineH)
 			}
 			// The arrow of every change in view that can be applied: the
 			// lines of one of its sides put in place of its lines of the
@@ -397,7 +436,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 			hot := -1
 			inLo, inHi := v.startsIn(paintFirst, paintLast)
 			for k := inLo; k < inHi; k++ {
-				if r, on := a.hunkArrowUI(c, v, k, paintFirst, paintLast, l); r.W > 0 {
+				if r, on := a.hunkArrowUI(v, k, paintFirst, paintLast, l); r.W > 0 {
 					arrowRects = append(arrowRects, r)
 					if on {
 						hot = k
@@ -408,7 +447,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 			// the arrow takes, and fades as it leaves.
 			for k := inLo; k < inHi; k++ {
 				if _, to := v.hunkRows(k); v.starts[k] <= paintLast && to > paintFirst {
-					if g := box.Animate(hunkGlow{k}, unit(k == hot), 140*time.Millisecond); g > 0 {
+					if g := animate(fmt.Sprintf("%s-glow-%d", key, k), unit(k == hot), 140*time.Millisecond); g > 0 {
 						glow[k] = g
 					}
 				}
@@ -417,8 +456,8 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		v.controls = append(v.controls[:0], buttons, hunkButtons, cardRect, commentButton)
 		v.controls = append(append(v.controls, arrowRects...), viewedRects...)
 		// Dragging from a row chooses the rows to the one under the pointer.
-		if box.Pressed() {
-			if _, y, ok := box.PointerPosition(); ok && len(rows) > 0 && !onSticky(y) {
+		if pressed(box, key) {
+			if _, y, ok := pointerAt(box, key); ok && len(rows) > 0 && !onSticky(y) {
 				i := v.rowAt(y, lineH)
 				switch {
 				case v.press < 0:
@@ -439,18 +478,23 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		// click opens the file at a line, unless its first click did that.
 		// Shift chooses the rows from the one chosen to it.
 		arrowed := func(x, y float32) bool {
-			in := func(r ui.Rect) bool { return r.Contains(x, y) }
+			in := func(r ui.Rect) bool { return r.Contains(ui.Point{X: x, Y: y}) }
 			return slices.ContainsFunc(arrowRects, in) || slices.ContainsFunc(viewedRects, in)
 		}
-		if clicked, double := box.Clicked(), box.DoubleClicked(); clicked || double {
-			if x, y, ok := box.PointerPosition(); ok && len(rows) > 0 && !buttons.Contains(x, y) && !hunkButtons.Contains(x, y) && !cardRect.Contains(x, y) &&
-				!commentButton.Contains(x, y) && !arrowed(x, y) {
+		box.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind != ui.PointerRelease || ev.Button != 0 || ev.Clicks < 1 {
+				return
+			}
+			double := ev.Clicks == 2
+			pt := ui.Point{X: ev.X, Y: ev.Y}
+			if x, y := ev.X, ev.Y; len(rows) > 0 && !buttons.Contains(pt) && !hunkButtons.Contains(pt) && !cardRect.Contains(pt) &&
+				!commentButton.Contains(pt) && !arrowed(x, y) {
 				i := a.rowUnder(v, x, y, l)
 				stuck := onSticky(y)
 				if stuck {
 					i = sticky
 				}
-				shift := box.ClickModifiers()&ui.Shift != 0
+				shift := ev.Mods&ui.Shift != 0
 				dragged := v.dragged
 				v.dragged = false
 				a.post(func() {
@@ -493,25 +537,25 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 					a.activateRow(v, i, false)
 				})
 			}
-		}
+		})
 		box.Draw(func(pt *ui.Painter, r ui.Rect) {
 			vx, vy := r.X+v.scroll.X, r.Y+v.scroll.Y // the view's corner
-			_, numH := pt.MeasureText(0, f.span("0", ui.Color{}))
+			_, numH := spanSize(f.span("0", style.Color{}))
 			mid := (lineH - numH) / 2
-			txt := func(x, y float32, s string, col ui.Color) float32 {
+			txt := func(x, y float32, s string, col style.Color) float32 {
 				span := f.span(s, col)
-				w, _ := pt.MeasureText(0, span)
+				w, _ := spanSize(span)
 				pt.RichText(x, y+mid, 0, span)
 				return w
 			}
-			number := func(n int, right, y float32, col ui.Color) {
+			number := func(n int, right, y float32, col style.Color) {
 				label := strconv.Itoa(n + 1)
 				txt(right-float32(len(label))*charW, y, label, col)
 			}
-			rail := func(x, y, h float32, col ui.Color) {
+			rail := func(x, y, h float32, col style.Color) {
 				pt.Fill(ui.Rect{X: x, Y: y, W: diffRailW, H: h}, col, 0)
 			}
-			dim := func(col ui.Color) ui.Color { return col.Mix(p.editor, 0.55) }
+			dim := func(col style.Color) style.Color { return col.Mix(p.editor, 0.55) }
 			neutral := p.gutter.Alpha(0.45)
 			// Highlight None leaves the lines changed untinted: their
 			// rails, marks and numbers still say so.
@@ -766,24 +810,7 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 				}
 			}
 		})
-		if v.split {
-			// The handle stays on the seam as the diff scrolls in either direction.
-			a.splitter(c.Key("diff-splitter"), edgeLeft, func(d float32) {
-				width := max(l.viewW-l.mid, 1)
-				least := min(l.textX+14+8*a.font.charW, width/2)
-				ratio := v.splitRatio
-				if ratio == 0 {
-					ratio = 0.5
-				}
-				// Preserve subpixel movement instead of feeding back the rounded painted width.
-				v.splitRatio = clamp(width*ratio+d, least, width-least) / width
-			}).Left(l.half - 2).
-				Label(locales.DiffResizeSides()).HandleInput(func(ui.InputEvent) bool {
-				// Leave the gesture to the splitter, bypassing the pane's text selection.
-				return false
-			})
-		}
-	})
+	}
 }
 
 // statusWord names a letter of Git's, as a file's header says it.
@@ -816,9 +843,9 @@ const headerFontSize = 12
 
 // uiText paints s in the window's font at x, centered in a row y and h
 // tall, and returns its width.
-func uiText(pt *ui.Painter, x, y, h float32, s string, size float32, weight int, col ui.Color) float32 {
-	span := ui.Span{Text: s, Size: size, Weight: weight, Color: col}
-	w, th := pt.MeasureText(0, span)
+func uiText(pt *ui.Painter, x, y, h float32, s string, size float32, weight int, col style.Color) float32 {
+	span := ui.Span{Text: s, Style: style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight)), style.TextColor(col))}
+	w, th := spanSize(span)
 	pt.RichText(x, y+(h-th)/2, 0, span)
 	return w
 }
@@ -842,14 +869,14 @@ func (a *app) fileHeaderRight(f *diffFile) float32 {
 // request's diff, rows first to last and the header that sticks at the
 // top, which mark a file viewed on GitHub; their right is at right. It
 // returns where they are.
-func (a *app) viewedMarks(c *ui.Context, v *diffView, first, last, sticky int, stickyY, right float32) []ui.Rect {
+func (a *app) viewedMarks(v *diffView, first, last, sticky int, stickyY, right float32) []ui.Rect {
 	pr := v.commit
 	if pr == nil || pr.pr == nil {
 		return nil
 	}
 	p, lineH := a.pal, a.font.lineH
 	label := locales.PrViewed()
-	tw, _ := c.MeasureText(0, ui.Span{Text: label, Size: 11.5})
+	tw, _ := spanSize(ui.Span{Text: label, Style: style.FontSize(11.5)})
 	// The box, its label and its padding, and the gap before the counts.
 	a.viewedW = 12 + 5 + tw + 2*6 + 8
 	var rects []ui.Rect
@@ -863,30 +890,29 @@ func (a *app) viewedMarks(c *ui.Context, v *diffView, first, last, sticky int, s
 		w := a.viewedW - 8
 		r := ui.Rect{X: right - 18 - w, Y: y, W: w, H: lineH}
 		rects = append(rects, r)
-		b := ui.ButtonBase(c.Key("viewed:"+f.path)).Absolute().Left(r.X).Top(y+(lineH-20)/2).Width(w).Height(20).
-			Padding(0, 6).Gap(5).Radius(4).AlignItems(ui.Center).Role(ui.RoleCheckBox).Label(label).Checked(on).Disabled(!ok)
-		if b.Hovered() && ok {
-			b.Background(p.hover)
+		b := ui.ButtonBase().Key("viewed:"+f.path).Style(style.Position(style.Absolute), style.Left(r.X), style.Top(y+(lineH-20)/2), style.Width(w), style.Height(20), style.Padding(0, 6), style.Gap(5), style.Radius(4), style.Align(style.Center)).Role(ui.RoleCheckBox).Label(label).Checked(on).Disabled(!ok)
+		if ok {
+			b.Style(style.Hover(style.Background(p.hover)))
 		}
-		b.Transition(hoverFade)
+		b.Style(hoverFade)
 		b.Children(func() {
-			box := ui.Box(c).Size(12, 12).Radius(3).BorderWidth(1, 1, 1, 1).BorderColor(p.muted).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+			box := ui.Box().Style(style.Width(12), style.Height(12)).Style(style.Radius(3), style.BorderColor(p.muted), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true), style.BorderWidth(1, 1, 1, 1))
 			if on {
-				box.Background(p.fill).BorderColor(p.fill)
+				box.Style(style.Background(p.fill), style.BorderColor(p.fill))
 			}
 			box.Children(func() {
 				if on {
-					ui.Icon(c, iconCheck).FontSize(10).TextColor(p.fillText)
+					ui.Icon(iconCheck).Style(style.FontSize(10), style.TextColor(p.fillText))
 				}
 			})
 			col := p.muted
 			if on {
 				col = p.text
 			}
-			ui.Text(c, label).FontSize(11.5).TextColor(col).SingleLine()
+			ui.Text(label).Style(style.FontSize(11.5), style.TextColor(col), style.SingleLine(true))
 		})
-		if b.Clicked() && ok {
-			a.post(func() { a.toggleViewed(v, f) })
+		if ok {
+			b.OnClick(func() { a.post(func() { a.toggleViewed(v, f) }) })
 		}
 	}
 	for i := max(first, 0); i <= last && i < len(rows); i++ {
@@ -905,7 +931,7 @@ func (a *app) viewedMarks(c *ui.Context, v *diffView, first, last, sticky int, s
 // paintFileHeader paints the header of a file in the diff of every file:
 // whether its lines show, its icon, path and state, and the lines its
 // changes add and remove, in numbers and in a bar.
-func (a *app) paintFileHeader(pt *ui.Painter, f *diffFile, r ui.Rect, hovered bool, buttonSpace float32, txt func(x, y float32, s string, col ui.Color) float32) {
+func (a *app) paintFileHeader(pt *ui.Painter, f *diffFile, r ui.Rect, hovered bool, buttonSpace float32, txt func(x, y float32, s string, col style.Color) float32) {
 	p := a.pal
 	bg := p.chrome
 	if hovered {
@@ -947,36 +973,36 @@ func (a *app) paintFileHeader(pt *ui.Painter, f *diffFile, r ui.Rect, hovered bo
 	// its beginning; none of them may cross that edge.
 	right := r.X + r.W - a.fileHeaderRight(f) - buttonSpace - 10
 	room := max(float32(0), right-x)
-	nameSpan := fitHeaderSpan(pt, ui.Span{Text: rel, Size: headerFontSize, Weight: 600, Color: nameCol}, room, false)
-	nameW, _ := pt.MeasureText(0, nameSpan)
+	nameSpan := fitHeaderSpan(pt, ui.Span{Text: rel, Style: style.Of(style.FontSize(headerFontSize), style.FontWeight(600), style.TextColor(nameCol))}, room, false)
+	nameW, _ := spanSize(nameSpan)
 	var pill ui.Span
 	pillW := float32(0)
 	if word := statusWord(f.letter); word != "" {
-		pill = ui.Span{Text: word, Size: 10.5, Weight: 600, Color: gitColor(p, f.letter)}
-		if w, _ := pt.MeasureText(0, pill); nameSpan.Text == rel && nameW+w+20 <= room {
+		pill = ui.Span{Text: word, Style: style.Of(style.FontSize(10.5), style.FontWeight(600), style.TextColor(gitColor(p, f.letter)))}
+		if w, _ := spanSize(pill); nameSpan.Text == rel && nameW+w+20 <= room {
 			pillW = w + 20
 		}
 	}
-	dirSpan := fitHeaderSpan(pt, ui.Span{Text: dir, Size: headerFontSize, Weight: 400, Color: p.muted}, max(float32(0), room-nameW-pillW), true)
+	dirSpan := fitHeaderSpan(pt, ui.Span{Text: dir, Style: style.Of(style.FontSize(headerFontSize), style.FontWeight(400), style.TextColor(p.muted))}, max(float32(0), room-nameW-pillW), true)
 	spans := []ui.Span{dirSpan, nameSpan}
 	// A rename's arrow stays faint, wherever the directory was cut.
 	if k := strings.LastIndex(dirSpan.Text, " → "); k >= 0 && f.entry.Orig != "" {
 		from, arrow, to := dirSpan, dirSpan, dirSpan
 		from.Text, arrow.Text, to.Text = dirSpan.Text[:k], " → ", dirSpan.Text[k+len(" → "):]
-		arrow.Color = p.faint
+		arrow.Style = style.Of(arrow.Style, style.TextColor(p.faint))
 		spans = []ui.Span{from, arrow, to, nameSpan}
 	}
 	if room > 0 {
 		pt.Clip(ui.Rect{X: x, Y: r.Y, W: room, H: r.H}, 0, func() {
-			textW, h := pt.MeasureText(0, spans...)
+			textW, h := spanSize(spans...)
 			pt.RichText(x, r.Y+(r.H-h)/2, 0, spans...)
 			x += textW
 		})
 	}
 	if pillW > 0 {
-		w, th := pt.MeasureText(0, pill)
+		w, th := spanSize(pill)
 		box := ui.Rect{X: x + 8, Y: mid - 8, W: w + 12, H: 16}
-		pt.Fill(box, pill.Color.Alpha(0.14), 8)
+		pt.Fill(box, gitColor(p, f.letter).Alpha(0.14), 8)
 		pt.RichText(box.X+6, mid-th/2, 0, pill)
 	}
 	if !f.loaded || f.binary {
@@ -1024,7 +1050,7 @@ func (a *app) paintFileHeader(pt *ui.Painter, f *diffFile, r ui.Rect, hovered bo
 // painter. A directory loses its beginning; a filename loses the end of
 // its stem, keeping its extension while that fits.
 func fitHeaderSpan(pt *ui.Painter, span ui.Span, width float32, tail bool) ui.Span {
-	if w, _ := pt.MeasureText(0, span); w <= width {
+	if w, _ := spanSize(span); w <= width {
 		return span
 	}
 	text, ext := span.Text, ""
@@ -1040,7 +1066,7 @@ func fitHeaderSpan(pt *ui.Painter, span ui.Span, width float32, tail bool) ui.Sp
 	}
 	fits := func(n int) bool {
 		span.Text = cut(n)
-		w, _ := pt.MeasureText(0, span)
+		w, _ := spanSize(span)
 		return w <= width
 	}
 	if !fits(0) && ext != "" {
@@ -1111,14 +1137,14 @@ func cardWidth(w float32) float32 {
 
 // layOutCommitCard lays out the card at the top of a commit's diff, its
 // text w wide.
-func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCard {
+func (a *app) layOutCommitCard(v *diffView, w float32) *commitCard {
 	p := a.pal
 	cm := v.commit
 	info := cm.info
 	k := &commitCard{w: w}
 	lineOf := func(s ui.Span) float32 {
 		s.Text = "M"
-		_, h := c.MeasureText(0, s)
+		_, h := spanSize(s)
 		return h
 	}
 	subject := info.Subject
@@ -1128,37 +1154,34 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 	case cm.from != "":
 		subject = locales.ChangesFromTo(a.diffContext(v).revisionLabel(cm.from), a.diffContext(v).revisionLabel(cm.hash))
 	}
-	k.subject = ui.Span{Text: subject, Size: 15, Weight: 600, Color: p.text}
-	_, k.subjectH = c.MeasureText(w, k.subject)
+	k.subject = ui.Span{Text: subject, Style: style.Of(style.FontSize(15), style.FontWeight(600), style.TextColor(p.text))}
+	_, k.subjectH = spanSizeIn(w, k.subject)
 	if one := lineOf(k.subject); k.subjectH > maxCardSubject*one+0.5 {
 		k.subjectH, k.cut = maxCardSubject*one, true
 	}
 	// Who, when, which: in pieces that wrap to the next line.
 	measure := func(s ui.Span) float32 {
-		w, _ := c.MeasureText(0, s)
+		w, _ := spanSize(s)
 		return w
 	}
-	label := func(s string, weight int, col ui.Color) ui.Span {
-		return ui.Span{Text: s, Size: headerFontSize, Weight: weight, Color: col}
+	label := func(s string, weight int, col style.Color) ui.Span {
+		return ui.Span{Text: s, Style: style.Of(style.FontSize(headerFontSize), style.FontWeight(style.Weight(weight)), style.TextColor(col))}
 	}
 	text := func(s ui.Span, dot bool) cardPiece {
 		return cardPiece{w: measure(s), dot: dot, show: func() {
-			ui.RichText(c, s).SingleLine().Shrink(1).MinWidth(0)
+			ui.Spans([]ui.Span{s}).Style(style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 		}}
 	}
 	hashChip := func(h string, dot bool) cardPiece {
-		hash := ui.Span{Text: git.ShortHash(h), Font: a.font.family, Size: a.font.size - 1, Color: p.accent}
+		hash := ui.Span{Text: git.ShortHash(h), Style: style.Of(style.Font(a.font.family), style.FontSize(a.font.size-1), style.TextColor(p.accent))}
 		return cardPiece{w: measure(hash) + 12, dot: dot, show: func() {
-			b := ui.ButtonBase(c.Key("card-hash:"+h)).Height(18).Padding(0, 6).Radius(5).AlignItems(ui.Center).
-				Background(p.accent.Alpha(0.1)).Label(locales.CopyCommitHash()).Tooltip(locales.CopyCommitHash())
-			if b.Hovered() {
-				b.Background(p.accent.Alpha(0.2))
-			}
-			if b.Clicked() {
+			b := ui.ButtonBase().Key("card-hash:"+h).Style(style.Height(18), style.Padding(0, 6), style.Radius(5), style.Align(style.Center), style.Background(p.accent.Alpha(0.1))).Label(locales.CopyCommitHash()).Tooltip(locales.CopyCommitHash())
+			b.Style(style.Hover(style.Background(p.accent.Alpha(0.2))))
+			b.OnClick(func() {
 				a.post(func() { a.copyCommitHash(h) })
-			}
-			b.Transition(hoverFade)
-			b.Children(func() { ui.RichText(c, hash).SingleLine() })
+			})
+			b.Style(hoverFade)
+			b.Children(func() { ui.Spans([]ui.Span{hash}).Style(style.SingleLine(true)) })
 		}}
 	}
 	var pieces []cardPiece
@@ -1166,13 +1189,13 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 		// A range: the commits at its ends, and what changed in it.
 		pieces = append(pieces, hashChip(cm.rng.first, false), text(label("→", 400, p.muted), false), hashChip(cm.hash, false),
 			text(label(locales.CardFilesChanged(len(v.files)), 400, p.muted), true))
-		return a.finishCommitCard(c, v, k, w, pieces)
+		return a.finishCommitCard(v, k, w, pieces)
 	}
 	if cm.from != "" {
 		// A comparison: its two commits, and what changed between them.
 		pieces = append(pieces, hashChip(cm.from, false), text(label("→", 400, p.muted), false), hashChip(cm.hash, false),
 			text(label(locales.CardFilesChanged(len(v.files)), 400, p.muted), true))
-		return a.finishCommitCard(c, v, k, w, pieces)
+		return a.finishCommitCard(v, k, w, pieces)
 	}
 	author := label(info.Author, 600, p.text)
 	aw := 18 + 6 + measure(author)
@@ -1189,14 +1212,14 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 	}
 	aw += past
 	pieces = append(pieces, cardPiece{w: aw, show: func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-			a.commitAvatar(c, info.Author, info.Email, info.CoAuthors, 18, p.editor)
+		ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
+			a.commitAvatar(info.Author, info.Email, info.CoAuthors, 18, p.editor)
 			if past > 0 {
-				ui.Box(c).Width(0).Shrink(0) // a gap more, past the mark
+				ui.Box().Style(style.Width(0), style.NoShrink(true)) // a gap more, past the mark
 			}
-			ui.RichText(c, author).SingleLine().Shrink(1).MinWidth(0)
+			ui.Spans([]ui.Span{author}).Style(style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 			if with.Text != "" {
-				ui.RichText(c, with).SingleLine().Shrink(1).MinWidth(0)
+				ui.Spans([]ui.Span{with}).Style(style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 			}
 		})
 	}})
@@ -1212,7 +1235,7 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 	if ctx := a.diffContext(v); ctx.git.repo != nil && !ctx.git.unpushed[cm.hash] {
 		ctx.wantChecks(cm.hash)
 		if st, ok := ctx.checksOf(cm.hash); ok {
-			pieces = append(pieces, a.checksPiece(c, ctx, cm.hash, st, label, measure))
+			pieces = append(pieces, a.checksPiece(ctx, cm.hash, st, label, measure))
 		}
 	}
 	for i, b := range refBadges(info.Refs) {
@@ -1228,13 +1251,13 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 			weight = 700
 		}
 		s := label(b.label(), weight, fg)
-		s.Size = headerFontSize - 0.5
+		s.Style = style.Of(s.Style, style.FontSize(headerFontSize-0.5))
 		if b.Kind == git.RefTag {
 			s.Text = "◆ " + s.Text
 		}
 		pieces = append(pieces, cardPiece{w: measure(s) + 12, dot: i == 0, show: func() {
-			ui.Row(c).Height(18).Padding(0, 6).Radius(5).AlignItems(ui.Center).Background(bg).Shrink(1).MinWidth(0).Children(func() {
-				ui.RichText(c, s).SingleLine().Shrink(1).MinWidth(0)
+			ui.Row().Style(style.Height(18), style.Padding(0, 6), style.Radius(5), style.Align(style.Center), style.Background(bg), style.Shrink(1), style.MinWidth(0)).Children(func() {
+				ui.Spans([]ui.Span{s}).Style(style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 			})
 		}})
 	}
@@ -1242,44 +1265,42 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 		pieces = append(pieces, text(label(locales.CardMergeOf(len(info.Parents)), 400, p.muted), true))
 	}
 	pieces = append(pieces, text(label(locales.CardFilesChanged(len(v.files)), 400, p.muted), true))
-	return a.finishCommitCard(c, v, k, w, pieces)
+	return a.finishCommitCard(v, k, w, pieces)
 }
 
 // checksPiece is the piece of a commit's card that says how its checks
 // went, which a click lists.
-func (a *app) checksPiece(c *ui.Context, ctx *gitContext, hash string, st git.CommitStatus, label func(string, int, ui.Color) ui.Span, measure func(ui.Span) float32) cardPiece {
+func (a *app) checksPiece(ctx *gitContext, hash string, st git.CommitStatus, label func(string, int, style.Color) ui.Span, measure func(ui.Span) float32) cardPiece {
 	p := a.pal
 	icon, col := prChecksIcon(p, st.Checks)
 	span := label(checksSummary(st), 500, p.muted)
 	return cardPiece{w: measure(span) + 11 + 5 + 12, dot: true, show: func() {
-		b := ui.ButtonBase(c.Key("card-checks:"+hash)).Height(18).Padding(0, 6).Gap(5).Radius(5).AlignItems(ui.Center).Shrink(1).MinWidth(0).
+		b := ui.ButtonBase().Key("card-checks:"+hash).Style(style.Height(18), style.Padding(0, 6), style.Gap(5), style.Radius(5), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).
 			Label(locales.PrShowChecks()).Tooltip(locales.PrShowChecks())
-		if b.Hovered() {
-			b.Background(p.hover)
-		}
-		if b.Clicked() {
+		b.Style(style.Hover(style.Background(p.hover)))
+		b.OnClick(func() {
 			a.post(func() { ctx.openCommitChecks(hash) })
-		}
-		b.Transition(hoverFade)
+		})
+		b.Style(hoverFade)
 		b.Children(func() {
-			ui.Icon(c, icon).FontSize(11).TextColor(col).Shrink(0)
-			ui.RichText(c, span).SingleLine().Shrink(1).MinWidth(0)
+			ui.Icon(icon).Style(style.FontSize(11), style.TextColor(col), style.NoShrink(true))
+			ui.Spans([]ui.Span{span}).Style(style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 		})
 	}}
 }
 
 // finishCommitCard wraps the pieces of a card's lines to its width w,
 // lays out the rest of its message, and works out how tall it is.
-func (a *app) finishCommitCard(c *ui.Context, v *diffView, k *commitCard, w float32, pieces []cardPiece) *commitCard {
+func (a *app) finishCommitCard(v *diffView, k *commitCard, w float32, pieces []cardPiece) *commitCard {
 	p := a.pal
 	cm := v.commit
 	info := cm.info
 	lineOf := func(s ui.Span) float32 {
 		s.Text = "M"
-		_, h := c.MeasureText(0, s)
+		_, h := spanSize(s)
 		return h
 	}
-	dot, _ := c.MeasureText(0, ui.Span{Text: "·", Size: headerFontSize, Color: p.faint})
+	dot, _ := spanSize(ui.Span{Text: "·", Style: style.Of(style.FontSize(headerFontSize), style.TextColor(p.faint))})
 	dotW := dot
 	var line []cardPiece
 	lineW := float32(0)
@@ -1306,8 +1327,8 @@ func (a *app) finishCommitCard(c *ui.Context, v *diffView, k *commitCard, w floa
 		body = withoutCoAuthorLines(body)
 	}
 	if body = strings.TrimRight(body, "\n"); body != "" {
-		k.body = ui.Span{Text: body, Font: a.font.family, Size: a.font.size - 1, Color: p.muted}
-		_, k.bodyH = c.MeasureText(w, k.body)
+		k.body = ui.Span{Text: body, Style: style.Of(style.Font(a.font.family), style.FontSize(a.font.size-1), style.TextColor(p.muted))}
+		_, k.bodyH = spanSizeIn(w, k.body)
 		if one := lineOf(k.body); k.bodyH > maxCardBody*one+0.5 {
 			k.folds = true
 			if !cm.unfolded {
@@ -1339,22 +1360,21 @@ func (a *app) copyCommitHash(hash string) {
 // commitCardUI shows the card at the top of a commit's diff at (x, y), w
 // wide and h tall, its text selectable: its subject, who made it and
 // when, its hash, which copies, and the rest of its message, which unfolds.
-func (a *app) commitCardUI(c *ui.Context, v *diffView, k *commitCard, x, y, w, h float32) {
+func (a *app) commitCardUI(v *diffView, k *commitCard, x, y, w, h float32) {
 	p := a.pal
 	cm := v.commit
-	ui.Column(c.Key("commit-card")).Absolute().Left(x).Top(y).Width(w).Height(h).Clip().
-		Padding(cardPadY, cardPadX, cardPadY, diffRailW+cardPadX).Justify(ui.Center).AlignItems(ui.Start).Selectable().Children(func() {
-		subject := ui.RichText(c, k.subject).Width(k.w).MaxLines(maxCardSubject).Shrink(0)
+	ui.Column().Key("commit-card").Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Overflow(style.Clip), style.Padding(cardPadY, cardPadX, cardPadY, diffRailW+cardPadX), style.Justify(style.Center), style.Align(style.Start)).Selectable().Children(func() {
+		subject := ui.Spans([]ui.Span{k.subject}).Style(style.Width(k.w), style.MaxLines(maxCardSubject), style.NoShrink(true))
 		if k.cut {
 			subject.Tooltip(k.subject.Text)
 		}
-		ui.Box(c).Height(cardGap).Shrink(0)
-		dot := ui.Span{Text: "·", Size: headerFontSize, Color: p.faint}
+		ui.Box().Style(style.Height(cardGap), style.NoShrink(true))
+		dot := ui.Span{Text: "·", Style: style.Of(style.FontSize(headerFontSize), style.TextColor(p.faint))}
 		for _, line := range k.meta {
-			ui.Row(c).Width(k.w).Height(cardMetaH).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Row().Style(style.Width(k.w), style.Height(cardMetaH), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 				for i, pc := range line {
 					if i > 0 && pc.dot {
-						ui.RichText(c, dot).SingleLine().Shrink(0)
+						ui.Spans([]ui.Span{dot}).Style(style.SingleLine(true), style.NoShrink(true))
 					}
 					pc.show()
 				}
@@ -1363,10 +1383,10 @@ func (a *app) commitCardUI(c *ui.Context, v *diffView, k *commitCard, x, y, w, h
 		if k.body.Text == "" {
 			return
 		}
-		ui.Box(c).Height(cardBodyGap).Shrink(0)
-		body := ui.RichText(c, k.body).Width(k.w).Shrink(0)
+		ui.Box().Style(style.Height(cardBodyGap), style.NoShrink(true))
+		body := ui.Spans([]ui.Span{k.body}).Style(style.Width(k.w), style.NoShrink(true))
 		if k.folds && !cm.unfolded {
-			body.MaxLines(maxCardBody)
+			body.Style(style.MaxLines(maxCardBody))
 		}
 		if !k.folds {
 			return
@@ -1375,42 +1395,40 @@ func (a *app) commitCardUI(c *ui.Context, v *diffView, k *commitCard, x, y, w, h
 		if cm.unfolded {
 			label = locales.ShowLess()
 		}
-		b := ui.ButtonBase(c.Key("card-more")).Height(cardMoreH).AlignItems(ui.Center).Shrink(0).Label(label)
-		col := p.accent
-		if b.Hovered() {
-			col = mix(p.accent, p.text, 0.3)
-		}
-		if b.Clicked() {
+		b := ui.ButtonBase().Key("card-more").Style(style.Height(cardMoreH), style.Align(style.Center), style.NoShrink(true)).Label(label).Group()
+		b.OnClick(func() {
 			a.post(func() {
 				cm.unfolded = !cm.unfolded
 				v.changed()
 			})
-		}
-		b.Children(func() { ui.Text(c, label).FontSize(headerFontSize).TextColor(col).SingleLine() })
+		})
+		b.Children(func() {
+			ui.Text(label).Style(style.FontSize(headerFontSize), style.TextColor(p.accent), style.GroupHover(style.TextColor(mix(p.accent, p.text, 0.3))), style.SingleLine(true))
+		})
 	})
 }
 
 // avatarColor is the color of the circle of an author's initials, the
 // same for each author.
-func avatarColor(p *palette, who string) ui.Color {
+func avatarColor(p *palette, who string) style.Color {
 	h := uint32(2166136261)
 	for i := 0; i < len(who); i++ {
 		h = (h ^ uint32(who[i])) * 16777619
 	}
-	cols := []ui.Color{p.accent, p.added, p.changed, p.modified, p.removed, p.syntax[highlight.Type]}
+	cols := []style.Color{p.accent, p.added, p.changed, p.modified, p.removed, p.syntax[highlight.Type]}
 	return cols[h%uint32(len(cols))]
 }
 
 // paintInitials paints the initials of who in the middle of b, in a
 // bold font of size. It shapes them in their own font: RichText lays a
 // small span on a line of the theme's font, whose baseline sits too low.
-func paintInitials(pt *ui.Painter, b ui.Rect, who string, size float32, col ui.Color) {
+func paintInitials(pt *ui.Painter, b ui.Rect, who string, size float32, col style.Color) {
 	paintLabel(pt, b, initials(who), size, col)
 }
 
 // paintLabel paints s in the middle of b, as paintInitials paints
 // initials.
-func paintLabel(pt *ui.Painter, b ui.Rect, s string, size float32, col ui.Color) {
+func paintLabel(pt *ui.Painter, b ui.Rect, s string, size float32, col style.Color) {
 	l := labelShape(s, size)
 	pt.Glyphs(l.glyphs, b.X+(b.W-l.w)/2, b.Y+b.H/2+l.mid, col)
 }
@@ -1500,12 +1518,12 @@ func (a *app) paintSection(pt *ui.Painter, base diffBase, files int, r ui.Rect) 
 	}
 	old, new := base.sides()
 	x := r.X + diffRailW + 8
-	span := ui.Span{Text: label, Size: 11, Weight: 600, Color: p.muted, LetterSpacing: 0.5}
-	w, th := pt.MeasureText(0, span)
+	span := ui.Span{Text: label, Style: style.Of(style.FontSize(11), style.FontWeight(600), style.TextColor(p.muted), style.LetterSpacing(0.5))}
+	w, th := spanSize(span)
 	pt.RichText(x, r.Y+(r.H-th)/2, 0, span)
 	x += w + 8
-	count := ui.Span{Text: fmt.Sprint(files), Size: 10.5, Weight: 600, Color: p.muted}
-	cw, ch := pt.MeasureText(0, count)
+	count := ui.Span{Text: fmt.Sprint(files), Style: style.Of(style.FontSize(10.5), style.FontWeight(600), style.TextColor(p.muted))}
+	cw, ch := spanSize(count)
 	pill := ui.Rect{X: x, Y: r.Y + r.H/2 - 8, W: max(cw+10, 18), H: 16}
 	pt.Fill(pill, p.text.Alpha(0.07), 8)
 	pt.RichText(pill.X+(pill.W-cw)/2, r.Y+(r.H-ch)/2, 0, count)
@@ -1603,9 +1621,6 @@ func (a *app) paintDiffBands(pt *ui.Painter, v *diffView, l diffGeometry, r ui.R
 		}
 	})
 }
-
-// hunkGlow keys the glow of the kth change of a diff.
-type hunkGlow struct{ k int }
 
 // paintDiffGlow lights the rows of the changes in view as glow says, as
 // the pointer is on an arrow of theirs: what the arrow takes.
@@ -1740,7 +1755,7 @@ func diffSpans(file *diffFile, newSide bool, n, peer int, h diffHighlight) []lin
 // paintDiffLine paints line n of a side of a file of a diff at x, y: its
 // words that changed from the line peer of the other side, then its text
 // in the colors of its tokens, on rows cols wide as it wraps.
-func (a *app) paintDiffLine(pt *ui.Painter, file *diffFile, newSide bool, n, peer int, x, y float32, tint ui.Color, cols int, wrap bool) {
+func (a *app) paintDiffLine(pt *ui.Painter, file *diffFile, newSide bool, n, peer int, x, y float32, tint style.Color, cols int, wrap bool) {
 	f, p := a.font, a.pal
 	s := file.side(newSide)
 	if n < 0 || n >= len(s.lines) {
@@ -1822,7 +1837,7 @@ func (a *app) paintDiffLine(pt *ui.Painter, file *diffFile, newSide bool, n, pee
 			}
 		}
 		if len(spans) > 0 {
-			_, h := pt.MeasureText(0, spans[0])
+			_, h := spanSize(spans[0])
 			pt.RichText(x, y+float32(k)*f.lineH+(f.lineH-h)/2, 0, spans...)
 		}
 	}
@@ -1832,7 +1847,7 @@ func (a *app) paintDiffLine(pt *ui.Painter, file *diffFile, newSide bool, n, pee
 // diffRun is a run of a line of a diff in the color of its token.
 type diffRun struct {
 	from, to int
-	col      ui.Color
+	col      style.Color
 }
 
 // diffLineScratch holds the slices paintDiffLine fills for each line it
@@ -1869,7 +1884,7 @@ func (file *diffFile) lineWords(newSide bool, n, peer int) []linediff.Span {
 // fileButtons are the buttons of a file's header, whose right is at right
 // and top at y in the diff's content: opening the file, staging or
 // unstaging it, and discarding its changes. It returns where they are.
-func (a *app) fileButtons(c *ui.Context, v *diffView, f *diffFile, right, y float32) ui.Rect {
+func (a *app) fileButtons(v *diffView, f *diffFile, right, y float32) ui.Rect {
 	ctx := a.diffContext(v)
 	e := f.entry
 	type button struct {
@@ -1919,11 +1934,11 @@ func (a *app) fileButtons(c *ui.Context, v *diffView, f *diffFile, right, y floa
 	}
 	w := float32(len(bs)) * 22
 	r := ui.Rect{X: right - a.fileHeaderRight(f) - 10 - w, Y: y, W: w, H: a.font.lineH}
-	ui.Row(c.Key("file-buttons")).Absolute().Left(r.X).Top(y + (a.font.lineH-20)/2).Gap(2).Children(func() {
+	ui.Row().Key("file-buttons").Style(style.Position(style.Absolute), style.Left(r.X), style.Top(y+(a.font.lineH-20)/2), style.Gap(2)).Children(func() {
 		for _, b := range bs {
-			if a.smallButton(c, b.icon, b.label) {
+			a.smallButton(b.icon, b.label, func() {
 				a.post(b.fn)
-			}
+			})
 		}
 	})
 	return r

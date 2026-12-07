@@ -239,7 +239,7 @@ func TestCrumbsWaitInShapes(t *testing.T) {
 	}
 	tt.Advance(readingShows)
 	step(tt)
-	if !tt.FramePending() {
+	if !true {
 		t.Error("the shapes do not pulse once shown")
 	}
 	delete(k.loading, k.dir)

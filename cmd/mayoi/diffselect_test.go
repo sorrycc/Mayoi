@@ -58,9 +58,9 @@ func TestDiffSelectsTextByDragging(t *testing.T) {
 	}
 	x0, y0 := at(from, -1, 5.3)
 	x1, y1 := at(to, -1, 4.3)
-	hs.tt.Press(x0, y0)
-	hs.tt.Move(x1, y1)
-	hs.tt.Release(x1, y1)
+	hs.tt.Press(ui.Point{X: x0, Y: y0}, 0)
+	hs.tt.MoveTo(ui.Point{X: x1, Y: y1})
+	hs.tt.Release(ui.Point{X: x1, Y: y1})
 	hs.settle()
 	hs.shot("diff-text-select")
 	if got, want := v.selectedText(), "25\nline twenty-five\nline"; got != want {
@@ -102,9 +102,9 @@ func TestWindowsDiffCopyShortcut(t *testing.T) {
 			}
 			x0, y := at(row, tc.side, 5.1)
 			x1, _ := at(row, tc.side, 11.1)
-			hs.tt.Press(x0, y)
-			hs.tt.Move(x1, y)
-			hs.tt.Release(x1, y)
+			hs.tt.Press(ui.Point{X: x0, Y: y}, 0)
+			hs.tt.MoveTo(ui.Point{X: x1, Y: y})
+			hs.tt.Release(ui.Point{X: x1, Y: y})
 			hs.settle()
 			if (v.editing != nil) != tc.editable {
 				t.Fatal("unexpected edit mode after dragging")
@@ -125,8 +125,8 @@ func TestDiffDoubleClickSelectsAWord(t *testing.T) {
 	a := hs.a
 	row := diffEditRow(v, path, 25)
 	x, y := at(row, -1, 7.3)
-	hs.tt.ClickAt(x, y)
-	hs.tt.ClickAt(x, y)
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
+	hs.tt.ClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if got := v.selectedText(); got != "twenty" {
 		t.Fatalf("selected %q, want twenty", got)
@@ -152,9 +152,9 @@ func TestDiffSelectionKeepsItsSide(t *testing.T) {
 	from, to := diffEditRow(v, path, 24), diffEditRow(v, path, 26)
 	x0, y0 := at(from, 1, 5.3)
 	x1, y1 := at(to, 0, 2)
-	hs.tt.Press(x0, y0)
-	hs.tt.Move(x1, y1)
-	hs.tt.Release(x1, y1)
+	hs.tt.Press(ui.Point{X: x0, Y: y0}, 0)
+	hs.tt.MoveTo(ui.Point{X: x1, Y: y1})
+	hs.tt.Release(ui.Point{X: x1, Y: y1})
 	hs.settle()
 	if got, want := v.selectedText(), "24\nline twenty-five\n"; got != want {
 		t.Fatalf("selected %q, want %q", got, want)

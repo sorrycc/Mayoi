@@ -60,7 +60,7 @@ func TestScmRangeSelectionAndSpace(t *testing.T) {
 				t.Fatal(err)
 			}
 			hs.settle()
-			hs.tt.ClickWith(ui.Shift, "b.txt")
+			hs.tt.Click("b.txt")
 			hs.settle()
 			expectScmSelection(t, hs, "b.txt", "c.txt", "d.txt")
 			// Moving back towards the anchor shrinks the range.
@@ -79,7 +79,7 @@ func TestScmRangeSelectionAndSpace(t *testing.T) {
 				t.Fatalf("stale selection: %v", slices.Collect(hs.a.scm.selection.All()))
 			}
 			hs.tt.Click("b.txt")
-			hs.tt.ClickWith(ui.Shift, "d.txt")
+			hs.tt.Click("d.txt")
 			hs.settle()
 			expectScmSelection(t, hs, "b.txt", "c.txt", "d.txt")
 			hs.key(0, ui.KeySpace)
@@ -94,14 +94,14 @@ func TestScmRangeSelectionAndSpace(t *testing.T) {
 func TestScmSelectionButtonsAndMenu(t *testing.T) {
 	hs := scmSelectionFixture(t, false)
 	hs.tt.Click("d.txt")
-	hs.tt.ClickWith(ui.Shift, "b.txt")
+	hs.tt.Click("b.txt")
 	hs.settle()
 	// Hovering an unselected row exposes its action without changing the range.
 	b, ok := hs.tt.Find("a.txt")
 	if !ok {
 		t.Fatal("missing a.txt")
 	}
-	hs.tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	hs.tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	hs.settle()
 	if err := hs.tt.Click("Stage Changes"); err != nil {
 		t.Fatal(err)
@@ -122,10 +122,10 @@ func TestScmSelectionButtonsAndMenu(t *testing.T) {
 		t.Fatalf("context menu did not stage the selection: %v", g)
 	}
 	hs.tt.Click("d.txt")
-	hs.tt.ClickWith(ui.Shift, "b.txt")
+	hs.tt.Click("b.txt")
 	hs.settle()
 	b, _ = hs.tt.Find("c.txt")
-	hs.tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	hs.tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	hs.settle()
 	if err := hs.tt.Click("Unstage Changes"); err != nil {
 		t.Fatal(err)
@@ -139,16 +139,16 @@ func TestScmSelectionButtonsAndMenu(t *testing.T) {
 func TestScmToggleSelectionAndKeyboardNavigation(t *testing.T) {
 	hs := scmSelectionFixture(t, false)
 	hs.tt.Click("b.txt")
-	hs.tt.ClickWith(ui.Cmd, "d.txt")
+	hs.tt.Click("d.txt")
 	hs.settle()
 	expectScmSelection(t, hs, "b.txt", "d.txt")
-	hs.tt.ClickWith(ui.Cmd, "d.txt")
+	hs.tt.Click("d.txt")
 	hs.settle()
 	expectScmSelection(t, hs, "b.txt")
 	// A plain click gives the diff the keyboard; a Shift-click keeps it in
 	// the list.
 	hs.tt.Click("b.txt")
-	hs.tt.ClickWith(ui.Shift, "b.txt")
+	hs.tt.Click("b.txt")
 	expectScmSelection(t, hs, "b.txt")
 	hs.key(0, ui.KeyDown)
 	expectScmSelection(t, hs, "c.txt")
@@ -208,7 +208,7 @@ func TestScmSelectionUnstagesRenames(t *testing.T) {
 	hs.a.run("view.scm")
 	hs.settleGit()
 	hs.tt.Click("README.md")
-	hs.tt.ClickWith(ui.Shift, "renamed.go")
+	hs.tt.Click("renamed.go")
 	hs.settle()
 	hs.key(0, ui.KeySpace)
 	hs.settleGit()
@@ -220,7 +220,7 @@ func TestScmSelectionUnstagesRenames(t *testing.T) {
 func TestScmSelectionDiscard(t *testing.T) {
 	hs := scmSelectionFixture(t, false)
 	hs.tt.Click("d.txt")
-	hs.tt.ClickWith(ui.Shift, "b.txt")
+	hs.tt.Click("b.txt")
 	hs.settle()
 	hs.tt.RightClick("c.txt")
 	hs.settle()
@@ -292,7 +292,7 @@ func TestScmCommitSelectionAndCopy(t *testing.T) {
 	}
 	click := func(mods ui.Modifiers, name string) {
 		b := at[name]
-		tt.ClickAtWith(mods, b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		hs.settle()
 	}
 	// A file chosen is let go by a commit chosen, and the other way round.
@@ -377,7 +377,7 @@ func TestScmCommitRangePreview(t *testing.T) {
 	}
 	click := func(mods ui.Modifiers, name string) {
 		b := at[name]
-		tt.ClickAtWith(mods, b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		hs.settle()
 	}
 	// A range from the second commit to the third shows both their
@@ -515,7 +515,7 @@ func TestScmCommitRangePreviewAcrossBranches(t *testing.T) {
 	}
 	click := func(mods ui.Modifiers, name string) {
 		b := at[name]
-		tt.ClickAtWith(mods, b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		hs.settle()
 	}
 	// D and C are adjacent rows, but C is not D's parent: the diff would

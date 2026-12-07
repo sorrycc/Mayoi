@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/highlight"
@@ -21,7 +22,10 @@ func TestWidthFollowsTabStops(t *testing.T) {
 		if f.tabW != float32(n)*f.charW || tabWidth() != n {
 			t.Fatalf("tab size %d: tabs %v wide, %d columns; a cell %v", n, f.tabW, tabWidth(), f.charW)
 		}
-		shaped := func(s string) float32 { w, _ := ui.ShapeText(s, f.font(), 0).Size(); return w }
+		shaped := func(s string) float32 {
+			w := ui.ShapeText(s, fontAttrs(f.font()), 0).Width
+			return w
+		}
 		stop, cell := f.tabW, f.charW
 		for s, want := range map[string]float32{
 			"\t": stop, "\t\tx": 2*stop + cell, "a\tb": stop + cell, "    x": 5 * cell,
@@ -99,7 +103,7 @@ func TestColorRangesMerge(t *testing.T) {
 		}
 	}
 	// Each token keeps its color.
-	color := func(at int) ui.Color {
+	color := func(at int) style.Color {
 		for _, r := range got {
 			if at >= r.Start && at < r.End {
 				return r.Color

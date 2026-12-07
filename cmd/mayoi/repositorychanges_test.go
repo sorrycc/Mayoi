@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/locales"
 )
@@ -56,7 +57,7 @@ func TestRepositoryHeaderRowTogglesChanges(t *testing.T) {
 		if !ok {
 			t.Fatal("missing repository disclosure")
 		}
-		hs.tt.ClickAt(arrow.X-2, arrow.Y+arrow.H/2)
+		hs.tt.ClickAt(ui.Point{X: arrow.X - 2, Y: arrow.Y + arrow.H/2})
 		hs.settle()
 		if sub.changesExpanded() != want || a.repositories.selected != sub.git.repo.Root || sub.git.message != draft {
 			t.Fatalf("background click: expanded=%v, want %v; selection/draft must survive", sub.changesExpanded(), want)
@@ -97,7 +98,7 @@ func TestRepositorySubmoduleStates(t *testing.T) {
 func TestRepositoryChangeCursorSurvivesStatusInsertion(t *testing.T) {
 	hs, sub, _ := submoduleHarness(t)
 	a := hs.a
-	hs.tt.SetSize(1200, 1000)
+	hs.tt.Resize(1200, 1000)
 	a.window.ScmChangesRatio = 0.8
 	root := sub.git.repo.Root
 	for _, name := range []string{"b.txt", "c.txt"} {
@@ -107,7 +108,7 @@ func TestRepositoryChangeCursorSurvivesStatusInsertion(t *testing.T) {
 	}
 	a.gitChanged()
 	settleRepositories(t, hs, 2)
-	if err := hs.tt.ClickWith(ui.Shift, "c.txt"); err != nil {
+	if err := hs.tt.Click("c.txt"); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()
@@ -129,7 +130,7 @@ func TestRepositoryChangeCursorSurvivesStatusInsertion(t *testing.T) {
 func TestRepositoryChangeCursorFollowsDiff(t *testing.T) {
 	hs, sub, _ := submoduleHarness(t)
 	a := hs.a
-	hs.tt.SetSize(1200, 1000)
+	hs.tt.Resize(1200, 1000)
 	a.window.ScmChangesRatio = 0.8
 	root := sub.git.repo.Root
 	for _, name := range []string{"b.txt", "c.txt"} {
@@ -139,7 +140,7 @@ func TestRepositoryChangeCursorFollowsDiff(t *testing.T) {
 	}
 	a.gitChanged()
 	settleRepositories(t, hs, 2)
-	if err := hs.tt.ClickWith(ui.Shift, "b.txt"); err != nil {
+	if err := hs.tt.Click("b.txt"); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()
@@ -166,7 +167,7 @@ func TestRepositoryChangesResizeAndRemember(t *testing.T) {
 	}
 	a.gitChanged()
 	settleRepositories(t, hs, 2)
-	tt.SetSize(1200, 1000)
+	tt.Resize(1200, 1000)
 	hs.settle()
 	history, ok := tt.Find("COMMITS")
 	if !ok {
@@ -181,9 +182,9 @@ func TestRepositoryChangesResizeAndRemember(t *testing.T) {
 		t.Fatal("missing changes/history resize handle")
 	}
 	x, y := handle.X+handle.W/2, handle.Y+handle.H/2
-	tt.Press(x, y)
-	tt.Move(x, y+60)
-	tt.Release(x, y+60)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x, Y: y + 60})
+	tt.Release(ui.Point{X: x, Y: y + 60})
 	hs.settle()
 	resized, ok := tt.Find("COMMITS")
 	if !ok || resized.Y < history.Y+50 || a.window.ScmChangesRatio <= 0.5 {
@@ -214,8 +215,8 @@ func TestRepositoryHeaderUsesActualWidth(t *testing.T) {
 	hs, sub, _ := submoduleHarness(t)
 	hs.a.window.SidebarWidth = 420
 	width := float32(240)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(width).Children(func() { sub.repositoryHeader(c) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(width)).Children(func() { sub.repositoryHeader() })
 	}, 600, 100)
 	for range 3 {
 		step(tt)
@@ -235,7 +236,7 @@ func TestRepositoryHeaderUsesActualWidth(t *testing.T) {
 func TestRepositoryChangesFitContent(t *testing.T) {
 	hs, sub, _ := submoduleHarness(t)
 	a, tt := hs.a, hs.tt
-	tt.SetSize(1200, 1000)
+	tt.Resize(1200, 1000)
 	hs.settle()
 	history, ok := tt.Find("COMMITS")
 	if !ok || history.Y > 200 {
@@ -289,7 +290,7 @@ func TestRepositoryKeysFromHeader(t *testing.T) {
 			break
 		}
 	}
-	a.repositories.changes.Handle.Focus()
+	a.repositories.changes.el.Focus()
 	hs.settle()
 	hs.key(ui.Shift, ui.KeyDown)
 	if sub.changesUI.selection.Len() != 1 {
@@ -327,7 +328,7 @@ func TestRepositoryStageButtonKeepsCursor(t *testing.T) {
 	if !ok {
 		t.Fatal("missing module file")
 	}
-	hs.tt.Move(box.X+box.W/2, box.Y+box.H/2)
+	hs.tt.MoveTo(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	hs.settle()
 	if err := hs.tt.Click(locales.StageChanges()); err != nil {
 		t.Fatal(err)
@@ -352,7 +353,7 @@ func TestRepositoryStageButtonKeepsCursor(t *testing.T) {
 func TestRepositoryChangesScrollContinuouslyAndPinHeaders(t *testing.T) {
 	hs, sub, parent := submoduleHarness(t)
 	a := hs.a
-	hs.tt.SetSize(1200, 1000)
+	hs.tt.Resize(1200, 1000)
 	a.window.SidebarWidth = 320
 	for _, root := range []string{a.git.repo.Root, sub.git.repo.Root} {
 		for i := range 120 {
@@ -365,7 +366,7 @@ func TestRepositoryChangesScrollContinuouslyAndPinHeaders(t *testing.T) {
 	settleRepositories(t, hs, 2)
 	// One wheel gesture moves the parent input out of view and leaves its
 	// repository header pinned, without entering a nested file-list scroller.
-	hs.tt.Scroll(150, 240, 0, 500)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 500)
 	hs.settle()
 	pinned, ok := hs.tt.Find(locales.ScmSelectRepository(a.rootRepository().label()))
 	if !ok || pinned.Y > 110 {
@@ -375,7 +376,7 @@ func TestRepositoryChangesScrollContinuouslyAndPinHeaders(t *testing.T) {
 	// through the same wheel target, even with over a hundred parent changes.
 	found := false
 	for range 8 {
-		hs.tt.Scroll(150, 240, 0, 400)
+		hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 400)
 		hs.settle()
 		b, ok := hs.tt.Find(locales.ScmSelectRepository(sub.label()))
 		if ok && b.Y < 180 {
@@ -388,7 +389,7 @@ func TestRepositoryChangesScrollContinuouslyAndPinHeaders(t *testing.T) {
 	}
 	// Move past the module's commit box to its long file list. Its header
 	// stays pinned, replacing the parent's at the same top edge.
-	hs.tt.Scroll(150, 240, 0, 250)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 250)
 	hs.settle()
 	moduleHeader, ok := hs.tt.Find(locales.ScmSelectRepository(sub.label()))
 	if !ok || moduleHeader.Y > 110 {
@@ -415,7 +416,7 @@ func TestRepositoryChangesScrollContinuouslyAndPinHeaders(t *testing.T) {
 		if !ok || bounds.Y < moduleHeader.Y+moduleHeader.H+22 || bounds.Y+bounds.H > history.Y-12 {
 			continue
 		}
-		if err := hs.tt.ClickWith(ui.Shift, name); err != nil {
+		if err := hs.tt.Click(name); err != nil {
 			t.Fatal(err)
 		}
 		hs.settle()
@@ -437,7 +438,7 @@ func repositoryGroupScrollFixture(t *testing.T) (*harness, *gitContext) {
 	t.Helper()
 	hs, sub, _ := submoduleHarness(t)
 	a := hs.a
-	hs.tt.SetSize(1200, 1000)
+	hs.tt.Resize(1200, 1000)
 	a.window.SidebarWidth = 340
 	a.window.ScmChangesRatio = 0.7
 	root := sub.git.repo.Root
@@ -483,11 +484,11 @@ func expectPinnedRepositoryGroup(t *testing.T, hs *harness, sub *gitContext, gro
 
 func TestRepositoryChangeGroupsStayPinned(t *testing.T) {
 	hs, sub := repositoryGroupScrollFixture(t)
-	hs.tt.Scroll(150, 240, 0, 350)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 350)
 	hs.settle()
 	expectPinnedRepositoryGroup(t, hs, sub, groupStaged)
 	hs.shot("submodules-pinned-staged")
-	hs.tt.Scroll(150, 240, 0, 800)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 800)
 	hs.settle()
 	expectPinnedRepositoryGroup(t, hs, sub, groupChanges)
 	hs.shot("submodules-pinned-changes")
@@ -505,10 +506,10 @@ func TestRepositoryPinnedGroupActionsKeepTheirRepository(t *testing.T) {
 	hs, sub := repositoryGroupScrollFixture(t)
 	a := hs.a
 	a.selectRepository(a.git.repo.Root)
-	hs.tt.Scroll(150, 240, 0, 1150)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 1150)
 	hs.settle()
 	group := expectPinnedRepositoryGroup(t, hs, sub, groupChanges)
-	hs.tt.Move(220, group.Y+group.H/2)
+	hs.tt.MoveTo(ui.Point{X: 220, Y: group.Y + group.H/2})
 	hs.settle()
 	if err := hs.tt.Click(locales.CmdGitStageAll()); err != nil {
 		t.Fatal(err)
@@ -522,10 +523,10 @@ func TestRepositoryPinnedGroupActionsKeepTheirRepository(t *testing.T) {
 
 func TestRepositoryPinnedGroupLeavesKeyboardChoiceVisible(t *testing.T) {
 	hs, sub := repositoryGroupScrollFixture(t)
-	hs.tt.Scroll(150, 240, 0, 1150)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 1150)
 	hs.settle()
 	expectPinnedRepositoryGroup(t, hs, sub, groupChanges)
-	if err := hs.tt.ClickWith(ui.Shift, "working-15.txt"); err != nil {
+	if err := hs.tt.Click("working-15.txt"); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()
@@ -553,12 +554,12 @@ func TestRepositoryPinnedGroupStopsAtNextRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	hs.settle()
-	hs.tt.Scroll(150, 240, 0, 500)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 500)
 	hs.settle()
 	expectPinnedRepositoryGroup(t, hs, a.rootRepository(), groupUntracked)
 	// The module's commit input sits between repository and group headers.
 	// The parent's floating group must leave it clear during the handoff.
-	hs.tt.Scroll(150, 240, 0, 1500)
+	hs.tt.Scroll(ui.Point{X: 150, Y: 240}, 0, 1500)
 	hs.settle()
 	header, ok := hs.tt.Find(locales.ScmSelectRepository(sub.label()))
 	if !ok || header.Y > 110 {

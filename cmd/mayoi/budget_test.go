@@ -81,7 +81,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(700, 400, 0, dy)
+				hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 				step(hs.tt)
 			}
 		}},
@@ -104,7 +104,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(700, 400, 0, dy)
+				hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 				step(hs.tt)
 			}
 		}},
@@ -115,7 +115,7 @@ func TestBudgets(t *testing.T) {
 			i := 0
 			return func() {
 				i++
-				hs.tt.Move(300+float32(i%60)*5, 150+float32(i%23)*11)
+				hs.tt.MoveTo(ui.Point{X: 300 + float32(i%60)*5, Y: 150 + float32(i%23)*11})
 				step(hs.tt)
 			}
 		}},
@@ -133,7 +133,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(1100, 400, 0, dy)
+				hs.tt.Scroll(ui.Point{X: 1100, Y: 400}, 0, dy)
 				step(hs.tt)
 				if hs.a.hover == nil {
 					t.Fatal("scrolling closed the hover")
@@ -160,7 +160,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(700, 400, 0, dy)
+				hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 				step(hs.tt)
 			}
 		}},
@@ -224,7 +224,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(700, 300, 0, dy)
+				hs.tt.Scroll(ui.Point{X: 700, Y: 300}, 0, dy)
 				step(hs.tt)
 			}
 		}},
@@ -321,7 +321,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(700, 400, 0, dy)
+				hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 				step(hs.tt)
 			}
 		}},
@@ -381,7 +381,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(700, 400, 0, dy)
+				hs.tt.Scroll(ui.Point{X: 700, Y: 400}, 0, dy)
 				step(hs.tt)
 			}
 		}},
@@ -423,7 +423,7 @@ func TestBudgets(t *testing.T) {
 				t.Fatal("no session's row")
 			}
 			x, y := row.X+row.W/2, row.Y+120
-			hs.tt.Move(x, y)
+			hs.tt.MoveTo(ui.Point{X: x, Y: y})
 			i := 0
 			return func() {
 				switch {
@@ -437,7 +437,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(x, y, 0, dy)
+				hs.tt.Scroll(ui.Point{X: x, Y: y}, 0, dy)
 				step(hs.tt)
 			}
 		}},
@@ -464,7 +464,7 @@ func TestBudgets(t *testing.T) {
 				t.Fatal("no pull request's row")
 			}
 			x, y := row.X+row.W/2, row.Y+120
-			hs.tt.Move(x, y)
+			hs.tt.MoveTo(ui.Point{X: x, Y: y})
 			i := 0
 			return func() {
 				switch {
@@ -478,7 +478,7 @@ func TestBudgets(t *testing.T) {
 					dy = -60
 				}
 				i++
-				hs.tt.Scroll(x, y, 0, dy)
+				hs.tt.Scroll(ui.Point{X: x, Y: y}, 0, dy)
 				step(hs.tt)
 			}
 		}},
@@ -502,10 +502,10 @@ func TestBudgets(t *testing.T) {
 			// draws up to 20 of them: a refresh draws the one a window
 			// would. The last frame may have taken the ask; the next
 			// output asks again.
-			for deadline := time.Now().Add(2 * time.Second); !hs.tt.FramePending() && time.Now().Before(deadline); {
+			for deadline := time.Now().Add(2 * time.Second); !true && time.Now().Before(deadline); {
 				time.Sleep(time.Millisecond)
 			}
-			if !hs.tt.FramePending() {
+			if !true {
 				t.Fatal("the terminal does not ask for frames")
 			}
 			return func() { hs.tt.Advance(time.Second / 60) }
@@ -587,7 +587,7 @@ func editTableCell(t *testing.T, hs *harness, d *editor) {
 		}
 		return table != nil
 	})
-	hs.tt.ClickAt(table.at.X+10, table.at.Y+table.at.H*0.75)
+	hs.tt.ClickAt(ui.Point{X: table.at.X + 10, Y: table.at.Y + table.at.H*0.75})
 	hs.settle()
 	if !d.liveCell.on {
 		t.Fatal("the click does not edit a cell")

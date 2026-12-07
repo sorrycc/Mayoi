@@ -118,7 +118,7 @@ type mergeView struct {
 // scrolling, how wide its widest line was, and where it laid its lines
 // out as they wrap.
 type paneScroll struct {
-	scroll, hscroll     ui.ScrollState
+	scroll, hscroll     scrollState
 	viewH               float32
 	widest              int
 	wideVer             uint64

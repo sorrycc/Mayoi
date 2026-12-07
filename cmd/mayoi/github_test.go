@@ -163,7 +163,7 @@ func TestGitHubSectionsFold(t *testing.T) {
 	hs.a.showGitHub()
 	hs.settle()
 	ctx := hs.a.repository()
-	rows := hs.a.githubRows(ctx, ctx.githubOverview(), hs.tt.Now())
+	rows := hs.a.githubRows(ctx, ctx.githubOverview(), time.Now())
 	var sections []string
 	for _, r := range rows {
 		if r.header {
@@ -193,12 +193,12 @@ func TestGitHubRowsComeIn(t *testing.T) {
 	gp := &hs.a.github
 	ctx := hs.a.repository()
 	o := ctx.githubOverview()
-	rows := hs.a.githubRows(ctx, o, hs.tt.Now())
-	if again := hs.a.githubRows(ctx, o, hs.tt.Now()); &again[0] != &rows[0] {
+	rows := hs.a.githubRows(ctx, o, time.Now())
+	if again := hs.a.githubRows(ctx, o, time.Now()); &again[0] != &rows[0] {
 		t.Error("the rows were built again with nothing changed")
 	}
 	gp.query = "crash"
-	if again := hs.a.githubRows(ctx, o, hs.tt.Now()); len(again) == len(rows) {
+	if again := hs.a.githubRows(ctx, o, time.Now()); len(again) == len(rows) {
 		t.Error("the rows were not built again for a query")
 	}
 	gp.query = ""
@@ -209,7 +209,7 @@ func TestGitHubRowsComeIn(t *testing.T) {
 	if !ok {
 		t.Fatalf("no header %q", head)
 	}
-	hs.tt.Move(at.X+at.W/2, at.Y+at.H/2)
+	hs.tt.MoveTo(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
 	hs.settle()
 	if now, _ := hs.tt.Find(head); now != at {
 		t.Errorf("the header moved under the pointer: %v, was %v", now, at)
@@ -219,11 +219,11 @@ func TestGitHubRowsComeIn(t *testing.T) {
 	hs.settle()
 	gp.collapsed["issues"] = false
 	step(hs.tt)
-	if k := gp.appear.shown("issues:4", hs.tt.Now()); k >= 1 {
+	if k := gp.appear.shown("issues:4", time.Now()); k >= 1 {
 		t.Errorf("a row of a section opened shows at once (%v)", k)
 	}
 	hs.settle()
-	if k := gp.appear.shown("issues:4", hs.tt.Now()); k != 1 {
+	if k := gp.appear.shown("issues:4", time.Now()); k != 1 {
 		t.Errorf("a row of a section opened stays faded (%v)", k)
 	}
 }
@@ -472,7 +472,7 @@ func TestGitHubRowActions(t *testing.T) {
 	if _, ok := hs.tt.Find(locales.GhCheckOut()); ok {
 		t.Fatal("the actions show with no pointer over the row")
 	}
-	hs.tt.Move(at.X+4, at.Y+at.H/2)
+	hs.tt.MoveTo(ui.Point{X: at.X + 4, Y: at.Y + at.H/2})
 	hs.settle()
 	if now, _ := hs.tt.Find("Someone else's"); now != at {
 		t.Errorf("the title moved under the pointer: %v, was %v", now, at)
@@ -542,7 +542,7 @@ func TestGitHubHoverIsOneLayer(t *testing.T) {
 		if !ok {
 			t.Fatal("no row")
 		}
-		hs.tt.Move(at.X+4, at.Y+at.H/2)
+		hs.tt.MoveTo(ui.Point{X: at.X + 4, Y: at.Y + at.H/2})
 		hs.settle()
 		img := hs.tt.Image()
 		scale := float32(img.Bounds().Dx()) / 1200
@@ -586,11 +586,11 @@ func TestGitHubChoiceGlides(t *testing.T) {
 		t.Errorf("the choice glides over a header, %v off its row", gp.glide.y)
 	}
 	step(hs.tt)
-	if k, y := gp.ghHop(hs.tt.Now()); k <= 0 || y >= 0 {
+	if k, y := gp.ghHop(time.Now()); k <= 0 || y >= 0 {
 		t.Errorf("the choice does not come in over a header: %v, %v", k, y)
 	}
 	hs.settle()
-	if k, _ := gp.ghHop(hs.tt.Now()); k != 0 {
+	if k, _ := gp.ghHop(time.Now()); k != 0 {
 		t.Errorf("the choice is still %v from coming in", k)
 	}
 }
@@ -678,7 +678,7 @@ func TestGitHubChecksCrossfade(t *testing.T) {
 	hs.settle()
 	hs.a.repository().refreshGitHubNow()
 	hs.settle()
-	if w2 := gp.checks[8]; w2.at != w.at && hs.tt.Now().Sub(w2.at) < motionShow {
+	if w2 := gp.checks[8]; w2.at != w.at && time.Since(w2.at) < motionShow {
 		t.Error("a refresh that changed nothing fades the checks again")
 	}
 }
@@ -777,10 +777,10 @@ func TestShotGitHub(t *testing.T) {
 		hs.a.showGitHub()
 		hs.settle()
 		at, _ := hs.tt.Find("Someone else's")
-		hs.tt.Move(at.X+4, at.Y+at.H/2)
+		hs.tt.MoveTo(ui.Point{X: at.X + 4, Y: at.Y + at.H/2})
 		hs.settle()
 		hs.shot(name + "-hover")
-		hs.tt.Move(900, 700)
+		hs.tt.MoveTo(ui.Point{X: 900, Y: 700})
 		hs.tt.Key(0, ui.KeyDown)
 		step(hs.tt)
 		step(hs.tt)
@@ -1005,7 +1005,7 @@ func TestGitHubPendingChecksTurn(t *testing.T) {
 			hs.tt.SetPreferences(ui.Preferences{ReduceMotion: c.reduce})
 			hs.a.showGitHub()
 			hs.settle()
-			hs.tt.Move(1, 1) // no row's hover or card
+			hs.tt.MoveTo(ui.Point{X: 1, Y: 1}) // no row's hover or card
 			hs.settle()
 			if turns := !quiet(hs); turns != c.turns {
 				t.Errorf("asks for frames: %v, want %v", turns, c.turns)
@@ -1027,7 +1027,7 @@ func TestGitHubAvatarsKept(t *testing.T) {
 	ghAvatars.m["https://avatars.test/0"].loading = true
 	ghAvatars.tick = ghAvatarsKept
 	ghAvatars.Unlock()
-	hs.a.ghAvatarBitmap("https://avatars.test/new", hs.tt.Now())
+	hs.a.ghAvatarBitmap("https://avatars.test/new", time.Now())
 	ghAvatars.Lock()
 	n := len(ghAvatars.m)
 	_, first := ghAvatars.m["https://avatars.test/0"]
@@ -1345,7 +1345,7 @@ func TestGitHubHeaderGapGlides(t *testing.T) {
 	if gap, moving := gp.headerGap(mine, at, true); gap != 0 || moving {
 		t.Errorf("with less motion, the room above is %v (moving %v), want none at once", gap, moving)
 	}
-	hs.tt.Move(1, 1) // no row's hover or card
+	hs.tt.MoveTo(ui.Point{X: 1, Y: 1}) // no row's hover or card
 	hs.settle()
 	hs.settle() // the history marks the heads of the pull requests again
 	if !quiet(hs) {
@@ -1491,7 +1491,7 @@ func TestGitHubDoubleClickKeeps(t *testing.T) {
 	if !ok {
 		t.Fatal("no row")
 	}
-	click := func() { hs.tt.ClickAt(r.X+4, r.Y+r.H/2) }
+	click := func() { hs.tt.ClickAt(ui.Point{X: r.X + 4, Y: r.Y + r.H/2}) }
 	issueTabs := func() (n int, kept bool) {
 		for _, t := range hs.a.fileColumn().tabs {
 			if t.issue != nil && t.issue.number == 3 {
@@ -1574,7 +1574,7 @@ func TestGitHubChooseSeveral(t *testing.T) {
 	}
 	hs.settle()
 	tabs := len(hs.a.fileColumn().tabs)
-	if err := hs.tt.ClickWith(ui.Cmd, "Crash on open"); err != nil {
+	if err := hs.tt.Click("Crash on open"); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()
@@ -1600,7 +1600,7 @@ func TestGitHubChooseSeveral(t *testing.T) {
 		t.Fatal(err)
 	}
 	hs.settle()
-	if err := hs.tt.ClickWith(ui.Shift, "Wider sidebar"); err != nil {
+	if err := hs.tt.Click("Wider sidebar"); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()
@@ -1648,11 +1648,11 @@ func TestGitHubDragItems(t *testing.T) {
 	a.openFile(hs.path("main.go"), true)
 	a.showGitHub()
 	hs.settle()
-	if err := hs.tt.ClickWith(ui.Cmd, "Crash on open"); err != nil {
+	if err := hs.tt.Click("Crash on open"); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()
-	if err := hs.tt.ClickWith(ui.Cmd, "Wider sidebar"); err != nil {
+	if err := hs.tt.Click("Wider sidebar"); err != nil {
 		t.Fatal(err)
 	}
 	hs.settle()

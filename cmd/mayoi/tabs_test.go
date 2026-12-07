@@ -113,7 +113,7 @@ func TestWheelScrollsTheTabStrip(t *testing.T) {
 	hs, col, x, y := crowdedTabs(t)
 	// Over the first tab's cross, a part of the tab that takes its input
 	// itself, rather than the strip's: the wheel scrolls it all the same.
-	hs.tt.Wheel(x, y, 0, 120)
+	hs.tt.Wheel(ui.Point{X: x, Y: y}, 0, 120, false, 0)
 	hs.settle()
 	if col.tabScroll.X <= 0 {
 		t.Errorf("the wheel left the tabs at X %v", col.tabScroll.X)
@@ -123,7 +123,7 @@ func TestWheelScrollsTheTabStrip(t *testing.T) {
 // A wheel of notches of any size stops at the last tab.
 func TestWheelStopsTheTabStripAtItsEnd(t *testing.T) {
 	hs, col, x, y := crowdedTabs(t)
-	hs.tt.Wheel(x, y, 0, 100000)
+	hs.tt.Wheel(ui.Point{X: x, Y: y}, 0, 100000, false, 0)
 	hs.settle()
 	if col.tabScroll.X != col.tabScroll.MaxX {
 		t.Errorf("the wheel left the tabs at X %v, not at the end %v", col.tabScroll.X, col.tabScroll.MaxX)
@@ -150,7 +150,7 @@ func TestWheelLeavesSidewaysToTheTabs(t *testing.T) {
 				t.Errorf("the tabs took a wheel %s", tc.name)
 			}
 			hs.tt.HoldModifiers(tc.mods)
-			hs.tt.Wheel(x, y, tc.dx, tc.dy)
+			hs.tt.Wheel(ui.Point{X: x, Y: y}, tc.dx, tc.dy, false, 0)
 			hs.settle()
 			if col.tabScroll.X <= 0 {
 				t.Errorf("a wheel %s left the tabs at X %v", tc.name, col.tabScroll.X)
@@ -233,8 +233,8 @@ func TestDoubleClickTabBarOpensAFile(t *testing.T) {
 		t.Fatal("no tab of lonely.txt")
 	}
 	double := func(x, y float32) {
-		tt.ClickAt(x, y)
-		tt.ClickAt(x, y)
+		tt.ClickAt(ui.Point{X: x, Y: y})
+		tt.ClickAt(ui.Point{X: x, Y: y})
 		hs.settle()
 	}
 	y := r.Y + r.H/2

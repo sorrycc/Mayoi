@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
 )
@@ -30,7 +29,7 @@ type repositoryState struct {
 	scan    bg.Refresher[repoScan]
 	scans   int
 	picker  repositoryPicker
-	changes ui.ListState
+	changes listState
 	row     int
 	cursor  string // pending row key when a diff chooses a changed file
 }
@@ -295,14 +294,14 @@ func (a *gitContext) relativeRoot() string {
 	return rel
 }
 
-func (a *app) branchPickerView(c *ui.Context) {
+func (a *app) branchPickerView() {
 	ctx := a.repositoryForRoot(a.branches.repoRoot)
-	ctx.branchPickerView(c)
+	ctx.branchPickerView()
 }
 
-func (a *app) worktreePickerView(c *ui.Context) {
+func (a *app) worktreePickerView() {
 	ctx := a.repositoryForRoot(a.worktrees.repoRoot)
-	ctx.worktreePickerView(c)
+	ctx.worktreePickerView()
 }
 
 // Diff tabs and their actions retain their repository when the history
@@ -375,3 +374,7 @@ func (a *gitContext) repositoryQuestion(title string) string {
 	}
 	return title + " · " + name
 }
+
+// post runs fn on the main thread before the next frame, as the app's
+// post does.
+func (a *gitContext) post(fn func()) { a.app.post(fn) }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
@@ -286,7 +287,7 @@ const (
 
 // noteSpan is a note's comment as its card shows it.
 func (a *app) noteSpan(text string) ui.Span {
-	return ui.Span{Text: text, Size: noteFontSize, Color: a.pal.text}
+	return ui.Span{Text: text, Style: style.Of(style.FontSize(noteFontSize), style.TextColor(a.pal.text))}
 }
 
 // noteTextW is how wide the comment is in a card w wide.
@@ -305,7 +306,7 @@ func (a *app) noteTextH(text string, w float32) float32 {
 	}
 	var h float32
 	if r.ctx != nil {
-		_, h = r.ctx.MeasureText(w, a.noteSpan(text))
+		_, h = spanSizeIn(w, a.noteSpan(text))
 	}
 	if h <= 0 {
 		// Measured only while the window builds: until then, as a guess.
@@ -1041,16 +1042,16 @@ func (a *app) reviewMenu(m *ui.Menu) {
 			label += " (outdated)"
 		}
 		if !a.settings.EditorAgentContext {
-			if m.Item(label).Chosen() {
+			m.Item(label).OnClick(func() {
 				a.goToNote(n)
-			}
+			})
 			continue
 		}
 		m.Submenu(label, func(m *ui.Menu) {
-			if m.Item(locales.AgentContextGoTo()).Chosen() {
+			m.Item(locales.AgentContextGoTo()).OnClick(func() {
 				a.goToNote(n)
-			}
-			if m.Item(locales.ReviewEditComment()).Chosen() {
+			})
+			m.Item(locales.ReviewEditComment()).OnClick(func() {
 				a.goToNote(n)
 				var ed *editor
 				if n.work() && !n.oldSide {
@@ -1060,67 +1061,66 @@ func (a *app) reviewMenu(m *ui.Menu) {
 					}
 				}
 				a.editNote(n, ed)
-			}
-			if m.Item(locales.AgentContextRemove()).Chosen() {
+			})
+			m.Item(locales.AgentContextRemove()).OnClick(func() {
 				a.deleteNote(n)
-			}
+			})
 		})
 	}
 	m.Separator()
-	if m.Item(a.reviewLabel(locales.CmdReviewSend(), locales.CmdReviewSendItems())).Chosen() {
+	m.Item(a.reviewLabel(locales.CmdReviewSend(), locales.CmdReviewSendItems())).OnClick(func() {
 		a.sendReview()
-	}
-	if m.Item(a.reviewLabel(locales.CmdReviewCopy(), locales.CmdReviewCopyItems())).Chosen() {
+	})
+	m.Item(a.reviewLabel(locales.CmdReviewCopy(), locales.CmdReviewCopyItems())).OnClick(func() {
 		a.copyReview()
-	}
-	if m.Item(a.reviewLabel(locales.CmdReviewClear(), locales.CmdReviewClearItems())).Chosen() {
+	})
+	m.Item(a.reviewLabel(locales.CmdReviewClear(), locales.CmdReviewClearItems())).OnClick(func() {
 		a.clearReview()
-	}
+	})
 }
 
 // noteButton is a small button of a note's card, of text, which reports
 // whether it was clicked: the primary one filled with the accent, off
 // while disabled.
-func (a *app) noteButton(c *ui.Context, label string, primary, disabled bool) bool {
+func (a *app) noteButton(label string, primary, disabled bool, fn func()) {
 	p := a.pal
-	b := ui.ButtonBase(c.Key("note:"+label)).Height(a.font.lineH-2).Padding(0, 10).Radius(5).AlignItems(ui.Center).Shrink(0).
+	b := ui.ButtonBase().Key("note:"+label).Style(style.Height(a.font.lineH-2), style.Padding(0, 10), style.Radius(5), style.Align(style.Center), style.NoShrink(true)).
 		Label(label).Disabled(disabled)
 	col := p.text
 	switch {
 	case disabled:
-		b.Background(p.text.Alpha(0.07))
+		b.Style(style.Background(p.text.Alpha(0.07)))
 		col = p.faint
 	case primary:
 		col = p.fillText
-		switch {
-		case b.Pressed():
-			b.Background(p.fillPressed)
-		case b.Hovered():
-			b.Background(p.fillHover)
-		default:
-			b.Background(p.fill)
-		}
-	case b.Pressed():
-		b.Background(p.surfacePressed)
-	case b.Hovered():
-		b.Background(p.hover)
+		b.Style(style.Background(p.fill), style.Hover(style.Background(p.fillHover)), style.Pressed(style.Background(p.fillPressed)))
+	default:
+		b.Style(style.Hover(style.Background(p.hover)), style.Pressed(style.Background(p.surfacePressed)))
 	}
-	b.Transition(hoverFade)
+	b.Style(hoverFade)
 	pressPose(b)
-	b.Children(func() { ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(col).SingleLine() })
-	return b.Clicked() && !disabled
+	b.Children(func() {
+		ui.Text(label).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(col), style.SingleLine(true))
+	})
+	b.OnClick(func() {
+		if !disabled {
+			fn()
+		}
+	})
 }
 
 // notePill is a word on a note's card in a pill of its color, as the
 // header of a file of a diff says how it changed.
-func notePill(c *ui.Context, word, tip string, col ui.Color) {
-	ui.Row(c).Height(16).Padding(0, 6).Radius(8).AlignItems(ui.Center).Background(col.Alpha(0.14)).Shrink(0).Tooltip(tip).
-		Children(func() { ui.Text(c, word).FontSize(10.5).FontWeight(600).TextColor(col).SingleLine() })
+func notePill(word, tip string, col style.Color) {
+	ui.Row().Style(style.Height(16), style.Padding(0, 6), style.Radius(8), style.Align(style.Center), style.Background(col.Alpha(0.14)), style.NoShrink(true)).Tooltip(tip).
+		Children(func() {
+			ui.Text(word).Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(col), style.SingleLine(true))
+		})
 }
 
 // noteColor is the color of a note's card: the accent, or for one whose
 // lines have changed since, the color of a change.
-func (a *app) noteColor(n *reviewNote) ui.Color {
+func (a *app) noteColor(n *reviewNote) style.Color {
 	if n.outdated {
 		return a.pal.modified
 	}
@@ -1131,113 +1131,110 @@ func (a *app) noteColor(n *reviewNote) ui.Color {
 // its lines are and its comment, with buttons to edit or delete it.
 // While the note is written in the box of editor ed, or of a diff for
 // nil, it shows the box to type it in.
-func (a *app) noteCard(c *ui.Context, n *reviewNote, ed *editor, w float32) {
+func (a *app) noteCard(n *reviewNote, ed *editor, w float32) {
 	p := a.pal
 	r := &a.review
 	editing := r.draft == n && r.ed == ed
 	kept := slices.Contains(r.notes, n)
 	col := a.noteColor(n)
 	// A stripe down its left edge, of its color.
-	ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(noteStripe).Background(col)
-	ui.Row(c).Height(noteHeadH).Gap(7).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Row(c).Size(20, 20).Radius(6).Justify(ui.Center).AlignItems(ui.Center).Background(col.Alpha(0.15)).Shrink(0).
-			Children(func() { ui.Icon(c, iconComment).FontSize(11).TextColor(col) })
-		ui.Text(c, n.where()).FontSize(12).FontWeight(600).TextColor(p.text).SingleLine().Shrink(0)
+	ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(noteStripe), style.Background(col))
+	ui.Row().Style(style.Height(noteHeadH), style.Gap(7), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Row().Style(style.Width(20), style.Height(20)).Style(style.Radius(6), style.Justify(style.Center), style.Align(style.Center), style.Background(col.Alpha(0.15)), style.NoShrink(true)).
+			Children(func() {
+				ui.Icon(iconComment).Style(style.FontSize(11), style.TextColor(col))
+			})
+		ui.Text(n.where()).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.text), style.SingleLine(true), style.NoShrink(true))
 		if editing && !kept {
-			ui.Text(c, locales.ReviewNewComment()).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(locales.ReviewNewComment()).Style(style.FontSize(12), style.TextColor(p.muted), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 		}
 		if n.outdated {
-			notePill(c, locales.ReviewOutdated(), locales.ReviewOutdatedTip(), p.modifiedFg)
+			notePill(locales.ReviewOutdated(), locales.ReviewOutdatedTip(), p.modifiedFg)
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if editing {
 			return
 		}
-		if n.thread != "" && a.smallButton(c, iconCircleCheck, locales.GhResolveThread()) {
-			a.post(func() { a.resolveThread(n) })
+		if n.thread != "" {
+			a.smallButton(iconCircleCheck, locales.GhResolveThread(), func() {
+				a.post(func() { a.resolveThread(n) })
+			})
 		}
-		if a.smallButton(c, iconPencil, locales.ReviewEditComment()) {
+		a.smallButton(iconPencil, locales.ReviewEditComment(), func() {
 			a.post(func() { a.editNote(n, ed) })
-		}
-		if a.smallButton(c, iconTrash, locales.ReviewDeleteComment()) {
+		})
+		a.smallButton(iconTrash, locales.ReviewDeleteComment(), func() {
 			a.post(func() { a.deleteNote(n) })
-		}
+		})
 	})
 	if !editing {
-		ui.Box(c).Height(2).Shrink(0)
+		ui.Box().Style(style.Height(2), style.NoShrink(true))
 		if lines := quoted(n); len(lines) > 0 {
-			a.noteQuote(c, n, lines, w)
+			a.noteQuote(n, lines, w)
 		}
-		ui.RichText(c, a.noteSpan(strings.TrimSpace(n.text))).Width(w).Shrink(0).Selectable()
+		ui.Spans([]ui.Span{a.noteSpan(strings.TrimSpace(n.text))}).Style(style.Width(w), style.NoShrink(true)).Selectable()
 		return
 	}
-	in := a.textKeys(ui.TextArea(c.Key("review-text"), &r.text)).AutoFocus().FontSize(noteFontSize).
-		Width(w).Height(a.noteFieldH(r.text, w)).Shrink(0).Padding(noteFieldPad, noteFieldPad+2).
-		Placeholder(locales.ReviewPlaceholder()).Label(locales.ReviewCommentLabel())
-	if ed != nil && ed.reviewSource != nil {
-		in.Bind(&ed.reviewSource.field)
-		if in.Focused() {
-			for i, col := range a.cols {
-				if t := col.tab(); t != nil && t.ed == ed {
-					a.col, a.focus = i, paneEditor
-					break
+	in := ui.Keep(fmt.Sprintf("review-text-%p-%p", n, ed), func() ui.Element {
+		area := ui.TextArea(bound(&r.text)).Placeholder(locales.ReviewPlaceholder())
+		in := a.textKeys(area.Element).Key("review-text").AutoFocus().Style(style.FontSize(noteFontSize), style.NoShrink(true), style.Padding(noteFieldPad, noteFieldPad+2),
+			frameStyle(func() style.Attr { return style.Of(style.Width(w), style.Height(a.noteFieldH(r.text, w))) })).
+			Label(locales.ReviewCommentLabel())
+		if ed != nil && ed.reviewSource != nil {
+			in.Ref(&ed.reviewSource.field)
+			in.OnFocus(func(on bool) {
+				if !on {
+					return
 				}
-			}
+				for i, col := range a.cols {
+					if t := col.tab(); t != nil && t.ed == ed {
+						a.col, a.focus = i, paneEditor
+						break
+					}
+				}
+			})
 		}
-	}
+		in.OnShortcut(ui.Cmd, ui.KeyEnter, func() { a.post(a.saveDraft) })
+		in.OnShortcut(0, ui.KeyEscape, func() { a.post(a.endDraft) })
+		return in
+	})
 	if in.Focused() {
 		r.typed = a.frame
 	}
 	empty := strings.TrimSpace(r.text) == "" && !n.context
-	if in.Shortcut(ui.Cmd, ui.KeyEnter) {
-		a.post(a.saveDraft)
-	}
-	if in.Shortcut(0, ui.KeyEscape) {
-		a.post(a.endDraft)
-	}
-	ui.Row(c).Height(noteFootH).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+	ui.Row().Style(style.Height(noteFootH), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		if kept {
-			b := ui.ButtonBase(c.Key("note:delete")).Height(24).Padding(0, 8).Gap(5).Radius(5).AlignItems(ui.Center).Shrink(0).
+			b := ui.ButtonBase().Key("note:delete").Style(style.Height(24), style.Padding(0, 8), style.Gap(5), style.Radius(5), style.Align(style.Center), style.NoShrink(true)).
 				Label(locales.ReviewDeleteComment())
-			fg := p.muted
-			if b.Hovered() {
-				b.Background(p.removed.Alpha(0.12))
-				fg = p.removed
-			}
-			b.Transition(hoverFade)
+			fg := style.Of(style.TextColor(p.muted), style.GroupHover(style.TextColor(p.removed)))
+			b.Style(style.Hover(style.Background(p.removed.Alpha(0.12))), hoverFade).Group()
 			b.Children(func() {
-				ui.Icon(c, iconTrash).FontSize(12).TextColor(fg)
-				ui.Text(c, locales.ButtonDelete()).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+				ui.Icon(iconTrash).Style(style.FontSize(12), fg)
+				ui.Text(locales.ButtonDelete()).Style(style.FontSize(12), style.FontWeight(500), fg, style.SingleLine(true))
 			})
-			if b.Clicked() {
+			b.OnClick(func() {
 				a.post(func() { a.deleteNote(n); a.focusColumn() })
-			}
+			})
 		}
-		ui.Text(c, locales.ReviewSaveHint(keyText("CmdOrCtrl+Enter"))).FontSize(11).TextColor(p.faint).SingleLine().
-			Shrink(1).MinWidth(0)
-		ui.Spacer(c)
-		if a.noteButton(c, locales.ButtonCancel(), false, false) {
-			a.post(a.endDraft)
-		}
+		ui.Text(locales.ReviewSaveHint(keyText("CmdOrCtrl+Enter"))).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+		ui.Spacer()
+		a.noteButton(locales.ButtonCancel(), false, false, func() { a.post(a.endDraft) })
 		label := locales.ReviewComment()
 		if kept {
 			label = locales.ButtonSave()
 		} else if n.context && strings.TrimSpace(r.text) == "" {
 			label = locales.AgentContextAdd()
 		}
-		if a.noteButton(c, label, true, empty) {
-			a.post(a.saveDraft)
-		}
+		a.noteButton(label, true, empty, func() { a.post(a.saveDraft) })
 	})
 }
 
 // noteQuote shows the lines an outdated note was written on, w wide,
 // each colored as the diff had it.
-func (a *app) noteQuote(c *ui.Context, n *reviewNote, lines []string, w float32) {
+func (a *app) noteQuote(n *reviewNote, lines []string, w float32) {
 	p, f := a.pal, a.font
 	lineH := a.quoteLineH()
-	ui.Column(c).Width(w).Height(a.quoteH(len(lines))).Padding(noteQuotePad, 8).Radius(5).Shrink(0).Clip().
-		Background(p.text.Alpha(0.045)).Margin(0, 0, noteQuoteGap, 0).Tooltip(locales.ReviewQuoteTip()).
+	ui.Column().Style(style.Width(w), style.Height(a.quoteH(len(lines))), style.Padding(noteQuotePad, 8), style.Radius(5), style.NoShrink(true), style.Overflow(style.Clip), style.Background(p.text.Alpha(0.045)), style.Margin(0, 0, noteQuoteGap, 0)).Tooltip(locales.ReviewQuoteTip()).
 		Children(func() {
 			for _, l := range lines {
 				col := p.muted
@@ -1250,7 +1247,7 @@ func (a *app) noteQuote(c *ui.Context, n *reviewNote, lines []string, w float32)
 					}
 				}
 				shown, _ := expandTabs(l)
-				ui.Text(c, shown).Font(f.family).FontSize(f.size - 1).Height(lineH).SingleLine().TextColor(col).Shrink(0)
+				ui.Text(shown).Style(style.Font(f.family), style.FontSize(f.size-1), style.Height(lineH), style.SingleLine(true), style.TextColor(col), style.NoShrink(true))
 			}
 		})
 }
@@ -1264,11 +1261,9 @@ func (a *app) typingNote() bool {
 
 // noteCardBox is the card of a note, at (x, y) w wide and h tall: raised
 // a little off the lines around it, with the palette's small lift.
-func (a *app) noteCardBox(c *ui.Context, key string, x, y, w, h float32) ui.Element {
+func (a *app) noteCardBox(key string, x, y, w, h float32) ui.Element {
 	p := a.pal
-	return ui.Column(c.Key(key)).Absolute().Left(x).Top(y).Width(w).Height(h).Radius(8).Clip().
-		Background(p.surface).Border(1, p.border).Padding(0, notePadX, 0, notePadX+noteStripe).Justify(ui.Center).
-		Shadow(0, 1, 3, 0, p.liftShadow())
+	return ui.Column().Key(key).Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(w), style.Height(h), style.Radius(8), style.Overflow(style.Clip), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Padding(0, notePadX, 0, notePadX+noteStripe), style.Justify(style.Center), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: p.liftShadow()}))
 }
 
 // noteGeometry is where the card of a note goes in a diff laid out as l:
@@ -1337,8 +1332,8 @@ const lineCommentSize = 18
 // lineCommentButton is the button by row i of a diff, at (x, y), which
 // comments on its line, or on the rows chosen with it, and the room it
 // takes.
-func (a *app) lineCommentButton(c *ui.Context, v *diffView, i int, x, y float32) ui.Rect {
-	a.reviewLineButton(c, x, y, locales.ReviewAddComment(), func() {
+func (a *app) lineCommentButton(v *diffView, i int, x, y float32) ui.Rect {
+	a.reviewLineButton(x, y, locales.ReviewAddComment(), func() {
 		if i >= len(v.rows) || v.rows[i].kind != rowLine {
 			return
 		}
@@ -1353,26 +1348,17 @@ func (a *app) lineCommentButton(c *ui.Context, v *diffView, i int, x, y float32)
 }
 
 // reviewLineButton is shared by source files and diffs.
-func (a *app) reviewLineButton(c *ui.Context, x, y float32, label string, action func()) {
+func (a *app) reviewLineButton(x, y float32, label string, action func()) {
 	p := a.pal
-	ui.Box(c.Key("line-comment")).Absolute().Left(x).Top(y).Children(func() {
-		b := ui.ButtonBase(c).Size(lineCommentSize, lineCommentSize).Radius(4).Justify(ui.Center).AlignItems(ui.Center).
+	ui.Box().Key("line-comment").Style(style.Position(style.Absolute), style.Left(x), style.Top(y)).Children(func() {
+		b := ui.ButtonBase().Style(style.Width(lineCommentSize), style.Height(lineCommentSize)).Style(style.Radius(4), style.Justify(style.Center), style.Align(style.Center)).
 			Label(label).Tooltip(label)
-		switch {
-		case b.Pressed():
-			b.Background(p.fillPressed)
-		case b.Hovered():
-			b.Background(p.fillHover)
-		default:
-			b.Background(p.fill)
-		}
-		b.Transition(hoverFade)
+		b.Style(style.Background(p.fill), style.Hover(style.Background(p.fillHover)), style.Pressed(style.Background(p.fillPressed)), hoverFade)
 		pressPose(b)
-		b.Children(func() { ui.Icon(c, iconPlus).FontSize(12).TextColor(p.fillText) })
-		if !b.Clicked() {
-			return
-		}
-		a.post(action)
+		b.Children(func() {
+			ui.Icon(iconPlus).Style(style.FontSize(12), style.TextColor(p.fillText))
+		})
+		b.OnClick(func() { a.post(action) })
 	})
 }
 
@@ -1476,7 +1462,12 @@ const maxNoteBoxW = 760
 
 // reviewBoxView is the box under the lines of an editor a note is being
 // written on, and over the hints of its notes, buttons that edit them.
-func (a *app) reviewBoxView(c *ui.Context, d *editor) {
+func (a *app) reviewBoxView(d *editor) {
+	live(func() { a.reviewBox(d) })
+}
+
+// reviewBox is the box of reviewBoxView, as the frame shows it.
+func (a *app) reviewBox(d *editor) {
 	r := &a.review
 	if len(r.notes) == 0 && r.draft == nil {
 		return
@@ -1484,7 +1475,7 @@ func (a *app) reviewBoxView(c *ui.Context, d *editor) {
 	snap := d.buf.Snapshot()
 	count := snap.LineCount()
 	g := a.geometry(d, count)
-	view := d.hscroll.Bounds(c)
+	view := d.hscroll.Bounds()
 	if g.lines == nil {
 		first, last := a.linesInView(g, d.vscroll.Y, view.H)
 		for _, h := range a.editorHints(d, snap, a.notedLines(d), first, last) {
@@ -1494,15 +1485,13 @@ func (a *app) reviewBoxView(c *ui.Context, d *editor) {
 				continue
 			}
 			tip := locales.ReviewEditTip(noteHint(h.n))
-			b := ui.ButtonBase(c.Key(fmt.Sprintf("hint:%p", h.n))).Absolute().Left(x-4).Top(y+2).Size(h.w+8, a.font.lineH-4).
-				Radius(4).Label(locales.ReviewEditComment()).Tooltip(tip)
-			if b.Hovered() {
-				b.Background(a.pal.accent.Alpha(0.12))
-			}
-			if b.Clicked() {
+			b := ui.ButtonBase().Key(fmt.Sprintf("hint:%p", h.n)).Style(style.Position(style.Absolute), style.Left(x-4), style.Top(y+2), style.Radius(4)).Style(style.Width(h.w+8), style.Height(a.font.lineH-4)).
+				Label(locales.ReviewEditComment()).Tooltip(tip)
+			b.Style(style.Hover(style.Background(a.pal.accent.Alpha(0.12))))
+			b.OnClick(func() {
 				n := h.n
 				a.post(func() { a.editNote(n, d) })
-			}
+			})
 		}
 	}
 	n := r.draft
@@ -1515,58 +1504,46 @@ func (a *app) reviewBoxView(c *ui.Context, d *editor) {
 	y := editorPadY + g.top(min(n.to, count)) - d.vscroll.Y
 	// It stays in view, as its lines scroll away.
 	y = clamp(y+2, 0, max(0, view.H-h))
-	box := a.floating(c, a.noteCardBox(c, "review-box", left, y, w, h), false).Transition(popIn).Label(locales.ReviewCommentLabel())
-	box.Children(func() { a.noteCard(c, n, d, noteTextW(w)) })
+	box := a.floating(a.noteCardBox("review-box", left, y, w, h), false).Style(popIn).Label(locales.ReviewCommentLabel())
+	box.Children(func() { a.noteCard(n, d, noteTextW(w)) })
 }
 
 // reviewSendButton is the button of a diff's breadcrumbs that sends the
 // notes to the terminal, with their count, and its menu the rest of
 // what is done with them; none while there are none.
-func (a *app) reviewSendButton(c *ui.Context) {
+func (a *app) reviewSendButton() {
 	k := len(a.review.notes)
 	if k == 0 {
 		return
 	}
 	p := a.pal
 	tip := a.reviewLabel(locales.ReviewSendTip(k), locales.ReviewSendTipItems(k))
-	b := ui.ButtonBase(c.Key("review-send")).Height(crumbsH-6).Padding(0, 8).Gap(5).Radius(5).Shrink(0).
-		AlignItems(ui.Center).Label(tip).Tooltip(tip).Margin(0, 6, 0, 0)
-	switch {
-	case b.Pressed():
-		b.Background(p.fillPressed)
-	case b.Hovered():
-		b.Background(p.fillHover)
-	default:
-		b.Background(p.fill)
-	}
-	b.Transition(hoverFade)
+	b := ui.ButtonBase().Key("review-send").Style(style.Height(crumbsH-6), style.Padding(0, 8), style.Gap(5), style.Radius(5), style.NoShrink(true), style.Align(style.Center), style.Margin(0, 6, 0, 0)).Label(tip).Tooltip(tip)
+	b.Style(style.Background(p.fill), style.Hover(style.Background(p.fillHover)), style.Pressed(style.Background(p.fillPressed)), hoverFade)
 	pressPose(b)
 	b.Children(func() {
-		ui.Icon(c, iconSend).FontSize(12).TextColor(p.fillText)
-		ui.Text(c, a.reviewLabel(locales.ReviewSendButton(k), locales.ReviewSendButtonItems(k))).FontSize(11.5).FontWeight(600).TextColor(p.fillText).SingleLine()
+		ui.Icon(iconSend).Style(style.FontSize(12), style.TextColor(p.fillText))
+		ui.Text(a.reviewLabel(locales.ReviewSendButton(k), locales.ReviewSendButtonItems(k))).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.fillText), style.SingleLine(true))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.post(a.sendReview)
-	}
+	})
 }
 
 // reviewStatus is the part of the status bar that counts the notes, with
 // their menu.
-func (a *app) reviewStatus(c *ui.Context, text func(string) ui.Element) {
+func (a *app) reviewStatus(text func(string) ui.Element) {
 	k := len(a.review.notes)
 	if k == 0 {
 		return
 	}
 	p := a.pal
 	tip := a.reviewLabel(locales.ReviewStatusTip(k), locales.ReviewStatusTipItems(k))
-	b := ui.ButtonBase(c.Key("status:review")).Height(statusBarH-6).Padding(0, 6).Gap(5).Radius(4).
-		AlignItems(ui.Center).Label(tip).Tooltip(tip)
-	if b.Hovered() {
-		b.Background(p.hover)
-	}
-	b.Transition(hoverFade)
+	b := ui.ButtonBase().Key("status:review").Style(style.Height(statusBarH-6), style.Padding(0, 6), style.Gap(5), style.Radius(4), style.Align(style.Center)).Label(tip).Tooltip(tip)
+	b.Style(style.Hover(style.Background(p.hover)))
+	b.Style(hoverFade)
 	b.Children(func() {
-		ui.Icon(c, iconComment).FontSize(12).TextColor(p.statusFg)
+		ui.Icon(iconComment).Style(style.FontSize(12), style.TextColor(p.statusFg))
 		text(fmt.Sprint(k))
 	})
 	b.Menu(a.reviewMenu)

@@ -31,9 +31,9 @@ func TestExplorerChoosesNoneBelowTheFiles(t *testing.T) {
 	if chosen() != hs.path("main.go") {
 		t.Fatalf("chosen %q", chosen())
 	}
-	tt.Move(below())
+	tt.MoveTo(ptOf(below()))
 	hs.settle()
-	tt.ClickAt(below())
+	tt.ClickAt(ptOf(below()))
 	hs.settle()
 	if got := chosen(); got != "" {
 		t.Fatalf("chosen %q after a click below the files", got)
@@ -49,7 +49,7 @@ func TestExplorerChoosesNoneBelowTheFiles(t *testing.T) {
 	}
 	hs.settle()
 	r, _ := tt.Find("web")
-	tt.RightClickAt(r.X-24, r.Y+r.H/2)
+	tt.RightClickAt(ui.Point{X: r.X - 24, Y: r.Y + r.H/2})
 	hs.settle()
 	if m := tt.Menu(); len(m) != 0 {
 		t.Errorf("menu beside a row: %q", m)
@@ -75,9 +75,9 @@ func TestExplorerChoosesNoneBelowTheFiles(t *testing.T) {
 		t.Fatalf("chosen %q", chosen())
 	}
 	last, _ = tt.Find(filepath.Base(a.files.Item(a.files.Rows() - 1)))
-	tt.Move(below())
+	tt.MoveTo(ptOf(below()))
 	hs.settle()
-	tt.RightClickAt(below())
+	tt.RightClickAt(ptOf(below()))
 	hs.settle()
 	if err := tt.ChooseMenuItem("New Folder…"); err != nil {
 		t.Fatalf("%v: %q", err, tt.Menu())

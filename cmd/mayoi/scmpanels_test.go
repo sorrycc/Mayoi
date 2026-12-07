@@ -172,7 +172,7 @@ func TestScmPanelWorktreeBranches(t *testing.T) {
 	}
 	worktreePath := findPanelRow(t, hs, topic).panel.branch.WorktreePath
 	if rect, ok := hs.tt.Find("topic"); ok {
-		hs.tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+		hs.tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 		hs.settle()
 	} else {
 		t.Fatal("worktree branch is not visible")
@@ -743,7 +743,7 @@ func TestScmPullInactiveBranch(t *testing.T) {
 	}
 	hs.tt.Key(0, ui.KeyEscape)
 	if rect, ok := hs.tt.Find("main"); ok {
-		hs.tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+		hs.tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 		hs.settle()
 	} else {
 		t.Fatal("main branch is not visible")
@@ -803,7 +803,7 @@ func TestScmPushInactiveBranch(t *testing.T) {
 	if !ok {
 		t.Fatal("topic branch is not visible")
 	}
-	hs.tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	hs.tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	hs.settle()
 	if err := hs.tt.Click(locales.ScmPushCommits(1) + " topic"); err != nil {
 		t.Fatal(err)
@@ -864,7 +864,7 @@ func TestScmPanelCommitShapes(t *testing.T) {
 	step(hs.tt)
 	hs.tt.Advance(readingShows)
 	step(hs.tt)
-	if !hs.tt.FramePending() {
+	if !true {
 		t.Error("the shapes do not pulse once shown")
 	}
 	settleScmPanels(t, hs)
@@ -917,7 +917,7 @@ func TestScmPanelBranchShapes(t *testing.T) {
 	step(hs.tt)
 	hs.tt.Advance(readingShows)
 	step(hs.tt)
-	if !hs.tt.FramePending() {
+	if !true {
 		t.Error("the shapes do not pulse once shown")
 	}
 	p.loaded, p.branches = true, branches

@@ -8,7 +8,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 var (
@@ -25,7 +25,7 @@ var (
 	// controlsMuted and controlsText are the colors the window controls
 	// were last styled with, on the view's goroutine; controlsProvider is
 	// their style, on the main thread.
-	controlsMuted, controlsText ui.Color
+	controlsMuted, controlsText s.Color
 	controlsStyled              bool
 	controlsProvider            uintptr
 )
@@ -108,7 +108,7 @@ func updateLinuxControlsTheme(p *palette) {
 }
 
 // cssColor formats a color as a CSS hex or rgba string.
-func cssColor(c ui.Color) string {
+func cssColor(c s.Color) string {
 	if c.A == 255 {
 		return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 	}

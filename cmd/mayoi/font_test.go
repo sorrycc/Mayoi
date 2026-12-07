@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/settings"
@@ -76,11 +77,14 @@ func TestTabsIndentTheCode(t *testing.T) {
 		p.TabSize = n
 		f := newCodeFont(p)
 		lines := []string{"\tcode", " \tcode", "\t\tcode"}
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).AlignItems(ui.Start).Children(func() {
+		tt := ui.NewTester(func() {
+			ui.Column().Style(style.Align(style.Start)).Children(func() {
 				for i, s := range lines {
-					ui.Text(c, s).Font(f.family).FontSize(f.size).FontWeight(f.weight).
-						TabSize(float32(f.tabSize)).SingleLine().Label(strconv.Itoa(i))
+					// TODO(mygo 1.0): .Font(f.family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .FontSize(f.size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .FontWeight(f.weight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontWeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TabSize(float32(f.tabSize)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TabSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(s).Style(style.Font(f.family), style.FontSize(f.size), style.FontWeight(style.Weight(f.weight)), style.TabSize(float32(f.tabSize)), style.SingleLine(true)).Label(strconv.Itoa(i))
 				}
 			})
 		}, 800, 200)

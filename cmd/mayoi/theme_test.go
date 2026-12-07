@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 
 	"mayoi/internal/highlight"
 )
@@ -264,7 +264,7 @@ func TestClaudeTheme(t *testing.T) {
 		if !p.mono {
 			t.Errorf("Claude %s does not draw icons in its own colors", name)
 		}
-		for what, c := range map[string]ui.Color{"danger": p.danger, "removed": p.removed, "keyword": p.syntax[highlight.Keyword]} {
+		for what, c := range map[string]s.Color{"danger": p.danger, "removed": p.removed, "keyword": p.syntax[highlight.Keyword]} {
 			if d := hueApart(c, p.accent); d < 20 {
 				t.Errorf("Claude %s: %s is %.0f° from the accent", name, what, d)
 			}
@@ -387,8 +387,8 @@ func TestClaudeSpinner(t *testing.T) {
 }
 
 // hueApart is how far apart the hues of two colors are, in degrees.
-func hueApart(x, y ui.Color) float64 {
-	hue := func(c ui.Color) float64 {
+func hueApart(x, y s.Color) float64 {
+	hue := func(c s.Color) float64 {
 		r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 		hi, lo := math.Max(r, math.Max(g, b)), math.Min(r, math.Min(g, b))
 		d := hi - lo
@@ -632,7 +632,7 @@ func TestButtonContrast(t *testing.T) {
 	for name, p := range pals {
 		for _, pair := range []struct {
 			what     string
-			fg, back ui.Color
+			fg, back s.Color
 			least    float64
 		}{
 			{"fill", p.fillText, p.fill, 4.5},
@@ -657,8 +657,8 @@ func TestStatusTextContrast(t *testing.T) {
 		"cursor light": cursorLightPal, "cursor dark": cursorDarkPal, "purple gold": purpleGoldPal,
 		"jack-o'-lantern": pumpkinPal, "witch's brew": witchsBrewPal, "blood moon": bloodMoonPal, "gta vi": gtaVIPal}
 	for name, p := range pals {
-		for what, fg := range map[string]ui.Color{"modified": p.modifiedFg, "added": p.addedFg, "removed": p.removedFg, "danger": p.dangerFg} {
-			for _, back := range []ui.Color{p.chrome, p.editor, p.panel} {
+		for what, fg := range map[string]s.Color{"modified": p.modifiedFg, "added": p.addedFg, "removed": p.removedFg, "danger": p.dangerFg} {
+			for _, back := range []s.Color{p.chrome, p.editor, p.panel} {
 				if r := contrast(fg, back); r < 4.5 {
 					t.Errorf("%s: %s reads at %.2f:1", name, what, r)
 				}

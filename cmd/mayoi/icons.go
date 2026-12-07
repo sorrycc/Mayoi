@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/agents"
@@ -141,7 +142,7 @@ var (
 
 // fileIcon returns the icon of a file and its color, by its name or path:
 // the icon theme's, in its own colors, or else Mayoi's.
-func fileIcon(p *palette, name string) (*ui.SVG, ui.Color) {
+func fileIcon(p *palette, name string) (*ui.SVG, style.Color) {
 	if s := themeFileIcon(p, name); s != nil {
 		return s, p.text
 	}
@@ -209,7 +210,7 @@ func fileIcon(p *palette, name string) (*ui.SVG, ui.Color) {
 
 // folderIcon returns the icon of a folder, open or not, and its color, by
 // its name or path: the icon theme's, in its own colors, or else Mayoi's.
-func folderIcon(p *palette, name string, open bool) (*ui.SVG, ui.Color) {
+func folderIcon(p *palette, name string, open bool) (*ui.SVG, style.Color) {
 	if s := themeFolderIcon(p, name, open); s != nil {
 		return s, p.text
 	}
@@ -230,7 +231,7 @@ var (
 // the other icons are, a whole SVG, or one of the app's it names, or
 // iconAgent in the color of quiet text for one with none, or whose mark
 // does not parse.
-func agentIcon(p *palette, h agents.Harness) (*ui.SVG, ui.Color) {
+func agentIcon(p *palette, h agents.Harness) (*ui.SVG, style.Color) {
 	ag := h.Agent()
 	k := [2]string{string(h), ag.Icon}
 	agentIconsMu.Lock()
@@ -271,14 +272,14 @@ func parseAgentIcon(mark string) *ui.SVG {
 // langColor is the color of a language's icon, as it is in a dark
 // window and in a light one. A mono palette has a shade of its own for
 // it, as bright as the dark one.
-func langColor(p *palette, dark, light string) ui.Color {
+func langColor(p *palette, dark, light string) style.Color {
 	if p.mono {
-		c := ui.Hex(dark)
+		c := style.Hex(dark)
 		luma := (0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)) / 255
 		return p.muted.Mix(p.accent, luma)
 	}
 	if p.dark {
-		return ui.Hex(dark)
+		return style.Hex(dark)
 	}
-	return ui.Hex(light)
+	return style.Hex(light)
 }

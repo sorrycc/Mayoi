@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/git"
 	"mayoi/locales"
@@ -60,7 +61,8 @@ func (a *app) repositoryChangeRows(contexts []*gitContext) []repositoryChangeRow
 	return rows
 }
 
-func (a *app) scmView(c *ui.Context) {
+func (a *app) scmView() {
+	c := ui.Current()
 	contexts := a.rootRepositoryList()
 	if contexts[0].git.repo == nil && len(contexts) > 1 {
 		// The folder is not a work tree; those under it are (#17).
@@ -68,46 +70,45 @@ func (a *app) scmView(c *ui.Context) {
 	}
 	if len(contexts) == 1 {
 		contexts[0].scm.section = scmFull
-		contexts[0].scmView(c)
+		contexts[0].scmView()
 		return
 	}
 	ctx := a.repository()
 	ctx.scm.section = scmHistory
-	body := ui.Column(c.Key("repositories")).Grow(1).MinHeight(0)
+	body := ui.Column().Key("repositories").Style(s.Grow(1), s.MinHeight(0))
 	body.Children(func() {
 		height := body.Bounds().H
 		if height <= 0 {
-			_, height = c.Size()
+			height = c.Size().Get().Height
 			height = max(height-100, 1)
 		}
 		ratio := a.window.ScmChangesRatio
 		// Keep both panes reachable when a saved layout opens in a smaller window.
 		minimum := min(float32(100), height/3)
-		changes := ui.Column(c.Key("repository-changes-pane")).Shrink(0).MinHeight(0)
+		changes := ui.Column().Key("repository-changes-pane").Style(s.NoShrink(true), s.MinHeight(0))
 		if ratio > 0 {
-			changes.Height(clamp(height*ratio, minimum, height-minimum))
+			changes.Style(s.Height(clamp(height*ratio, minimum, height-minimum)))
 		} else {
 			// Until dragged, fit the list's content, leaving at least half
 			// the sidebar to history when most repositories are clean.
-			changes.MaxHeight(height / 2)
+			changes.Style(s.MaxHeight(height / 2))
 		}
 		changes.Children(func() {
-			ui.Text(c, strings.ToUpper(locales.GroupChanges())).FontSize(11).FontWeight(600).
-				LetterSpacing(0.4).TextColor(a.pal.muted).Height(24).Padding(4, 10).Shrink(0)
-			a.repositoryChanges(c, contexts)
+			ui.Text(strings.ToUpper(locales.GroupChanges())).Style(s.FontSize(11), s.FontWeight(600), s.LetterSpacing(0.4), s.TextColor(a.pal.muted), s.Height(24), s.Padding(4, 10), s.NoShrink(true))
+			a.repositoryChanges(contexts)
 		})
-		ui.Column(c.Key("history:"+ctx.git.repo.Root)).Height(0).Grow(1).MinHeight(0).
-			BorderWidth(1, 0, 0, 0).BorderColor(a.pal.border).Children(func() {
-			ctx.scmList(c)
+		ui.Column().Key("history:"+ctx.git.repo.Root).Style(s.Height(0), s.Grow(1), s.MinHeight(0), s.BorderColor(a.pal.border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+			ctx.scmList()
 			// This sits on the history's top edge and does not move with either list.
-			a.splitter(c, edgeTop, func(delta float32) {
+			a.splitter(edgeTop, func(delta float32) {
 				a.window.ScmChangesRatio = clamp((changes.Bounds().H+delta)/height, minimum/height, 1-minimum/height)
 			}).Label(locales.ScmResizeChanges())
 		})
 	})
 }
 
-func (a *app) repositoryChanges(c *ui.Context, contexts []*gitContext) {
+func (a *app) repositoryChanges(contexts []*gitContext) {
+	c := ui.Current()
 	rows := a.repositoryChangeRows(contexts)
 	state := &a.repositories
 	if state.cursor != "" {
@@ -121,78 +122,122 @@ func (a *app) repositoryChanges(c *ui.Context, contexts []*gitContext) {
 		state.cursor = ""
 	}
 	state.changes.Selected = &state.row
-	state.changes.Key = func(i int) any {
-		if i < 0 || i >= len(rows) {
-			return i
+	sel := ui.NewSignal("")
+	ui.Effect(func() {
+		tick()
+		want := ""
+		if state.row >= 0 && state.row < len(rows) {
+			want = rows[state.row].key
 		}
-		return rows[i].key
-	}
-	state.changes.Header = func(i int) bool { return i >= 0 && i < len(rows) && rows[i].kind == repositoryHeader }
-	state.changes.Label = func(i int) string {
-		if i < 0 || i >= len(rows) {
-			return ""
+		if want != sel.Peek() {
+			sel.Set(want)
 		}
-		r := rows[i]
-		if r.kind == repositoryEntry {
-			row := r.repo.scmRows()[r.at]
-			if row.header {
-				return groupName(row.group)
+	})
+	ui.Watch(sel.Get, func(key, _ string) {
+		for i, r := range rows {
+			if r.key == key {
+				if state.row != i {
+					state.row = i
+					requestFrame()
+				}
+				return
 			}
-			if row.dir != "" {
-				return row.name
-			}
-			return filepath.Base(row.e.Path)
 		}
-		return r.repo.label()
-	}
+	})
 	base := c.Theme()
 	quiet := *base
 	quiet.Accent, quiet.AccentText, quiet.SurfaceHover = a.pal.chrome, a.pal.text, a.pal.hover
 	c.SetTheme(&quiet)
 	headers := make(map[int]ui.Rect)
 	entries := make(map[int]ui.Rect)
-	out := ui.List(c.Key("repository-changes"), &state.changes, len(rows), func(i int) {
-		theme := c.Theme()
-		c.SetTheme(base)
-		defer c.SetTheme(theme)
-		r := rows[i]
-		switch r.kind {
-		case repositoryHeader:
-			head := ui.Box(c).FillWidth().Height(repositoryHeaderHeight).Children(func() { r.repo.repositoryHeader(c) })
-			headers[i] = head.Bounds()
-		case repositoryCommit:
-			r.repo.scmActivity(c)
-			r.repo.scmCommitControls(c)
-		case repositoryClean:
-			ui.Text(c, locales.DiffNoChanges()).FontSize(12).TextColor(a.pal.muted).Padding(4, 14, 12, 14)
-		case repositoryEntry:
-			var rowAction func()
-			row := r.repo.scmRows()[r.at]
-			box := ui.Box(c).FillWidth().Height(scmRowHeight).Padding(0, 6).Children(func() {
-				switch {
-				case row.header:
-					r.repo.scmHeader(c, row, &rowAction)
-				case row.dir != "":
-					r.repo.scmFolder(c, row, &rowAction)
-				default:
-					r.repo.scmFile(c, row, &rowAction)
+	items := follow(func() []string {
+		tick()
+		out := make([]string, len(rows))
+		for i, r := range rows {
+			out[i] = r.key
+		}
+		return out
+	})
+	out := ui.List(items, func(key string) string { return key }, func(key string, _ ui.ListRow) {
+		live(func() {
+			i := -1
+			for j, r := range rows {
+				if r.key == key {
+					i = j
+					break
 				}
-			})
-			entries[i] = box.Bounds()
-			if row.header {
-				headers[i] = box.Bounds()
 			}
-			if rowAction != nil {
-				a.post(func() {
-					state.row = i
-					state.cursor = r.key
-					rowAction()
+			if i < 0 {
+				return
+			}
+			theme := c.Theme()
+			c.SetTheme(base)
+			defer c.SetTheme(theme)
+			r := rows[i]
+			switch r.kind {
+			case repositoryHeader:
+				head := ui.Box().Style(s.Width(s.Fill), s.Height(repositoryHeaderHeight)).Children(func() { r.repo.repositoryHeader() })
+				headers[i] = head.Bounds()
+			case repositoryCommit:
+				r.repo.scmActivity()
+				r.repo.scmCommitControls()
+			case repositoryClean:
+				ui.Text(locales.DiffNoChanges()).Style(s.FontSize(12), s.TextColor(a.pal.muted), s.Padding(4, 14, 12, 14))
+			case repositoryEntry:
+				var rowAction func()
+				row := r.repo.scmRows()[r.at]
+				box := ui.Box().Style(s.Width(s.Fill), s.Height(scmRowHeight), s.Padding(0, 6)).Children(func() {
+					switch {
+					case row.header:
+						r.repo.scmHeader(row, &rowAction)
+					case row.dir != "":
+						r.repo.scmFolder(row, &rowAction)
+					default:
+						r.repo.scmFile(row, &rowAction)
+					}
 				})
+				entries[i] = box.Bounds()
+				if row.header {
+					headers[i] = box.Bounds()
+				}
+				if rowAction != nil {
+					a.post(func() {
+						state.row = i
+						state.cursor = r.key
+						rowAction()
+					})
+				}
+			}
+		})
+	}).Select(sel).Header(func(key string) bool {
+		for _, r := range rows {
+			if r.key == key {
+				return r.kind == repositoryHeader
 			}
 		}
-	}).Grow(1).MinHeight(0)
+		return false
+	}).RowLabel(func(key string) string {
+		for _, r := range rows {
+			if r.key == key {
+				if r.kind == repositoryEntry {
+					row := r.repo.scmRows()[r.at]
+					if row.header {
+						return groupName(row.group)
+					}
+					if row.dir != "" {
+						return row.name
+					}
+					return filepath.Base(row.e.Path)
+				}
+				return r.repo.label()
+			}
+		}
+		return ""
+	})
+	out.Key("repository-changes").Style(s.Grow(1), s.MinHeight(0))
+	state.changes.bind(out, out.Element)
 	c.SetTheme(base)
-	a.repositoryGroupHeader(c, out, rows, headers)
+	a.repositoryGroupHeader(out.Element, rows, headers)
 	if state.row < 0 || state.row >= len(rows) {
 		return
 	}
@@ -214,20 +259,27 @@ func (a *app) repositoryChanges(c *ui.Context, contexts []*gitContext) {
 		}
 		state.changes.ScrollIntoView(i)
 	}
-	if out.Changed() && r.at >= 0 && r.repo.scmRows()[r.at].file() {
-		if box := entries[state.row]; box.H > 0 && box.Y < out.Bounds().Y+repositoryHeaderHeight+scmRowHeight {
-			reveal(state.row)
-		}
-	}
-	out.HandleInput(func(ev ui.InputEvent) bool { return r.repo.scmInput(ev, r.repo.scmRows()) })
-	r.repo.scmListInput(out, r.repo.scmRows(), func(at int) {
-		for i, row := range rows {
-			if row.repo.git == r.repo.git && row.kind == repositoryEntry && row.at == at {
-				state.row = i
-				reveal(i)
-				break
+	ui.Watch(sel.Get, func(_, _ string) {
+		if state.row >= 0 && state.row < len(rows) && rows[state.row].kind == repositoryEntry && r.at >= 0 && r.repo.scmRows()[r.at].file() {
+			if box := entries[state.row]; box.H > 0 && box.Y < out.Bounds().Y+repositoryHeaderHeight+scmRowHeight {
+				reveal(state.row)
 			}
 		}
+	})
+	out.OnInput(func(ev ui.InputEvent) bool {
+		if r.repo.scmListKey(ev, r.repo.scmRows(), func(at int) {
+			for i, row := range rows {
+				if row.repo.git == r.repo.git && row.kind == repositoryEntry && row.at == at {
+					state.row = i
+					reveal(i)
+					break
+				}
+			}
+		}) {
+			requestFrame()
+			return true
+		}
+		return r.repo.scmInput(ev, r.repo.scmRows())
 	})
 	if at := r.repo.scm.row; at != r.at {
 		// Select All can choose the first file without asking to scroll. Mirror
@@ -244,7 +296,7 @@ func (a *app) repositoryChanges(c *ui.Context, contexts []*gitContext) {
 // The list pins repositories. A second, clipped layer pins the current change
 // group beneath its repository, until the next group or repository pushes it
 // away. It reuses the group's controls and repository-bound command context.
-func (a *app) repositoryGroupHeader(c *ui.Context, list ui.Element, rows []repositoryChangeRow, headers map[int]ui.Rect) {
+func (a *app) repositoryGroupHeader(list ui.Element, rows []repositoryChangeRow, headers map[int]ui.Rect) {
 	first, _ := a.repositories.changes.Visible()
 	viewport := list.Bounds()
 	if first < 0 || first >= len(rows) || viewport.H <= 0 {
@@ -284,11 +336,11 @@ func (a *app) repositoryGroupHeader(c *ui.Context, list ui.Element, rows []repos
 	r := rows[group]
 	row := r.repo.scmRows()[r.at]
 	list.Children(func() {
-		ui.Box(c.Key("pinned-group:" + r.key)).Absolute().Top(repositoryHeaderHeight).Left(0).Right(0).Height(scmRowHeight).Clip().
+		ui.Box().Key("pinned-group:"+r.key).Style(s.Position(s.Absolute), s.Top(repositoryHeaderHeight), s.Left(0), s.Right(0), s.Height(scmRowHeight), s.Overflow(s.Clip)).
 			Role(ui.RoleGroup).Label(r.repo.label() + " · " + groupName(row.group)).Children(func() {
 			var action func()
-			ui.Box(c).Absolute().Top(offset).Left(0).Right(0).Height(scmRowHeight).Padding(0, 6).Children(func() {
-				r.repo.scmHeader(c, row, &action)
+			ui.Box().Style(s.Position(s.Absolute), s.Top(offset), s.Left(0), s.Right(0), s.Height(scmRowHeight), s.Padding(0, 6)).Children(func() {
+				r.repo.scmHeader(row, &action)
 			})
 			if action != nil {
 				a.post(action)
@@ -299,59 +351,60 @@ func (a *app) repositoryGroupHeader(c *ui.Context, list ui.Element, rows []repos
 
 // Clicking the name or background toggles changes and selects history. The
 // arrow and other controls keep their own actions without a second row click.
-func (a *gitContext) repositoryHeader(c *ui.Context) {
+func (a *gitContext) repositoryHeader() {
 	p := a.app.pal
 	root := a.git.repo.Root
 	name := a.label()
 	selected := a.app.repositories.selected == root
-	head := ui.Row(c.Key("repository-header")).FillWidth().Height(repositoryHeaderHeight).Padding(0, 6).Gap(2).
-		AlignItems(ui.Center).Background(p.chrome)
+	head := ui.Row().Key("repository-header").Style(s.Width(s.Fill), s.Height(repositoryHeaderHeight), s.Padding(0, 6), s.Gap(2), s.Align(s.Center), s.Background(p.chrome))
 	if selected {
-		head.Background(p.accent.Alpha(0.05).Over(p.chrome))
-	} else if head.Hovered() {
-		head.Background(p.hover)
+		head.Style(s.Background(p.accent.Alpha(0.05).Over(p.chrome)))
+	} else {
+		head.Style(s.Hover(s.Background(p.hover)))
 	}
-	head.Transition(hoverFade)
-	clicked := head.Clicked()
+	head.Style(hoverFade)
 	toggle := func() {
 		open := !a.changesExpanded()
 		a.expanded = &open
 	}
+	head.OnClick(func() {
+		toggle()
+		a.app.post(func() { a.app.selectRepository(root) })
+	})
 	width := head.Bounds().W
 	head.Children(func() {
 		if selected {
-			ui.Box(c.Key("selected-repository")).Absolute().Left(0).Top(5).Bottom(5).
-				Width(2).Radius(1).Background(p.accent)
+			ui.Box().Key("selected-repository").Style(s.Position(s.Absolute), s.Left(0), s.Top(5), s.Bottom(5), s.Width(2), s.Radius(1), s.Background(p.accent))
 		}
-		arrow := ui.ButtonBase(c.Key("expand")).Size(20, 24).Label(locales.ScmToggleRepository(name))
-		arrow.Children(func() { chevron(c, a.changesExpanded()).FontSize(12).TextColor(p.muted) })
-		if arrow.Clicked() {
+		arrow := ui.ButtonBase().Key("expand").Style(s.Width(20), s.Height(24)).Label(locales.ScmToggleRepository(name))
+		arrow.Children(func() {
+			chevron(a.changesExpanded()).Style(s.FontSize(12), s.TextColor(p.muted))
+		})
+		arrow.OnClick(func() {
 			toggle()
-		}
-		selectRepo := ui.ButtonBase(c.Key("select")).Height(24).Grow(1).Shrink(1).MinWidth(20).Gap(4).
-			AlignItems(ui.Center).Justify(ui.Start).Label(locales.ScmSelectRepository(name)).Tooltip(root)
+		})
+		selectRepo := ui.ButtonBase().Key("select").Style(s.Height(24), s.Grow(1), s.Shrink(1), s.MinWidth(20), s.Gap(4), s.Align(s.Center), s.Justify(s.Start)).Label(locales.ScmSelectRepository(name)).Tooltip(root)
 		selectRepo.Children(func() {
-			ui.Text(c, name).FontSize(12).FontWeight(600).TextColor(p.text).SingleLine().Shrink(1)
+			ui.Text(name).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(p.text), s.SingleLine(true), s.Shrink(1))
 			if dir := filepath.Dir(a.relativeRoot()); dir != "." && width >= 300 {
-				ui.Text(c, filepath.ToSlash(dir)).FontSize(10.5).TextColor(p.faint).SingleLine().Shrink(100)
+				ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(10.5), s.TextColor(p.faint), s.SingleLine(true), s.Shrink(100))
 			}
 		})
-		if selectRepo.Clicked() {
-			clicked = true
-		}
-		a.scmWorktreeButton(c, true)
-		a.scmBranchButton(c, true)
+		selectRepo.OnClick(func() {
+			toggle()
+			a.app.post(func() { a.app.selectRepository(root) })
+		})
+		a.scmWorktreeButton(true)
+		a.scmBranchButton(true)
 		// The menu keeps every remote action available in a narrow sidebar.
 		if width >= 360 {
-			a.scmActions(c)
+			a.scmActions()
 		}
-		ui.ButtonBase(c.Key("more")).Size(20, 24).Label(locales.ScmMoreActions()).
-			Children(func() { ui.Icon(c, iconMore).FontSize(13).TextColor(p.muted) }).Menu(a.scmMenu)
+		ui.ButtonBase().Key("more").Style(s.Width(20), s.Height(24)).Label(locales.ScmMoreActions()).
+			Children(func() {
+				ui.Icon(iconMore).Style(s.FontSize(13), s.TextColor(p.muted))
+			}).Menu(a.scmMenu)
 	})
-	if clicked {
-		toggle()
-		a.app.post(func() { a.app.selectRepository(root) })
-	}
 }
 
 func submoduleDescription(e git.Entry, staged bool) string {

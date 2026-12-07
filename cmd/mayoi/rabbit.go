@@ -1,6 +1,7 @@
 package main
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,9 +34,9 @@ var rabbitEars = [2][]string{
 }
 
 var (
-	rabbitFur  = ui.Hex("#eef2f0")
-	rabbitPink = ui.Hex("#f2a0ae")
-	rabbitEyes = ui.Hex("#d8323f")
+	rabbitFur  = s.Hex("#eef2f0")
+	rabbitPink = s.Hex("#f2a0ae")
+	rabbitEyes = s.Hex("#d8323f")
 )
 
 const rabbitCols, rabbitRows = 14, 12
@@ -46,7 +47,7 @@ func rabbitSize(cell float32) (w, h float32) {
 
 // drawRabbit paints the White Rabbit in r, centered, in cells of a width,
 // in a pose.
-func drawRabbit(_ *palette, pt *ui.Painter, r ui.Rect, cell float32, _ ui.Color, p mascotPose) {
+func drawRabbit(_ *palette, pt *ui.Painter, r ui.Rect, cell float32, _ s.Color, p mascotPose) {
 	x0, y0 := halloweenOrigin(r, rabbitCols, rabbitRows, cell, p)
 	ears := rabbitEars[p.step%2]
 	fillCells(pt, ears, 'w', rabbitFur, x0, y0, cell)

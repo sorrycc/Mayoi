@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,7 +19,7 @@ import (
 // and markdownEnd the end.
 type markdownSync struct {
 	// rows are the blocks' rows, as the last frame laid them out.
-	rows []ui.Handle
+	rows []ui.Element
 	// textY is the text's offset as the preview last followed it, or set
 	// it, and resync has the preview follow it again, as its rows moved.
 	textY  float32
@@ -169,7 +170,7 @@ func (m *markdownPreview) markdownGroup(i int) (first, last, next int) {
 
 // markdownRowY is where row i of the preview starts below the top of the
 // preview, as the last frame laid it out, and whether it did.
-func (a *app) markdownRowY(c *ui.Context, v *viewer, i int) (float32, bool) {
+func (a *app) markdownRowY(v *viewer, i int) (float32, bool) {
 	m := v.markdown
 	if i < 0 || i >= len(m.sync.rows) {
 		return 0, false
@@ -178,31 +179,31 @@ func (a *app) markdownRowY(c *ui.Context, v *viewer, i int) (float32, bool) {
 	if i < first || i > last {
 		return 0, false
 	}
-	r := m.sync.rows[i].Bounds(c)
+	r := m.sync.rows[i].Bounds()
 	if r.W == 0 && r.H == 0 {
 		return 0, false
 	}
-	return r.Y - v.pane.Bounds(c).Y, true
+	return r.Y - v.pane.Bounds().Y, true
 }
 
 // markdownExtent is where the blocks from first to last start below the
 // top of the preview, and how far they go, to where the next starts.
-func (a *app) markdownExtent(c *ui.Context, v *viewer, first, last int) (top, height float32, ok bool) {
-	top, ok = a.markdownRowY(c, v, first)
+func (a *app) markdownExtent(v *viewer, first, last int) (top, height float32, ok bool) {
+	top, ok = a.markdownRowY(v, first)
 	if !ok {
 		return 0, 0, false
 	}
-	if next, ok := a.markdownRowY(c, v, last+1); ok {
+	if next, ok := a.markdownRowY(v, last+1); ok {
 		return top, next - top, true
 	}
-	r := v.markdown.sync.rows[last].Bounds(c)
-	end, ok := a.markdownRowY(c, v, last)
+	r := v.markdown.sync.rows[last].Bounds()
+	end, ok := a.markdownRowY(v, last)
 	return top, end + r.H - top, ok
 }
 
 // previewPlace is the place at the top of the preview, as the last frame
 // laid its rows out, and whether it found it.
-func (a *app) previewPlace(c *ui.Context, v *viewer) (float32, bool) {
+func (a *app) previewPlace(v *viewer) (float32, bool) {
 	m := v.markdown
 	switch {
 	case len(m.blocks) == 0 || m.scroll.Y <= 0:
@@ -213,7 +214,7 @@ func (a *app) previewPlace(c *ui.Context, v *viewer) (float32, bool) {
 	first, last := m.list.Visible()
 	i := -1
 	for k := max(first, 0); k <= last; k++ {
-		if top, ok := a.markdownRowY(c, v, k); ok && top <= 0 {
+		if top, ok := a.markdownRowY(v, k); ok && top <= 0 {
 			i = k
 		}
 	}
@@ -221,7 +222,7 @@ func (a *app) previewPlace(c *ui.Context, v *viewer) (float32, bool) {
 		return 0, false
 	}
 	first, last, next := m.markdownGroup(i)
-	top, height, ok := a.markdownExtent(c, v, first, last)
+	top, height, ok := a.markdownExtent(v, first, last)
 	if !ok || height <= 0 {
 		return 0, false
 	}
@@ -232,7 +233,7 @@ func (a *app) previewPlace(c *ui.Context, v *viewer) (float32, bool) {
 // the last frame laid out its rows, as it is when the user does not scroll
 // it. A place out of view, or rows the list had guessed, take the frames
 // after.
-func (a *app) placePreview(c *ui.Context, v *viewer, place float32) {
+func (a *app) placePreview(v *viewer, place float32) {
 	m := v.markdown
 	if !m.sync.placing || m.sync.want != place {
 		m.sync.want, m.sync.placing, m.sync.tries = place, true, 0
@@ -251,9 +252,9 @@ func (a *app) placePreview(c *ui.Context, v *viewer, place float32) {
 		i++
 	}
 	first, last, next := m.markdownGroup(i)
-	top, height, ok := a.markdownExtent(c, v, first, last)
+	top, height, ok := a.markdownExtent(v, first, last)
 	if !ok {
-		m.list.ScrollTo(first, ui.Start)
+		m.list.ScrollTo(first, s.Start)
 		a.invalidate()
 		return
 	}
@@ -271,16 +272,16 @@ func (a *app) placePreview(c *ui.Context, v *viewer, place float32) {
 // syncMarkdown keeps the preview where its text is, before the preview's
 // frame is built: with the text shown in another column, or where the text
 // was as the preview opened in its place.
-func (a *app) syncMarkdown(c *ui.Context, v *viewer) {
+func (a *app) syncMarkdown(v *viewer) {
 	m := v.markdown
 	if len(m.sync.rows) != len(m.blocks) {
-		m.sync.rows = make([]ui.Handle, len(m.blocks))
+		m.sync.rows = make([]ui.Element, len(m.blocks))
 	}
 	if len(m.blocks) == 0 {
 		return
 	}
 	defer func() {
-		if top, ok := a.previewPlace(c, v); ok {
+		if top, ok := a.previewPlace(v); ok {
 			if o := &v.doc.headings; o.read && o.headingAt(placeLine(top)) != o.headingAt(placeLine(m.sync.top)) {
 				// The breadcrumbs, built before the preview, name the
 				// heading at the top: one more frame for the one there now.
@@ -293,21 +294,21 @@ func (a *app) syncMarkdown(c *ui.Context, v *viewer) {
 	if ed == nil {
 		// Opened in the text's place: going there, as it was asked.
 		if m.sync.placing {
-			a.placePreview(c, v, m.sync.want)
+			a.placePreview(v, m.sync.want)
 		}
 		m.sync.resync = true
 		return
 	}
 	if time.Since(m.sync.userAt) < markdownLead {
-		a.textFromPreview(c, v, ed)
+		a.textFromPreview(v, ed)
 		return
 	}
 	m.sync.ownY = m.scroll.Y
 	if ed.vscroll.Y != m.sync.textY || m.sync.resync {
 		m.sync.textY, m.sync.resync = ed.vscroll.Y, false
-		a.placePreview(c, v, a.textPlace(ed, ed.vscroll.Y))
+		a.placePreview(v, a.textPlace(ed, ed.vscroll.Y))
 	} else if m.sync.placing {
-		a.placePreview(c, v, m.sync.want)
+		a.placePreview(v, m.sync.want)
 	}
 }
 
@@ -315,7 +316,7 @@ func (a *app) syncMarkdown(c *ui.Context, v *viewer) {
 // preview, which the user scrolls. It reads the rows where the last frame
 // laid them out, which the preview's offset may have left since, and
 // takes the next frame for that.
-func (a *app) textFromPreview(c *ui.Context, v *viewer, ed *editor) {
+func (a *app) textFromPreview(v *viewer, ed *editor) {
 	m := v.markdown
 	m.sync.placing = false
 	// Only as the preview moves, and once more after, as the rows read
@@ -328,7 +329,7 @@ func (a *app) textFromPreview(c *ui.Context, v *viewer, ed *editor) {
 	if m.sync.again {
 		a.invalidate()
 	}
-	place, ok := a.previewPlace(c, v)
+	place, ok := a.previewPlace(v)
 	if !ok {
 		return
 	}

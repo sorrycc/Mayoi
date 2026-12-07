@@ -141,7 +141,7 @@ func TestLockedColumnMenuAndEmptyView(t *testing.T) {
 	a.openFile(hs.path("main.go"), true)
 	hs.settle()
 	x, y := hs.tabCenter("main.go")
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	hs.settle()
 	if err := tt.ChooseMenuItem("Lock Column"); err != nil {
 		t.Fatal(err)

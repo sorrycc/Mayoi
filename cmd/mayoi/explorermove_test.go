@@ -9,6 +9,8 @@ import (
 
 	"mayoi/internal/remote"
 	"mayoi/locales"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // moveRowAt is the middle of the explorer's row showing name, which the
@@ -206,10 +208,10 @@ func TestExplorerDragSurvivesWheel(t *testing.T) {
 			hs.until("the new files", func() bool { return hs.tt.HasText("zz00.txt") })
 			tt := hs.tt
 			x, y := moveRowAt(t, hs, "README.md")
-			tt.Press(x, y)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
 			step(tt)
 			for i := 1; i <= 4; i++ {
-				tt.Move(x+float32(i)*4, y+float32(i)*4)
+				tt.MoveTo(ui.Point{X: x + float32(i)*4, Y: y + float32(i)*4})
 				step(tt)
 			}
 			step(tt)
@@ -217,18 +219,18 @@ func TestExplorerDragSurvivesWheel(t *testing.T) {
 				t.Fatal("no drag started")
 			}
 			for _, dy := range []float32{2000, -2000} {
-				tt.Wheel(x, y, 0, dy)
+				tt.Wheel(ui.Point{X: x, Y: y}, 0, dy, false, 0)
 				for range 30 {
 					step(tt)
 				}
 			}
-			tt.Move(x+20, y+20)
+			tt.MoveTo(ui.Point{X: x + 20, Y: y + 20})
 			step(tt)
 			step(tt)
 			if !hs.a.dragging {
 				t.Fatal("the wheel ended the drag")
 			}
-			tt.Release(x+20, y+20)
+			tt.Release(ui.Point{X: x + 20, Y: y + 20})
 			hs.settle()
 		})
 	}

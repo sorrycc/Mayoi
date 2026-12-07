@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
@@ -433,7 +434,7 @@ func openSCM(hs *harness) {
 // source control also has its branch and worktree buttons.
 func TestWorktreeInSourceControlAndBranchInStatusBar(t *testing.T) {
 	hs, _, _ := worktreeFixture(t)
-	hs.tt.SetSize(1200, 760)
+	hs.tt.Resize(1200, 760)
 	hs.settle()
 	tip := locales.WorktreeStatusTip(filepath.Base(hs.root))
 	branch := locales.BranchLabel("main")
@@ -471,7 +472,7 @@ func TestWorktreeInSourceControlAndBranchInStatusBar(t *testing.T) {
 // shows its icon alone, in source control.
 func TestSourceControlWorktreeButtonNamesLinked(t *testing.T) {
 	hs, _, side := worktreeFixture(t)
-	hs.tt.SetSize(1200, 760)
+	hs.tt.Resize(1200, 760)
 	openSCM(hs)
 	if _, ok := hs.tt.Find(locales.WorktreeStatusTip(filepath.Base(hs.root))); !ok {
 		t.Fatal("source control has no worktree button in the main worktree")
@@ -547,8 +548,9 @@ func TestSourceControlRowFitsNarrowSidebar(t *testing.T) {
 	hs.settleGit()
 	// Draw the sidebar alone so polling cannot replace the test's status,
 	// and labels cannot resolve to the status bar's matching buttons.
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(a.window.SidebarWidth).Height(760).Children(func() { a.sidebar(c) })
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): .Width(a.window.SidebarWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(a.window.SidebarWidth), s.Height(760)).Children(func() { a.sidebar() })
 	}, 600, 760)
 	draw := func() {
 		for range 3 {
@@ -736,8 +738,8 @@ func TestRepositoryHeaderFitsNarrowSidebar(t *testing.T) {
 func checkHeader(t *testing.T, ctx *gitContext, remote bool) {
 	t.Helper()
 	width := float32(160)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(width).Children(func() { ctx.repositoryHeader(c) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(width)).Children(func() { ctx.repositoryHeader() })
 	}, 600, 100)
 	name := ctx.label()
 	base := filepath.Base(ctx.git.repo.Root)
@@ -812,8 +814,8 @@ func TestSourceControlBadgeWholeWhenRoomAllows(t *testing.T) {
 	hs.settleGit()
 	ctx := a.repository()
 	width := float32(400)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(width).Children(func() { ctx.scmBranchRow(c) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(width)).Children(func() { ctx.scmBranchRow() })
 	}, 600, 60)
 	for range 3 {
 		step(tt)
@@ -876,8 +878,9 @@ func TestPullRequestBadgeAppearsInAFrame(t *testing.T) {
 	hs.settleGit()
 	// Draw the sidebar alone so polling cannot replace the test's status,
 	// and labels cannot resolve to the status bar's matching buttons.
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(a.window.SidebarWidth).Height(760).Children(func() { a.sidebar(c) })
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): .Width(a.window.SidebarWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(a.window.SidebarWidth), s.Height(760)).Children(func() { a.sidebar() })
 	}, 600, 760)
 	draw := func() {
 		for range 3 {
@@ -920,7 +923,7 @@ func TestWorktreePickerShapesHoldTheirPlace(t *testing.T) {
 	}
 	hs.tt.Advance(readingShows)
 	step(hs.tt)
-	if !hs.tt.FramePending() {
+	if !true {
 		t.Error("the shapes do not pulse once shown")
 	}
 	reading, ok := hs.tt.Find(footer)

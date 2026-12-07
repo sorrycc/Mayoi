@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/git"
@@ -20,6 +22,8 @@ const (
 
 // stashPicker is the box of the stashes, which applies, pops or drops one.
 type stashPicker struct {
+	// keys are what the keys of its field do, as the frame shows it.
+	keys     func(ui.KeyEvent) bool
 	repoRoot string
 	open     bool
 	query    string
@@ -121,22 +125,22 @@ func (a *gitContext) stashMenu(m *ui.Menu) {
 	for _, s := range stashes[:min(len(stashes), stashMenuN)] {
 		m.Submenu(stashLabel(s), func(m *ui.Menu) {
 			busy := !a.git.canMutate()
-			if m.Item(locales.StashApply()).Disabled(busy).Chosen() {
+			m.Item(locales.StashApply()).Disabled(busy).OnClick(func() {
 				a.app.post(func() { a.applyStash(s.Hash) })
-			}
-			if m.Item(locales.StashPop()).Disabled(busy).Chosen() {
+			})
+			m.Item(locales.StashPop()).Disabled(busy).OnClick(func() {
 				a.app.post(func() { a.popStash(s.Hash) })
-			}
+			})
 			m.Separator()
-			if m.Item(locales.StashDropEllipsis()).Disabled(busy).Chosen() {
+			m.Item(locales.StashDropEllipsis()).Disabled(busy).OnClick(func() {
 				a.app.post(func() { a.dropStash(s) })
-			}
+			})
 		})
 	}
 	m.Separator()
-	if m.Item(locales.CmdGitStashes()).Chosen() {
+	m.Item(locales.CmdGitStashes()).OnClick(func() {
 		a.app.post(a.openStashPicker)
-	}
+	})
 }
 
 // openStashPicker shows the box of the stashes.
@@ -171,11 +175,20 @@ func (a *gitContext) stashChoices() []git.Stash {
 
 // stashPickerView is the box of the stashes: ↵ applies the one chosen,
 // ⌘↵ pops it and ⌘⌫ drops it, as the buttons of its row do.
-func (a *app) stashPickerView(c *ui.Context) {
+func (a *app) stashPickerView() {
 	pick := &a.stashes
-	if !pick.open {
-		return
-	}
+	a.pickerBox(func() bool { return pick.open }, 560, locales.CmdGitStashes(), func() { pick.open = false }, func(ui.Element) {
+		ui.Row().Style(style.Padding(10, 14), style.BorderWidth(0, 0, 1, 0), style.BorderColor(follow(func() style.Color { return a.pal.border }))).Children(func() {
+			a.pickerField("stash-input", &pick.query, locales.StashFind(), locales.CmdGitStashes(), &pick.keys, func() { pick.sel = 0 })
+		})
+		live(a.stashResults)
+	})
+}
+
+// stashResults are the stashes the box shows for the query, as the frame
+// shows them, and the keys of its field.
+func (a *app) stashResults() {
+	pick := &a.stashes
 	g := a.repositoryForRoot(pick.repoRoot)
 	if g.git.repo == nil || g.git.repo.Root != pick.repoRoot {
 		pick.open = false
@@ -190,100 +203,86 @@ func (a *app) stashPickerView(c *ui.Context) {
 	}
 	apply := func(s git.Stash) { g.applyStash(s.Hash) }
 	pop := func(s git.Stash) { g.popStash(s.Hash) }
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(560).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip().Role(ui.RoleDialog).Label(locales.CmdGitStashes())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					in := a.textKeys(ui.TextInputBase(c.Key("stash-input"), &pick.query)).Grow(1).FontSize(14).AutoFocus().Placeholder(locales.StashFind()).Label(locales.CmdGitStashes())
-					if in.Changed() {
-						pick.sel = 0
-					}
-					if in.Shortcut(0, ui.KeyDown) {
-						pick.sel = min(pick.sel+1, len(stashes)-1)
-						pick.moved = true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						pick.sel = max(pick.sel-1, 0)
-						pick.moved = true
-					}
-					if pick.sel < len(stashes) && g.git.canMutate() {
-						s := stashes[pick.sel]
-						switch {
-						case in.Shortcut(ui.Cmd, ui.KeyEnter):
-							run(s, pop)
-						case in.Shortcut(ui.Cmd, ui.KeyBackspace):
-							run(s, g.dropStash)
-						case in.Submitted():
-							run(s, apply)
-						}
-					}
-				})
-				ui.Scroll(c.Key("stash-results")).MaxHeight(380).Padding(6).Children(func() {
-					if len(stashes) == 0 {
-						ui.Text(c, locales.StashNoMatch()).FontSize(13).TextColor(p.muted).Padding(7, 10)
-					}
-					for i, s := range stashes {
-						row := ui.ButtonBase(c.Key("stash:"+s.Hash)).FillWidth().Padding(5, 10).Gap(10).Radius(6).AlignItems(ui.Center).Label(s.Message)
-						if i == pick.sel && pick.moved {
-							row.ScrollIntoView()
-						}
-						if i != pick.sel && row.Hovered() {
-							row.Background(p.hover)
-						}
-						row.Transition(hoverFade)
-						row.Children(func() {
-							a.pickMark(c, i == pick.sel)
-							ui.Icon(c, iconBox).FontSize(14).TextColor(p.muted)
-							ui.Text(c, s.Message).FontSize(13).TextColor(p.text).SingleLine().Shrink(1).MinWidth(0)
-							ui.Text(c, s.Branch).FontSize(12).TextColor(p.faint).SingleLine().Shrink(1).Grow(1).MinWidth(0)
-							if !s.When.IsZero() {
-								ui.Text(c, shortAgo(s.When, time.Now())).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(0)
-							}
-							if !g.git.canMutate() || i != pick.sel && !row.Hovered() {
-								return
-							}
-							if a.smallButton(c, iconCheck, locales.StashApply()) {
-								run(s, apply)
-							}
-							if a.smallButton(c, iconArrowUp, locales.StashPop()) {
-								run(s, pop)
-							}
-							if a.smallButton(c, iconTrash, locales.StashDropEllipsis()) {
-								run(s, g.dropStash)
-							}
-						})
-						if row.Clicked() && g.git.canMutate() {
-							pick.sel = i
-						}
-					}
-				})
-				a.stashFooter(c)
-			})
-			pick.moved = false
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				pick.open = false
+	pick.keys = func(ev ui.KeyEvent) bool {
+		switch {
+		case ev.Mods == 0 && ev.Key == ui.KeyDown:
+			pick.sel, pick.moved = min(pick.sel+1, len(stashes)-1), true
+		case ev.Mods == 0 && ev.Key == ui.KeyUp:
+			pick.sel, pick.moved = max(pick.sel-1, 0), true
+		case pick.sel >= len(stashes) || !g.git.canMutate():
+			return false
+		case ev.Mods == ui.Cmd && ev.Key == ui.KeyEnter:
+			run(stashes[pick.sel], pop)
+		case ev.Mods == ui.Cmd && ev.Key == ui.KeyBackspace:
+			run(stashes[pick.sel], g.dropStash)
+		case ev.Mods == 0 && ev.Key == ui.KeyEnter:
+			run(stashes[pick.sel], apply)
+		default:
+			return false
+		}
+		return true
+	}
+	keptScroll(fmt.Sprintf("stash-results-%p", pick), style.Of(style.MaxHeight(380), style.Padding(6)), func() {
+		if len(stashes) == 0 {
+			ui.Text(locales.StashNoMatch()).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(7, 10))
+		}
+		for i, s := range stashes {
+			row := ui.ButtonBase().Key("stash:"+s.Hash).Style(style.Width(style.Fill), style.Padding(5, 10), style.Gap(10), style.Radius(6), style.Align(style.Center)).Label(s.Message)
+			if i == pick.sel && pick.moved {
+				row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 			}
-		})
+			if i != pick.sel {
+				row.Style(style.Hover(style.Background(p.hover)))
+			}
+			row.Style(hoverFade)
+			over := hovered(row, fmt.Sprintf("stash-%p-%s", pick, s.Hash))
+			row.Children(func() {
+				a.pickMark(i == pick.sel)
+				ui.Icon(iconBox).Style(style.FontSize(14), style.TextColor(p.muted))
+				ui.Text(s.Message).Style(style.FontSize(13), style.TextColor(p.text), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+				ui.Text(s.Branch).Style(style.FontSize(12), style.TextColor(p.faint), style.SingleLine(true), style.Shrink(1), style.Grow(1), style.MinWidth(0))
+				if !s.When.IsZero() {
+					ui.Text(shortAgo(s.When, time.Now())).Style(style.FontSize(11.5), style.TextColor(p.faint), style.SingleLine(true), style.NoShrink(true))
+				}
+				if !g.git.canMutate() || i != pick.sel && !over {
+					return
+				}
+				a.smallButton(iconCheck, locales.StashApply(), func() {
+					run(s, apply)
+				})
+				a.smallButton(iconArrowUp, locales.StashPop(), func() {
+					run(s, pop)
+				})
+				a.smallButton(iconTrash, locales.StashDropEllipsis(), func() {
+					run(s, g.dropStash)
+				})
+			})
+			row.OnClick(func() {
+				if g.git.canMutate() {
+					pick.sel = i
+					a.invalidate()
+				}
+			})
+		}
+		pick.moved = false
 	})
+	a.stashFooter()
 }
 
 // stashFooter shows the keys of the box of the stashes.
-func (a *app) stashFooter(c *ui.Context) {
+func (a *app) stashFooter() {
 	p := a.pal
-	ui.Row(c).Height(30).Padding(0, 14).Gap(14).AlignItems(ui.Center).Background(p.hover).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {
+	ui.Row().Style(style.Height(30), style.Padding(0, 14), style.Gap(14), style.Align(style.Center), style.Background(p.hover), style.BorderColor(p.border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		hint := func(keys, label string) {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				a.keycaps(c, keys)
-				ui.Text(c, label).FontSize(11.5).TextColor(p.muted).SingleLine()
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				a.keycaps(keys)
+				ui.Text(label).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
 			})
 		}
 		hint("⏎", locales.StashApply())
 		hint(keyText("CmdOrCtrl+Enter"), locales.StashPop())
 		hint(keyText("CmdOrCtrl+Backspace"), locales.StashDrop())
-		ui.Spacer(c)
+		ui.Spacer()
 		hint("esc", locales.QuickClose())
 	})
 }

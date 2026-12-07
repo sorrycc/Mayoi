@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	bundled "mayoi/plugins"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // withBundled starts the plugins Mayoi comes with over a folder that has
@@ -141,7 +143,7 @@ func TestShotPluginSurfaces(t *testing.T) {
 			suffix = "-dark"
 		}
 		hs := newHarness(t, dark)
-		hs.tt.SetSize(1100, 640)
+		hs.tt.Resize(1100, 640)
 		h := withBundled(hs)
 		a := hs.a
 		viewsMu.Lock()
@@ -156,7 +158,7 @@ func TestShotPluginSurfaces(t *testing.T) {
 		})
 		hs.settle()
 		if r, ok := hs.tt.Find("the edge case"); ok {
-			hs.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			hs.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		}
 		hs.settle()
 		hs.shot("plugin-view" + suffix)
@@ -170,7 +172,7 @@ func TestShotPluginSurfaces(t *testing.T) {
 		hs.shot("plugin-view-waits" + suffix)
 
 		if r, ok := hs.tt.Find(h.status["word-count.status"].Text); ok {
-			hs.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			hs.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		}
 		hs.settle()
 		hs.shot("plugin-status" + suffix)

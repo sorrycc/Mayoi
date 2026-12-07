@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -117,7 +118,7 @@ func hasRTL(s string) bool {
 // paint fills the selection, with place calling fn with the part on each
 // row of a run along a line: its top and its x's. The color is opaque, so
 // that the boxes may overlap.
-func (sh *selectionShape) paint(pt *ui.Painter, place func(line int, x0, x1 float32, fn func(y, x0, x1 float32)), lineH float32, col ui.Color) {
+func (sh *selectionShape) paint(pt *ui.Painter, place func(line int, x0, x1 float32, fn func(y, x0, x1 float32)), lineH float32, col style.Color) {
 	const r = selRadius
 	boxes := sh.rowBoxes(place)
 	for k, b := range boxes {

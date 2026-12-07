@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/internal/linediff"
 	"mayoi/locales"
@@ -20,13 +21,13 @@ func (a *app) editorGutterWidth(lines int) float32 {
 
 // agentContextView offers the review gutter action on the hovered line or
 // selected lines, without taking the pointer while text is being selected.
-func (a *app) agentContextView(c *ui.Context, d *editor) {
+func (a *app) agentContextView(d *editor) {
 	if !a.settings.EditorAgentContext || d.selecting || a.review.draft != nil && a.review.ed == d {
 		return
 	}
 	snap := d.buf.Snapshot()
 	g := a.geometry(d, snap.LineCount())
-	view := d.hscroll.Bounds(c)
+	view := d.hscroll.Bounds()
 	line := snap.LineAt(min(d.sel[1], snap.Len()))
 	if d.sel[1] > d.sel[0] {
 		if at, _ := snap.LineRange(line); at == d.sel[1] && line > 0 {
@@ -42,8 +43,8 @@ func (a *app) agentContextView(c *ui.Context, d *editor) {
 	if y < 0 || y+a.font.lineH > view.H {
 		return
 	}
-	ui.Box(c.Key("agent-context-gutter")).Absolute().Top(0).Left(0).Children(func() {
-		a.reviewLineButton(c, 2, y+(a.font.lineH-lineCommentSize)/2, locales.AgentContextComment(), func() {
+	ui.Box().Key("agent-context-gutter").Style(s.Position(s.Absolute), s.Top(0), s.Left(0)).Children(func() {
+		a.reviewLineButton(2, y+(a.font.lineH-lineCommentSize)/2, locales.AgentContextComment(), func() {
 			if !a.settings.EditorAgentContext {
 				return
 			}
@@ -74,8 +75,8 @@ type editorReview struct {
 	wrap     bool
 	file     diffFile
 	tops     []float32
-	scroll   ui.ScrollState
-	field    ui.Handle
+	scroll   scrollState
+	field    ui.Element
 	started  bool
 	height   float32
 	viewH    float32
@@ -83,7 +84,7 @@ type editorReview struct {
 	contentW float32
 }
 
-func (a *app) editorReviewView(c *ui.Context, d *editor) bool {
+func (a *app) editorReviewView(d *editor) bool {
 	n := a.review.draft
 	if !a.settings.EditorAgentContext || n == nil || a.review.ed != d {
 		if d.reviewSource != nil {
@@ -94,12 +95,12 @@ func (a *app) editorReviewView(c *ui.Context, d *editor) bool {
 	}
 	a.followNote(n)
 	if d.reviewSource == nil || d.reviewSource.note != n {
-		d.reviewSource = &editorReview{note: n, scroll: ui.ScrollState{X: d.hscroll.X, Y: d.vscroll.Y}}
+		d.reviewSource = &editorReview{note: n, scroll: scrollState{X: d.hscroll.X, Y: d.vscroll.Y}}
 	}
 	v := d.reviewSource
-	view := v.scroll.Bounds(c)
+	view := v.scroll.Bounds()
 	if view.W <= 0 {
-		view = d.hscroll.Bounds(c)
+		view = d.hscroll.Bounds()
 	}
 	d.gutterW = a.editorGutterWidth(d.buf.Snapshot().LineCount())
 	left := d.gutterW - 4
@@ -162,14 +163,14 @@ func (a *app) editorReviewView(c *ui.Context, d *editor) bool {
 	if d.hl != nil {
 		d.hl.Request(snap, first, last)
 	}
-	ui.ScrollBoth(c.Key("editor-review-source")).TrackScroll(&v.scroll).KeepFocus().Fill().Background(a.pal.editor).Children(func() {
-		source := ui.Box(c).Height(top(count) + editorPadY).Width(max(view.W, v.contentW)).Draw(func(pt *ui.Painter, r ui.Rect) {
+	ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Height(s.Fill), s.Background(a.pal.editor)).Key("editor-review-source").TrackScroll(v.scroll.bound()).KeepFocus().Children(func() {
+		source := ui.Box().Style(s.Height(top(count)+editorPadY), s.Width(max(view.W, v.contentW))).Draw(func(pt *ui.Painter, r ui.Rect) {
 			for i := first; i <= last; i++ {
 				y := r.Y + top(i)
 				if i >= n.from && i < n.to {
 					pt.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: v.tops[i+1] - v.tops[i]}, a.pal.selectedDim, 0)
 				}
-				a.paintDiffLine(pt, &v.file, true, i, -1, r.X+d.gutterW+gutterGap, y, ui.Color{}, cols, wrap)
+				a.paintDiffLine(pt, &v.file, true, i, -1, r.X+d.gutterW+gutterGap, y, s.Color{}, cols, wrap)
 			}
 			// Paint the gutter over horizontally scrolled code, as the editor does.
 			x := r.X + v.scroll.X
@@ -177,7 +178,7 @@ func (a *app) editorReviewView(c *ui.Context, d *editor) bool {
 			for i := first; i <= last; i++ {
 				y, lineH := r.Y+top(i), v.tops[i+1]-v.tops[i]
 				span := a.font.span(strconv.Itoa(i+1), a.pal.gutter)
-				nw, nh := pt.MeasureText(0, span)
+				nw, nh := spanSize(span)
 				pt.RichText(x+d.gutterW-14-foldColW-nw, y+(a.font.lineH-nh)/2, 0, span)
 				if i >= n.from && i < n.to {
 					pt.Fill(ui.Rect{X: x + 3, Y: y, W: noteStripe, H: lineH}, a.pal.accent, 0)
@@ -200,12 +201,12 @@ func (a *app) editorReviewView(c *ui.Context, d *editor) bool {
 				}
 			}
 		})
-		if source.Clicked() {
-			v.field.Focus(c)
-		}
+		source.OnClick(func() {
+			v.field.Focus()
+		})
 		source.Children(func() {
-			card := a.noteCardBox(c, "review-box", v.scroll.X+left, cardY+noteInset, w, h).Label(locales.ReviewCommentLabel())
-			card.Children(func() { a.noteCard(c, n, d, noteTextW(w)) })
+			card := a.noteCardBox("review-box", v.scroll.X+left, cardY+noteInset, w, h).Label(locales.ReviewCommentLabel())
+			card.Children(func() { a.noteCard(n, d, noteTextW(w)) })
 		})
 	})
 	return true

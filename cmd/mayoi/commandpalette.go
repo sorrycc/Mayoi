@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/workspace"
@@ -246,7 +248,8 @@ func (a *app) rememberCommand(id string) {
 
 // quickCommands is quick open running a command by name: those run last
 // first until a name is typed, then the others by title.
-func (a *app) quickCommands(c *ui.Context, query string) {
+func (a *app) quickCommands(query string) {
+	c := ui.Current()
 	q := &a.quick
 	p := a.pal
 	entries := a.paletteEntries()
@@ -277,59 +280,37 @@ func (a *app) quickCommands(c *ui.Context, query string) {
 		a.closeQuick()
 		a.post(func() { a.run(id) })
 	}
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(600).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip()
-			shake(c, box, q.shook)
-			box.
-				Role(ui.RoleDialog).Label(locales.PaletteLabel())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					ui.Icon(c, iconCommand).FontSize(15).TextColor(p.muted)
-					in := a.textKeys(ui.TextInputBase(c.Key("quick-input"), &q.query)).Grow(1).FontSize(14).AutoFocus().
-						Placeholder(locales.PalettePlaceholder()).Label(locales.PaletteLabel())
-					if in.Shortcut(0, ui.KeyDown) {
-						q.sel, q.moved = min(q.sel+1, len(q.results)-1), true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						q.sel, q.moved = max(q.sel-1, 0), true
-					}
-					if in.Submitted() {
-						choose(q.sel)
-					}
-				})
-				if len(q.results) == 0 {
-					ui.Text(c, locales.PaletteNoMatches()).FontSize(13).TextColor(p.muted).Padding(12, 16)
-				} else {
-					ui.Scroll(c.Key("quick-commands")).MaxHeight(380).Padding(6).Children(func() {
-						for i, m := range q.results {
-							e := entries[m.Index]
-							// As tall with keys as without.
-							row := ui.ButtonBase(c.Key("cmd:"+e.id)).MinHeight(30).Padding(5, 10).Gap(10).Radius(6).
-								Justify(ui.Start).AlignItems(ui.Center).Label(e.title)
-							if i != q.sel && row.Hovered() {
-								row.Background(p.hover)
-							}
-							if i == q.sel && q.moved {
-								row.ScrollIntoView()
-							}
-							if row.Clicked() {
-								choose(i)
-							}
-							row.Transition(hoverFade)
-							row.Children(func() { a.pickMark(c, i == q.sel); a.commandRow(c, e, m.Positions) })
-						}
-					})
+	q.submit = func(bool) {
+		choose(q.sel)
+		a.invalidate()
+	}
+	if len(q.results) == 0 {
+		ui.Text(locales.PaletteNoMatches()).Style(style.FontSize(13), style.TextColor(p.muted), style.Padding(12, 16))
+	} else {
+		keptScroll(fmt.Sprintf("quick-commands-%p", q), style.Of(style.MaxHeight(380), style.Padding(6)), func() {
+			for i, m := range q.results {
+				if m.Index >= len(entries) {
+					continue
 				}
-				q.moved = false
-				a.quickFooter(c, false, locales.QuickRunAction(), "", false, false)
-			})
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				a.closeQuick()
+				e := entries[m.Index]
+				// As tall with keys as without.
+				row := ui.ButtonBase().Key("cmd:"+e.id).Style(style.MinHeight(30), style.Padding(5, 10), style.Gap(10), style.Radius(6), style.Justify(style.Start), style.Align(style.Center)).Label(e.title)
+				if i != q.sel {
+					row.Style(style.Hover(style.Background(p.hover)))
+				}
+				if i == q.sel && q.moved {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{})
+				}
+				row.OnClick(func() {
+					choose(i)
+				})
+				row.Style(hoverFade)
+				row.Children(func() { a.pickMark(i == q.sel); a.commandRow(e, m.Positions) })
 			}
+			q.moved = false
 		})
-	})
+	}
+	a.quickFooter(false, locales.QuickRunAction(), "", false, false)
 }
 
 // paletteMatches are the commands that query matches, best first: by their
@@ -363,14 +344,14 @@ func paletteMatches(entries []paletteEntry, query string) []workspace.Match {
 // commandRow shows a command of the results: its menu, its name with the
 // characters the query matched in the accent color, a check when it is
 // on, and its keys.
-func (a *app) commandRow(c *ui.Context, e paletteEntry, positions []int) {
+func (a *app) commandRow(e paletteEntry, positions []int) {
 	p := a.pal
 	spans := append(a.matchSpans(e.title[:e.group], 0, positions, p.muted), a.matchSpans(e.title[e.group:], e.group, positions, p.text)...)
-	ui.RichText(c, spans...).FontSize(13).SingleLine().Shrink(1).Grow(1).MinWidth(0)
+	ui.Spans(spans).Style(style.FontSize(13), style.SingleLine(true), style.Shrink(1), style.Grow(1), style.MinWidth(0))
 	if a.commandOn(e.id) {
-		ui.Icon(c, iconCheck).FontSize(14).TextColor(p.accent)
+		ui.Icon(iconCheck).Style(style.FontSize(14), style.TextColor(p.accent))
 	}
 	if len(e.caps) > 0 {
-		a.caps(c, e.caps)
+		a.caps(e.caps)
 	}
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"mayoi/internal/git"
 )
 
@@ -45,7 +44,7 @@ func (a *app) scmRows() []scmRow                       { return a.repository().s
 func (a *app) toggleDir(r scmRow)                      { a.repository().toggleDir(r) }
 func (a *app) historyGraph() []graphRow                { return a.repository().historyGraph() }
 func (a *app) toggleAllBranches()                      { a.repository().toggleAllBranches() }
-func (a *app) scmTitleActions(c *ui.Context)           { a.repository().scmTitleActions(c) }
+func (a *app) scmTitleActions()                        { a.repository().scmTitleActions() }
 func (a *app) chooseScmFile(f *diffFile) {
 	ctx := a.repositoryForPath(f.path)
 	if f.repoRoot != "" {

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"mayoi/locales"
 )
@@ -17,6 +19,8 @@ const (
 )
 
 type repositoryPicker struct {
+	// keys are what the keys of its field do.
+	keys  func(ui.KeyEvent) bool
 	open  bool
 	query string
 	sel   int
@@ -46,31 +50,31 @@ func (a *app) repositoryLabel() string {
 
 // The picker controls history and window Git commands. Commit boxes in the
 // changes sections always retain the repository named by their own header.
-func (a *app) repositoryButton(c *ui.Context, status bool) bool {
+func (a *app) repositoryButton(status bool) bool {
 	ctx := a.repository()
 	if ctx.git.repo == nil || len(a.repositories.contexts) < 2 {
 		return false
 	}
 	label := a.repositoryLabel()
 	tip := locales.RepositorySelect()
-	b := ui.ButtonBase(c.Key("repository-picker")).Height(20).Padding(0, 5).Gap(4).Radius(4).AlignItems(ui.Center).Label(tip).Tooltip(tip)
+	b := ui.ButtonBase().Key("repository-picker").Style(s.Height(20), s.Padding(0, 5), s.Gap(4), s.Radius(4), s.Align(s.Center)).Label(tip).Tooltip(tip)
 	fg := a.pal.muted
 	if status {
 		b.Label(tip + " " + ctx.label())
 		fg = a.pal.statusFg
 	}
-	if b.Hovered() {
-		b.Background(a.pal.hover)
-	}
-	b.Transition(hoverFade)
+	b.Style(s.Hover(s.Background(a.pal.hover)))
+	b.Style(hoverFade)
 	b.Children(func() {
-		ui.Icon(c, iconFolder).FontSize(12).TextColor(fg)
-		ui.Text(c, label).FontSize(11).TextColor(fg).SingleLine().Shrink(1)
+		ui.Icon(iconFolder).Style(s.FontSize(12), s.TextColor(fg))
+		ui.Text(label).Style(s.FontSize(11), s.TextColor(fg), s.SingleLine(true), s.Shrink(1))
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.post(a.openRepositoryPicker)
-	}
-	return b.Clicked()
+	})
+	// The button takes its own click, which the row under it then does
+	// not.
+	return false
 }
 
 func (a *app) repositoryChoices() []string {
@@ -88,75 +92,69 @@ func (a *app) repositoryChoices() []string {
 	return roots
 }
 
-func (a *app) repositoryPickerView(c *ui.Context) {
+func (a *app) repositoryPickerView() {
 	pick := &a.repositories.picker
-	if !pick.open {
-		return
-	}
+	a.pickerBox(func() bool { return pick.open }, 560, locales.RepositorySelect(), func() { pick.open = false }, func(ui.Element) {
+		ui.Row().Style(s.Padding(10, 14), s.BorderWidth(0, 0, 1, 0), s.BorderColor(follow(func() s.Color { return a.pal.border }))).Children(func() {
+			a.pickerField("repository-input", &pick.query, locales.RepositorySelect(), locales.RepositorySelect(), &pick.keys, func() { pick.sel = 0 })
+		})
+		live(a.repositoryResults)
+	})
+}
+
+// repositoryResults are the repositories the box lists for the query, as
+// the frame shows them.
+func (a *app) repositoryResults() {
+	pick := &a.repositories.picker
 	roots := a.repositoryChoices()
 	pick.sel = min(max(pick.sel, 0), max(len(roots)-1, 0))
 	p := a.pal
-	ui.Overlay(c, func() {
-		back := a.dialogBack(c)
-		back.Children(func() {
-			box := a.floating(c, ui.Column(c).Width(560).MaxWidthPercent(92).Margin(titleBarH+8, 0, 0, 0).Radius(10), true).Clip().Role(ui.RoleDialog).Label(locales.RepositorySelect())
-			box.Children(func() {
-				ui.Row(c).Padding(10, 14).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-					in := a.textKeys(ui.TextInputBase(c.Key("repository-input"), &pick.query)).Grow(1).FontSize(14).AutoFocus().Placeholder(locales.RepositorySelect()).Label(locales.RepositorySelect())
-					if in.Changed() {
-						pick.sel = 0
-					}
-					if in.Shortcut(0, ui.KeyDown) {
-						pick.sel = min(pick.sel+1, len(roots)-1)
-						pick.moved = true
-					}
-					if in.Shortcut(0, ui.KeyUp) {
-						pick.sel = max(pick.sel-1, 0)
-						pick.moved = true
-					}
-					if in.Submitted() && pick.sel >= 0 && pick.sel < len(roots) {
-						root := roots[pick.sel]
-						a.post(func() { a.selectRepository(root) })
-					}
-				})
-				ui.Scroll(c.Key("repository-results")).MaxHeight(380).Padding(6).Children(func() {
-					for i, root := range roots {
-						label, detail := locales.RepositoryAutomatic(), locales.RepositoryFollowEditor()
-						if root != "" {
-							label = filepath.Base(root)
-							detail = root
+	pick.keys = func(ev ui.KeyEvent) bool {
+		switch {
+		case ev.Mods == 0 && ev.Key == ui.KeyDown:
+			pick.sel, pick.moved = min(pick.sel+1, len(roots)-1), true
+		case ev.Mods == 0 && ev.Key == ui.KeyUp:
+			pick.sel, pick.moved = max(pick.sel-1, 0), true
+		case ev.Mods == 0 && ev.Key == ui.KeyEnter && pick.sel >= 0 && pick.sel < len(roots):
+			root := roots[pick.sel]
+			a.post(func() { a.selectRepository(root) })
+		default:
+			return false
+		}
+		return true
+	}
+	keptScroll(fmt.Sprintf("repository-results-%p", pick), s.Of(s.MaxHeight(380), s.Padding(6)), func() {
+		for i, root := range roots {
+			label, detail := locales.RepositoryAutomatic(), locales.RepositoryFollowEditor()
+			if root != "" {
+				label = filepath.Base(root)
+				detail = root
+			}
+			b := ui.ButtonBase().Key("repository:"+root).Style(s.Width(s.Fill), s.Padding(7, 10), s.Radius(5)).Label(label + " " + detail)
+			if i == pick.sel && pick.moved {
+				b.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			}
+			if i == pick.sel {
+				b.Style(s.Background(p.hover))
+			}
+			b.Style(s.Hover(s.Background(p.hover)), hoverFade)
+			b.Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Icon(iconFolder).Style(s.FontSize(13), s.TextColor(p.muted))
+						ui.Text(label).Style(s.FontSize(13), s.TextColor(p.text), s.SingleLine(true))
+						if a.repositories.selected == root {
+							ui.Icon(iconCheck).Style(s.FontSize(12), s.TextColor(p.accent))
 						}
-						b := ui.ButtonBase(c.Key("repository:"+root)).FillWidth().Padding(7, 10).Radius(5).Label(label + " " + detail)
-						if i == pick.sel && pick.moved {
-							b.ScrollIntoView()
-						}
-						if i == pick.sel || b.Hovered() {
-							b.Background(p.hover)
-						}
-						b.Transition(hoverFade)
-						b.Children(func() {
-							ui.Column(c).FillWidth().Gap(3).Children(func() {
-								ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-									ui.Icon(c, iconFolder).FontSize(13).TextColor(p.muted)
-									ui.Text(c, label).FontSize(13).TextColor(p.text).SingleLine()
-									if a.repositories.selected == root {
-										ui.Icon(c, iconCheck).FontSize(12).TextColor(p.accent)
-									}
-								})
-								ui.Text(c, detail).FontSize(11).TextColor(p.muted).SingleLine().Shrink(1)
-							})
-						})
-						if b.Clicked() {
-							a.post(func() { a.selectRepository(root) })
-						}
-					}
+					})
+					ui.Text(detail).Style(s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true), s.Shrink(1))
 				})
 			})
-			pick.moved = false
-			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
-				pick.open = false
-			}
-		})
+			b.OnClick(func() {
+				a.post(func() { a.selectRepository(root) })
+			})
+		}
+		pick.moved = false
 	})
 }
 

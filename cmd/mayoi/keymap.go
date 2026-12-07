@@ -34,14 +34,28 @@ const (
 )
 
 // takeKeys has el take the keys of the shortcuts of the file first while
-// it has the keyboard, then fn the others, as its HandleInput.
+// it has the keyboard, then fn the others, as its OnInput. While el has
+// the keyboard, the keys are where (focusedPlace).
 func (a *app) takeKeys(el ui.Element, where keyPlace, fn func(ev ui.InputEvent) bool) ui.Element {
-	if el.Focused() {
-		a.keyFocus = where
+	if a.keyPlaces == nil {
+		a.keyPlaces = map[ui.Element]keyPlace{}
 	}
-	return el.HandleInput(func(ev ui.InputEvent) bool {
+	a.keyPlaces[el] = where
+	ui.OnCleanup(func() { delete(a.keyPlaces, el) })
+	return el.OnInput(func(ev ui.InputEvent) bool {
 		return a.keyEvent(ev, where) || fn != nil && fn(ev)
 	})
+}
+
+// focusedPlace is where the keys are: the place of the element taking
+// them that has the keyboard, placeNone for none.
+func (a *app) focusedPlace() keyPlace {
+	for el, where := range a.keyPlaces {
+		if el.Focused() {
+			return where
+		}
+	}
+	return a.keyFocusExtra
 }
 
 // keyEvent takes an input event where, when the shortcuts have its key,
@@ -129,8 +143,11 @@ func (a *app) keyStroke(s keymap.Stroke, where keyPlace) bool {
 // windowKeys has the window take the keys of the file while the keyboard
 // is in no place that takes them itself: the first of each binding, or
 // those that go on with the chord typed.
-func (a *app) windowKeys(c *ui.Context) {
-	if a.keys == nil || a.keyFocus != placeNone || a.terminalFocused(c) {
+func (a *app) windowKeys() { live(a.windowKeysNow) }
+
+// windowKeysNow takes the window's keys for the frame.
+func (a *app) windowKeysNow() {
+	if a.keys == nil || a.keyFocus != placeNone || a.terminalFocused() {
 		return
 	}
 	ctx := a.whenContext(placeNone)
@@ -147,12 +164,12 @@ func (a *app) windowKeys(c *ui.Context) {
 		if found, more := a.keys.Lookup(append(slices.Clone(a.chord), s), ctx); found == nil && !more {
 			continue
 		}
-		if c.Shortcut(s.Mods, s.Key) {
+		ui.Shortcut(s.Mods, s.Key, func() {
 			a.keyStroke(s, placeNone)
-		}
+		})
 	}
-	if len(a.chord) > 0 && c.Shortcut(0, ui.KeyEscape) {
-		a.chord = nil
+	if len(a.chord) > 0 {
+		ui.Shortcut(0, ui.KeyEscape, func() { a.chord = nil })
 	}
 }
 

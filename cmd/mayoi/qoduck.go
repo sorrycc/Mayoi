@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,20 +19,20 @@ import (
 const qoduckSpan = 30
 
 var (
-	qoduckBody = ui.Hex("#ffd966")
-	qoduckBeak = ui.Hex("#f87825")
-	qoduckInk  = ui.Hex("#0f0d0c")
+	qoduckBody = style.Hex("#ffd966")
+	qoduckBeak = style.Hex("#f87825")
+	qoduckInk  = style.Hex("#0f0d0c")
 	// On a light window, where the yellow fades into the white, the body
 	// and the beak are edged in deeper shades of theirs.
-	qoduckBodyEdge = ui.Hex("#e3b13a")
-	qoduckBeakEdge = ui.Hex("#d6611a")
+	qoduckBodyEdge = style.Hex("#e3b13a")
+	qoduckBeakEdge = style.Hex("#d6611a")
 	// Its props: the laptop and its prompt, and the forest green
 	// megaphone.
-	qoduckLaptop     = ui.Hex("#232523")
-	qoduckLaptopEdge = ui.Hex("#6b736d")
-	qoduckPrompt     = ui.Hex("#a7ada8")
-	qoduckHorn       = ui.Hex("#3a8a62")
-	qoduckHornEdge   = ui.Hex("#1f4c37")
+	qoduckLaptop     = style.Hex("#232523")
+	qoduckLaptopEdge = style.Hex("#6b736d")
+	qoduckPrompt     = style.Hex("#a7ada8")
+	qoduckHorn       = style.Hex("#3a8a62")
+	qoduckHornEdge   = style.Hex("#1f4c37")
 )
 
 // qoduckSize is the size of the duck drawn in cells of a width, with two
@@ -43,7 +44,7 @@ func qoduckSize(cell float32) (w, h float32) {
 
 // drawQoduck paints the duck in r, centered, in cells of a width, in a
 // pose.
-func drawQoduck(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ ui.Color, p mascotPose) {
+func drawQoduck(pal *palette, pt *ui.Painter, r ui.Rect, cell float32, _ style.Color, p mascotPose) {
 	u := cell / 2
 	w, h := qoduckSize(cell)
 	x0, y0 := r.X+(r.W-w)/2, r.Y+(r.H-h)/2+2*cell*(1-p.lift)
@@ -126,13 +127,13 @@ func drawQoduckProp(pal *palette, pt *ui.Painter, prop mascotProp, x0, y0, u flo
 	switch prop {
 	case propSearch:
 		lens := ellipse(new(ui.Path), x0+7.6*u, y0+18.4*u, 5.2*u, 5.2*u, 0)
-		pt.FillPath(lens, ui.RGBA(255, 255, 255, 0.35))
+		pt.FillPath(lens, style.RGBA(255, 255, 255, 0.35))
 		pt.StrokePath(lens, line(1.7), qoduckInk)
 		pt.StrokePath(new(ui.Path).MoveTo(at(10.9, 22.5)).LineTo(at(13.6, 27)), line(2.4), qoduckInk)
 	case propGit:
 		lid := ui.Rect{X: x0 + 15*u, Y: y0 + 18.5*u, W: 15 * u, H: 11 * u}
 		pt.Fill(lid, qoduckLaptop, 1.8*u)
-		pt.Stroke(lid, qoduckLaptopEdge, 1.8*u, line(0.7))
+		pt.Border(lid, qoduckLaptopEdge, line(0.7), 1.8*u)
 		prompt := new(ui.Path).MoveTo(at(17.8, 21.6)).LineTo(at(19.8, 23.3)).LineTo(at(17.8, 25))
 		prompt.MoveTo(at(21.1, 26.2)).LineTo(at(24.1, 26.2))
 		pt.StrokePath(prompt, line(1), qoduckPrompt)

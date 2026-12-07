@@ -312,7 +312,7 @@ func TestSVGPreview(t *testing.T) {
 	if !ok {
 		t.Fatal("no pane")
 	}
-	tt.Pinch(box.X+box.W/2, box.Y+box.H/2, 2)
+	tt.Pinch(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 2)
 	hs.settle()
 	if v.zoom != 2 {
 		t.Fatalf("pinched to %v", v.zoom)
@@ -322,19 +322,19 @@ func TestSVGPreview(t *testing.T) {
 	v.zoomAt(24, box.W/2, box.H/2, v.paneW, v.paneH)
 	px, py := box.W/2+20, box.H/2+10
 	before := v.place(v.paneW, v.paneH)
-	tt.Pinch(box.X+px, box.Y+py, 1.25)
+	tt.Pinch(ui.Point{X: box.X + px, Y: box.Y + py}, 1.25)
 	hs.settle()
 	after := v.place(v.paneW, v.paneH)
 	if v.zoom != 30 ||
 		math.Abs(float64((px-after.X)-1.25*(px-before.X))) > 0.5 || math.Abs(float64((py-after.Y)-1.25*(py-before.Y))) > 0.5 {
 		t.Fatalf("pinched to %v, %+v to %+v", v.zoom, before, after)
 	}
-	tt.Pinch(box.X+px, box.Y+py, 1e6)
+	tt.Pinch(ui.Point{X: box.X + px, Y: box.Y + py}, 1e6)
 	hs.settle()
 	if v.zoom != v.maxScale() {
 		t.Fatalf("pinched in to %v, past %v", v.zoom, v.maxScale())
 	}
-	tt.Pinch(box.X+px, box.Y+py, 1e-6)
+	tt.Pinch(ui.Point{X: box.X + px, Y: box.Y + py}, 1e-6)
 	hs.settle()
 	if v.zoom != zoomSteps[0] {
 		t.Fatalf("pinched out to %v", v.zoom)

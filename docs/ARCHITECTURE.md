@@ -56,6 +56,16 @@ the edits and Git commands before each are done.
 editors never lose their state. Tabs are dragged as values within the window, and the drop targets a column offers only
 show during a drag.
 
+**`frames.go`, `uistate.go`, `scroll.go`, `outline.go`, `framearea.go`.** MyGo 1.0 views run once; Mayoi's state changes
+every frame. The bridge is a global frame signal that `requestFrame` raises after each input or posted change.
+`live(fn)` wraps a part in `ui.Dynamic` on that signal, remaking it each frame; `liveOn(key, fn)` remakes only when the
+key changes. Stateful elements — text inputs, areas, terminals, scroll views, lists — are made once outside `live`, and
+their content follows Mayoi's state through signals (`bound(&field)`, `follow(getter)`) or per-frame setters
+(`frameArea`). `frameStyle(fn)` is a `style.Dynamic` for an element made once whose look follows state. Pointer state
+that would loop frames on remade elements is kept by string key (`hovered(el, key)`, `pressed`, `dragging`). Keyed
+tweens (`animate`, `animateColor`, `moveTo`) replace per-element animations. `listState` and `outlineState` keep the old
+index-based selection and scroll over 1.0's `ui.List` and `ui.Tree`.
+
 ## Documents, editors and columns
 
 **`document.go`, `columns.go`.** A document is a file's text, its undo history and its Git marks. An editor is a

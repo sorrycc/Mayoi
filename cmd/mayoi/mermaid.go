@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/locales"
@@ -38,7 +39,7 @@ func isMermaid(d *document) bool {
 // mermaidStyle is what a diagram is drawn in: the colors of the theme
 // that Pele's CSS variables take, and the fonts of its labels.
 type mermaidStyle struct {
-	bg, fg, muted, line, surface, surfaceAlt, border, accent, danger ui.Color
+	bg, fg, muted, line, surface, surfaceAlt, border, accent, danger mygostyle.Color
 	// mono and monoWeight are the font of the labels' code; the rest of
 	// their text is in the window's.
 	mono       string
@@ -52,7 +53,7 @@ func (a *app) mermaidStyle() mermaidStyle {
 	if a.fade.to != nil {
 		p = a.fade.to
 	}
-	flat := func(c ui.Color) ui.Color { return c.Over(p.editor) }
+	flat := func(c mygostyle.Color) mygostyle.Color { return c.Over(p.editor) }
 	st := mermaidStyle{
 		bg: p.editor, fg: flat(p.text), muted: flat(p.muted), line: flat(p.muted),
 		surface: flat(p.accent.Alpha(0.1)), surfaceAlt: flat(p.accent.Alpha(0.2)),
@@ -120,7 +121,7 @@ type mermaidLabel struct {
 	font  ui.Font
 	x, y  float32
 	angle float32
-	color ui.Color
+	color mygostyle.Color
 }
 
 // mermaidTile is a piece of a diagram's shapes, the part of it at x, y,
@@ -151,16 +152,16 @@ func (d *mermaidDiagram) draw(pt *ui.Painter, r ui.Rect) {
 		for i, l := range d.labels {
 			f := l.font
 			f.Size *= max(size, 0.01)
-			d.shaped[i] = ui.ShapeText(l.text, f, 0)
+			d.shaped[i] = pt.ShapeText(l.text, fontAttrs(f), 0)
 		}
 	}
 	for i, l := range d.labels {
 		x, y := r.X+l.x*s, r.Y+l.y*s
 		if l.angle == 0 {
-			pt.TextLayout(d.shaped[i], x, y, l.color)
+			pt.Text(d.shaped[i], x, y, l.color)
 			continue
 		}
-		pt.Transform(ui.Rotation(l.angle), x, y, func() { pt.TextLayout(d.shaped[i], x, y, l.color) })
+		pt.Transform(ui.Rotation(l.angle).Around(x, y), func() { pt.Text(d.shaped[i], x, y, l.color) })
 	}
 }
 
@@ -195,7 +196,7 @@ func peleStart() error {
 		text, _ := pele.js.rt.ToGo(moejs.Arg(args, 0))
 		s, _ := text.(string)
 		size, style := moejs.Arg(args, 1).AsNumber(), int(moejs.Arg(args, 2).AsNumber())
-		w, _ := ui.ShapeText(s, pele.style.font(float32(size), style), 0).Size()
+		w := ui.ShapeText(s, fontAttrs(pele.style.font(float32(size), style)), 0).Width
 		return pele.js.rt.FromGo(float64(w))
 	})
 	js, err := newJSEngine("pele.js", string(script), map[string]any{"mayoiMeasure": measure})
@@ -338,7 +339,7 @@ type mermaidRun struct {
 	text  string
 	size  float32
 	style int
-	color ui.Color
+	color mygostyle.Color
 }
 
 // mermaidText is a chunk of a label's text, the runs that follow each
@@ -357,7 +358,7 @@ func (t mermaidText) shape(st mermaidStyle) []mermaidLabel {
 		text   string
 		font   ui.Font
 		x, top float32
-		color  ui.Color
+		color  mygostyle.Color
 	}
 	var pieces []piece
 	pen := float32(0)
@@ -366,8 +367,8 @@ func (t mermaidText) shape(st mermaidStyle) []mermaidLabel {
 			continue
 		}
 		f := st.font(r.size, r.style)
-		l := ui.ShapeText(r.text, f, 0)
-		w, h := l.Size()
+		l := ui.ShapeText(r.text, fontAttrs(f), 0)
+		w, h := l.Width, l.Height
 		m := f.Metrics()
 		// The baseline is where the line's room above the ascent ends,
 		// that room half of what it has besides the ascent and descent.
@@ -481,7 +482,7 @@ func (st mermaidStyle) pelePalette() map[string]string {
 	}
 }
 
-func hexColor(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+func hexColor(c mygostyle.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
 // mermaidFrame is what an element of Pele's SVG passes on to those
 // within it: where it is, and its fill and text's style.
@@ -497,7 +498,7 @@ type mermaidFrame struct {
 	// under is the fill a node's or a subgraph's style gave its
 	// shape, which its labels are drawn on, transparent for none;
 	// ownFill says the text's style gave it its fill.
-	under   ui.Color
+	under   mygostyle.Color
 	ownFill bool
 }
 
@@ -573,7 +574,7 @@ func mermaidSVG(svg string, st mermaidStyle) ([]byte, []mermaidText, error) {
 				case t.Name.Local == "text" || inText > 0:
 					f.ownFill = true
 				case len(stack) > 1:
-					u := cssParseColor(resolve(d[1]), ui.Color{})
+					u := cssParseColor(resolve(d[1]), mygostyle.Color{})
 					if v, ok := prop("fill-opacity"); ok {
 						if n, err := strconv.ParseFloat(v, 32); err == nil {
 							u = u.Alpha(float32(n))
@@ -733,7 +734,7 @@ const labelContrast = 3
 // color is the color of a frame's text: its fill, or, when the style of
 // its shape gave that a fill the fill of the diagram reads poorly on,
 // whichever of the theme's text and background reads better on it.
-func (f mermaidFrame) color(st mermaidStyle) ui.Color {
+func (f mermaidFrame) color(st mermaidStyle) mygostyle.Color {
 	c := cssParseColor(f.fill, st.fg)
 	if f.ownFill || f.under.A == 0 {
 		return c
@@ -855,7 +856,7 @@ func cssMix(args []string, vars map[string]string, depth int) string {
 	if len(args) != 3 {
 		return ""
 	}
-	color := func(s string) (ui.Color, float32, bool) {
+	color := func(s string) (mygostyle.Color, float32, bool) {
 		s = cssResolveDepth(strings.TrimSpace(s), vars, depth+1)
 		pct := float32(-1)
 		if i := strings.LastIndexByte(s, ' '); i > 0 && strings.HasSuffix(s, "%") {
@@ -881,10 +882,10 @@ func cssMix(args []string, vars map[string]string, depth int) string {
 }
 
 // cssHex parses a color as #rgb, #rgba, #rrggbb or #rrggbbaa.
-func cssHex(s string) (ui.Color, bool) {
+func cssHex(s string) (mygostyle.Color, bool) {
 	s = strings.TrimSpace(s)
 	if !strings.HasPrefix(s, "#") {
-		return ui.Color{}, false
+		return mygostyle.Color{}, false
 	}
 	h := s[1:]
 	if len(h) == 3 || len(h) == 4 {
@@ -896,20 +897,20 @@ func cssHex(s string) (ui.Color, bool) {
 		h = b.String()
 	}
 	if len(h) != 6 && len(h) != 8 {
-		return ui.Color{}, false
+		return mygostyle.Color{}, false
 	}
 	n, err := strconv.ParseUint(h, 16, 32)
 	if err != nil {
-		return ui.Color{}, false
+		return mygostyle.Color{}, false
 	}
 	if len(h) == 6 {
 		n = n<<8 | 0xff
 	}
-	return ui.Color{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, true
+	return mygostyle.Color{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, true
 }
 
 // cssParseColor is the color of a fill, def when it is none it reads.
-func cssParseColor(s string, def ui.Color) ui.Color {
+func cssParseColor(s string, def mygostyle.Color) mygostyle.Color {
 	if c, ok := cssHex(s); ok {
 		return c
 	}
@@ -931,7 +932,7 @@ func cssParseColor(s string, def ui.Color) ui.Color {
 				if len(n) > 3 {
 					alpha = float32(n[3])
 				}
-				return ui.RGBA(uint8(n[0]), uint8(n[1]), uint8(n[2]), alpha)
+				return mygostyle.RGBA(uint8(n[0]), uint8(n[1]), uint8(n[2]), alpha)
 			}
 		}
 	}
@@ -939,11 +940,11 @@ func cssParseColor(s string, def ui.Color) ui.Color {
 }
 
 // cssNamed are the color names a diagram's style is likely to give.
-var cssNamed = map[string]ui.Color{
-	"black": ui.Hex("#000000"), "white": ui.Hex("#ffffff"), "red": ui.Hex("#ff0000"),
-	"green": ui.Hex("#008000"), "blue": ui.Hex("#0000ff"), "yellow": ui.Hex("#ffff00"),
-	"orange": ui.Hex("#ffa500"), "purple": ui.Hex("#800080"), "gray": ui.Hex("#808080"),
-	"grey": ui.Hex("#808080"), "pink": ui.Hex("#ffc0cb"), "brown": ui.Hex("#a52a2a"),
+var cssNamed = map[string]mygostyle.Color{
+	"black": mygostyle.Hex("#000000"), "white": mygostyle.Hex("#ffffff"), "red": mygostyle.Hex("#ff0000"),
+	"green": mygostyle.Hex("#008000"), "blue": mygostyle.Hex("#0000ff"), "yellow": mygostyle.Hex("#ffff00"),
+	"orange": mygostyle.Hex("#ffa500"), "purple": mygostyle.Hex("#800080"), "gray": mygostyle.Hex("#808080"),
+	"grey": mygostyle.Hex("#808080"), "pink": mygostyle.Hex("#ffc0cb"), "brown": mygostyle.Hex("#a52a2a"),
 }
 
 // cssLength parses a length in pixels, as "12", "12px" or "12.5".

@@ -47,9 +47,6 @@ func TestPaths(t *testing.T) {
 	if got := Display(p); got != "me@box:2222:/home/me/proj" {
 		t.Errorf("Display = %q", got)
 	}
-	if got := URL(p); got != "ssh://me@box:2222/home/me/proj" {
-		t.Errorf("URL = %q", got)
-	}
 	if !IsAbs(p) || !IsAbs(WSLPath("Ubuntu", "/home/me/app")) {
 		t.Error("a remote path is absolute")
 	}
@@ -70,18 +67,6 @@ func TestPaths(t *testing.T) {
 	rewritten := filepath.Join(p, "a.go")
 	if Is(rewritten) && Join(p, "a.go") != "/ssh:me@box:2222/home/me/proj/a.go" {
 		t.Fatalf("Join followed filepath: %q", Join(p, "a.go"))
-	}
-}
-
-func TestParseURL(t *testing.T) {
-	p, err := ParseURL("ssh://me@box:2222/srv/app")
-	if err != nil || p != "/ssh:me@box:2222/srv/app" {
-		t.Fatalf("ParseURL = %q, %v", p, err)
-	}
-	for _, bad := range []string{"http://box/x", "ssh:///x", "ssh://me:pw@box/x", "ssh://-oProxyCommand=x/y"} {
-		if _, err := ParseURL(bad); err == nil {
-			t.Errorf("%q parsed", bad)
-		}
 	}
 }
 

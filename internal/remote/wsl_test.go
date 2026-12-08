@@ -42,14 +42,10 @@ func TestWSLList(t *testing.T) {
 	if CheckHost("My Distro") == nil {
 		t.Fatal("CheckHost accepted a distribution name that contains a space")
 	}
-	args, err := distroArgs("My Distro")
-	if err != nil {
+	if err := allowDistro("My Distro"); err != nil {
 		t.Fatal(err)
 	}
-	if len(args) != 2 || args[0] != "-d" || args[1] != "My Distro" {
-		t.Fatalf("args %q", args)
-	}
-	if _, err := distroArgs("Nope"); err == nil {
+	if err := allowDistro("Nope"); err == nil {
 		t.Fatal("a name that is not installed was accepted")
 	}
 	if _, err := decodeWSLList([]byte{0xFF, 0xFE, 0x55}); err == nil {

@@ -1041,7 +1041,7 @@ func (e *diffEdit) endCompose() {
 				edit, _, _ := reloadEdit(before.String(), text)
 				moved := movedByEdits([]textEdit{edit})
 				sel := e.ed.sel
-				e.doc.hist.grouped(histStep{before, sel, slices.Clone(e.ed.cursors)})
+				e.doc.hist.grouped(e.ed.historyStep(before, sel))
 				e.ed.appliedEdits([2]int{moved(sel[0]), moved(sel[1])}, []textEdit{edit})
 			}
 		} else {

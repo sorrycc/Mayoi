@@ -55,6 +55,17 @@ type histStep struct {
 	sel  [2]int
 	// cursors are the editor's other selections then (multicursor.go).
 	cursors []cursor
+	// Text diffs cannot recover anchor identity from repeated source lines.
+	lenses []codeLensBatch
+}
+
+func (d *editor) historyStep(snap ui.TextSnapshot, sel [2]int) histStep {
+	return histStep{
+		snap:    snap,
+		sel:     sel,
+		cursors: slices.Clone(d.cursors),
+		lenses:  slices.Clone(d.lenses),
+	}
 }
 
 const (
@@ -100,7 +111,7 @@ func (d *document) observe() {
 	if t.held && t.snippet != nil {
 		sel = t.heldSel
 	}
-	h.pushTyping(histStep{h.snap, sel, slices.Clone(t.cursors)}, now)
+	h.pushTyping(t.historyStep(h.snap, sel), now)
 	h.snap, h.typing, h.at = snap, true, now
 	if len(t.cursors) > 0 && t.typeAtAll(old, snap, sel) {
 		return
@@ -114,6 +125,11 @@ func (d *document) observe() {
 		return
 	}
 	t.keepClosers(h.snap)
+	if len(d.lenses) > 0 {
+		if start, end, text, ok := typedAt(old, h.snap, sel); ok {
+			d.codeLensesFollow([]textEdit{{start, end, text}}, h.snap)
+		}
+	}
 	t.followChange(old, h.snap, min(sel[0], sel[1]))
 	t.completionTyped = true
 }
@@ -146,7 +162,7 @@ func (d *editor) edit(sel [2]int, edits ...textEdit) {
 	}
 	d.observe()
 	h := &d.hist
-	h.grouped(histStep{h.snap, d.sel, slices.Clone(d.cursors)})
+	h.grouped(d.historyStep(h.snap, d.sel))
 	d.applyEdits(sel, edits)
 }
 
@@ -176,6 +192,7 @@ func (d *editor) appliedEdits(sel [2]int, edits []textEdit) {
 	sel = [2]int{min(max(sel[0], 0), n), min(max(sel[1], 0), n)}
 	d.selectRange(sel[0], sel[1], false)
 	d.sel = sel
+	d.codeLensesFollow(edits, h.snap)
 	if len(edits) == 1 && edits[0].start <= 0 && edits[0].end >= before {
 		edits = nil // the whole text, as reloading it: the offsets stay
 	}
@@ -245,7 +262,7 @@ func (d *editor) follow(moved func(x int) int) {
 // followChange is follow for an edit that is only known by the text
 // before and after it, as typing is, made near offset hint.
 func (d *editor) followChange(old, now ui.TextSnapshot, hint int) {
-	if len(d.views) < 2 && !d.marked() && !d.hasFolds() && !d.liveCell.on {
+	if len(d.views) < 2 && !d.marked() && !d.hasFolds() && !d.liveCell.on && len(d.lenses) == 0 {
 		return
 	}
 	start, end, ok := changedRunes(old, now, hint)
@@ -260,6 +277,7 @@ func (d *editor) followChange(old, now ui.TextSnapshot, hint int) {
 	if ok {
 		edits = []textEdit{{start, end, now.Slice(start, start+n)}}
 	}
+	d.codeLensesRebase(edits, now)
 	d.foldsFollow(edits, moved, now)
 	d.follow(moved)
 	if ok {
@@ -319,7 +337,7 @@ func (d *editor) undo() bool {
 	if h.group == groupJoin {
 		h.group = groupOpen // what is typed next is a step of its own
 	}
-	h.redo = append(h.redo, histStep{d.buf.Snapshot(), d.sel, slices.Clone(d.cursors)})
+	h.redo = append(h.redo, d.historyStep(d.buf.Snapshot(), d.sel))
 	d.restore(s)
 	return true
 }
@@ -339,7 +357,7 @@ func (d *editor) redo() bool {
 	if h.group == groupJoin {
 		h.group = groupOpen
 	}
-	h.undo = append(h.undo, histStep{d.buf.Snapshot(), d.sel, slices.Clone(d.cursors)})
+	h.undo = append(h.undo, d.historyStep(d.buf.Snapshot(), d.sel))
 	d.restore(s)
 	return true
 }
@@ -351,6 +369,7 @@ func (d *editor) restore(s histStep) {
 		ed.endSnippet()
 	}
 	old := d.buf.Snapshot()
+	lenses := slices.Clone(d.lenses)
 	d.buf.Restore(s.snap)
 	if s.snap == d.savedSnap {
 		d.markSaved()
@@ -365,6 +384,7 @@ func (d *editor) restore(s histStep) {
 	d.restoreCursors(s.cursors)
 	d.measureWidest()
 	d.followChange(old, d.hist.snap, min(s.sel[0], s.sel[1]))
+	d.restoreCodeLensPositions(lenses, s.lenses)
 }
 
 // markSaved takes the text as it is for the one on disk.

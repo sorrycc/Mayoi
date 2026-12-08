@@ -491,6 +491,7 @@ func moveLines(d *editor, down bool) {
 		return
 	}
 	d.observe()
+	lenses := slices.Clone(d.lenses)
 	snap := d.buf.Snapshot()
 	all, p := d.spans()
 	var edits []textEdit
@@ -515,6 +516,7 @@ func moveLines(d *editor, down bool) {
 		moved = true
 		if edit.text != snap.Slice(edit.start, edit.end) {
 			edits = append(edits, edit)
+			moveCodeLenses(lenses, first, last, down)
 		}
 		for i := range block {
 			block[i].anchor += shift
@@ -533,9 +535,13 @@ func moveLines(d *editor, down bool) {
 	}
 	// Save the original selections for undo. Replacing a block as text
 	// does not map the selections inside it to their new positions.
-	d.hist.grouped(histStep{d.hist.snap, d.sel, slices.Clone(d.cursors)})
+	d.hist.grouped(d.historyStep(d.hist.snap, d.sel))
 	d.collapse()
 	d.applyEdits([2]int{all[p].anchor, all[p].caret}, edits)
+	for i := range lenses {
+		lenses[i].snap = d.buf.Snapshot()
+	}
+	d.lenses = lenses
 	if len(all) > 1 {
 		d.setSpans(all, p, false)
 	}

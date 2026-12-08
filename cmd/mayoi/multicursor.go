@@ -567,10 +567,10 @@ func (d *editor) editSpans(all []cursor, p int, step stepping, fn func(s cursor)
 	switch step {
 	case stepTyping:
 		d.observe()
-		h.pushTyping(histStep{h.snap, d.sel, slices.Clone(d.cursors)}, now)
+		h.pushTyping(d.historyStep(h.snap, d.sel), now)
 	case stepOwn:
 		d.observe()
-		h.grouped(histStep{h.snap, d.sel, slices.Clone(d.cursors)})
+		h.grouped(d.historyStep(h.snap, d.sel))
 	}
 	out := make([]spanEdit, len(all))
 	for i, s := range all {

@@ -23,6 +23,20 @@ func quiet(hs *harness) bool {
 	return !hs.tt.FramePending()
 }
 
+// rests reports whether the window asks for no frame within a second of
+// the tester's clock: what came moves in and stops, as a tab's title
+// that fades to the one read or a chevron's spring, while what pulses
+// for as long as it waits never does. How much of the clock settle gave
+// what came depends on when it landed, in its first round or a later one.
+func rests(hs *harness) bool {
+	for end := hs.tt.Now().Add(time.Second); hs.tt.Now().Before(end); {
+		if quiet(hs) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestTreeOpeningFades(t *testing.T) {
 	var o treeOpening
 	var open ui.Selection[string]

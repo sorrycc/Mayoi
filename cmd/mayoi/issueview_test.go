@@ -57,7 +57,7 @@ func TestIssueWaitsInShapes(t *testing.T) {
 	if chip, ok := hs.tt.Find(locales.PrOpen()); !ok || chip.Y != shapes.Y {
 		t.Errorf("the issue's state at %v, not where its shapes began, %v", chip, shapes)
 	}
-	if !quiet(hs) {
+	if !rests(hs) {
 		t.Error("frames are drawn once the issue came")
 	}
 }

@@ -873,9 +873,9 @@ func TestScmPanelCommitShapes(t *testing.T) {
 			t.Fatalf("a shape stays once the commits came: %s", r.key)
 		}
 	}
-	// The commits that came fade in.
-	hs.tt.Advance(motionEnter)
-	if !quiet(hs) {
+	// The commits that came fade in, and the chevron of the branch opened
+	// turns down on its spring.
+	if !rests(hs) {
 		t.Error("frames are drawn once the commits came")
 	}
 }

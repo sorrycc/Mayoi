@@ -30,7 +30,7 @@ func TestPoolReusesWorkers(t *testing.T) {
 		}
 		cmd := exec.Command(os.Args[0], "-test.run=^$")
 		cmd.Env = append(os.Environ(), "MAYOI_FAKE_REMOTE=ssh")
-		hideConsole(cmd)
+		HideWindow(cmd)
 		in, err := cmd.StdinPipe()
 		if err != nil {
 			return workerPipe{}, err
@@ -211,7 +211,7 @@ func fakeOpener(fail *atomic.Bool) (func() (workerPipe, error), func() []started
 		}
 		cmd := exec.Command(os.Args[0], "-test.run=^$")
 		cmd.Env = append(os.Environ(), "MAYOI_FAKE_REMOTE=ssh")
-		hideConsole(cmd)
+		HideWindow(cmd)
 		in, err := cmd.StdinPipe()
 		if err != nil {
 			return workerPipe{}, err

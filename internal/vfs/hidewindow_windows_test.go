@@ -5,6 +5,10 @@ import (
 	"testing"
 )
 
+// createNoWindow is CREATE_NO_WINDOW, which the syscall package does not
+// name.
+const createNoWindow = 0x08000000
+
 // The editor runs git and its other programs from a window that has no
 // console of its own, which Windows answers with a console window on the
 // desktop for every one of them: the programs are asked for none.

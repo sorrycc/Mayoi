@@ -338,7 +338,7 @@ func (c *Conn) bridgeCommand(stdin io.Reader, script string, args ...string) (*e
 	}
 	cmd.Stdin = stdin
 	cmd.Env = bridgeEnv()
-	hideConsole(cmd)
+	HideWindow(cmd)
 	return cmd, nil
 }
 

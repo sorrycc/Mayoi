@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-func hideConsole(*exec.Cmd) {}
+// HideWindow does nothing: only Windows gives a program started without a
+// console one of its own.
+func HideWindow(*exec.Cmd) {}
 
 func consoleHidden(*exec.Cmd) bool { return true }
 

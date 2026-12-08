@@ -346,7 +346,7 @@ func CommandEnvironment(dir string, env, unset []string, stdin io.Reader, name s
 	}
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
-	HideWindow(cmd)
+	remote.HideWindow(cmd)
 	if len(env) > 0 || len(unset) > 0 {
 		cmd.Env = []string{}
 		for _, value := range os.Environ() {

@@ -117,7 +117,7 @@ func masterCommandArgs(sock, host string) []string {
 // window for each one.
 func hiddenCommand(name string, arg ...string) *exec.Cmd {
 	cmd := exec.Command(name, arg...)
-	hideConsole(cmd)
+	HideWindow(cmd)
 	return cmd
 }
 

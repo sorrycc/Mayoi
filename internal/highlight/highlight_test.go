@@ -11,6 +11,17 @@ import (
 	"github.com/alecthomas/chroma/v2"
 )
 
+// relex lexes the lines of request r again, given those of the same lines
+// of an earlier text, as relexPatch patches them, and reports whether the
+// lines are surely as lexing all of them makes them.
+func relex(l chroma.Lexer, r request, prev []Line) ([]Line, bool) {
+	p := relexPatch(l, r, prev)
+	if p.same {
+		return prev, true
+	}
+	return p.apply(prev), p.exact
+}
+
 func TestLexSplitsTokensByLine(t *testing.T) {
 	src := "package main\n\n/* a\nb */\nfunc f() string { return \"hé\" }\n"
 	lines := Lex(Lexer("x.go"), src)

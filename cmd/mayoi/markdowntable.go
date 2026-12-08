@@ -330,12 +330,3 @@ func tableColRemove(line string, k int) (start, end int, with string, ok bool) {
 	}
 	return start, end, "", true
 }
-
-// applyTableEdits makes edits of a table's source, src.
-func applyTableEdits(src string, edits []tableEdit) string {
-	for i := len(edits) - 1; i >= 0; i-- {
-		e := edits[i]
-		src = src[:e.start] + e.text + src[e.end:]
-	}
-	return src
-}

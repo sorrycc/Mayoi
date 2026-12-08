@@ -266,14 +266,6 @@ func runAsAdmin(cmd string) error {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// ShellPath is where the user's shell looks for commands, which an app
-// opened from the Finder does not inherit: the login shell's folders
-// first, in its order, then those of PATH it lacks.
-func ShellPath() []string {
-	path, _ := ShellEnvironment()
-	return path
-}
-
 // LoginPath is where the command interpreter looks. On Windows it is the
 // process's PATH; elsewhere only the login shell's, not Finder-only
 // fallback directories that the user's terminal cannot find.

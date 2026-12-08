@@ -11,6 +11,15 @@ import (
 	"mayoi/locales"
 )
 
+// applyTableEdits makes edits of a table's source, src.
+func applyTableEdits(src string, edits []tableEdit) string {
+	for i := len(edits) - 1; i >= 0; i-- {
+		e := edits[i]
+		src = src[:e.start] + e.text + src[e.end:]
+	}
+	return src
+}
+
 func TestTableRowCells(t *testing.T) {
 	for _, tc := range []struct {
 		line     string

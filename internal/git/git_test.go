@@ -258,7 +258,8 @@ func TestCommitHookFindsShellCommands(t *testing.T) {
 	if err := r.Commit("before", false); err == nil {
 		t.Fatal("the hook found pnpm on the system's path")
 	}
-	t.Setenv("PATH", strings.Join(cli.ShellPath(), string(os.PathListSeparator)))
+	shellPath, _ := cli.ShellEnvironment()
+	t.Setenv("PATH", strings.Join(shellPath, string(os.PathListSeparator)))
 	if err := r.Commit("after", false); err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// writable reports whether the right-hand source is live and editable.
+func (f *diffFile) writable() bool { return f.writableSide(1) }
+
 // diffEditRow returns the row of a diff that shows line of the new side of
 // the file at path, -1 for none.
 func diffEditRow(v *diffView, path string, line int) int {

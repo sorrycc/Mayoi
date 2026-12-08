@@ -89,14 +89,6 @@ func (f *framer) read() (byte, []byte, error) {
 	return kind, buf, nil
 }
 
-// callFrames runs script on a worker speaking the frame loop. stdin is
-// read until EOF; its length is not needed. The exit code is script's.
-// One worker reuses a framer across commands; callFrames is one command
-// on a fresh stream.
-func callFrames(ctx context.Context, rw io.ReadWriter, script string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	return newFramer(rw, rw).roundTrip(ctx, script, stdin, stdout, stderr)
-}
-
 func (f *framer) roundTrip(ctx context.Context, script string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if ctx == nil {
 		ctx = context.Background()

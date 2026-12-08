@@ -348,6 +348,13 @@ func TestPreserveBrokenCommandLink(t *testing.T) {
 	}
 }
 
+// shellPath is where the user's shell looks for commands, as
+// ShellEnvironment finds it.
+func shellPath() []string {
+	path, _ := ShellEnvironment()
+	return path
+}
+
 // Opened from the Finder, the app has the system's folders only: the login
 // shell's come first, and none twice.
 func TestShellPath(t *testing.T) {
@@ -363,7 +370,7 @@ func TestShellPath(t *testing.T) {
 	t.Setenv("SHELL", sh)
 	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
 	want := []string{tools, "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
-	if got := ShellPath(); !slices.Equal(got, want) {
+	if got := shellPath(); !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
@@ -434,7 +441,7 @@ func TestLoginPathExcludesFinderFallback(t *testing.T) {
 	if got := Dirs(dir, LoginPath()); len(got) != 0 {
 		t.Fatalf("installation chose a Finder-only directory: %v", got)
 	}
-	if got := ShellPath(); !slices.Contains(got, "/usr/local/bin") {
+	if got := shellPath(); !slices.Contains(got, "/usr/local/bin") {
 		t.Fatalf("application lost its fallback PATH: %v", got)
 	}
 	t.Setenv("SHELL", filepath.Join(dir, "missing"))

@@ -134,16 +134,6 @@ func (s *claudeThemeSync) run() {
 	}
 }
 
-// wait waits until the sync has nothing more to do, for the tests.
-func (s *claudeThemeSync) wait() {
-	s.mu.Lock()
-	idle := s.idle
-	s.mu.Unlock()
-	if idle != nil {
-		<-idle
-	}
-}
-
 // current is the status of the last sync.
 func (s *claudeThemeSync) current() claudeThemeStatus {
 	s.mu.Lock()

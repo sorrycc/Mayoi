@@ -578,40 +578,20 @@ func lexRange(l chroma.Lexer, src Source, first, end int) []Line {
 	return Lex(l, src.Slice(start, stop))
 }
 
-// relexAhead is how many lines below a change relex first gives the
+// relexAhead is how many lines below a change relexPatch first gives the
 // lexer, and relexMargin how far above where the text was cut its lexing
 // must settle to be kept.
 const relexAhead, relexMargin = 160, 32
 
-// relex lexes the lines of request r again, given those of the same lines
-// of an earlier text: only the lines that changed, and around them.
-//
-// Chroma's lexers cannot start in the state a line starts in, so lexing
-// starts some way above the change, as at the start of the text, at a
-// line outside any token over lines, and is kept only if the lines with
-// tokens between come out as they did: else it starts further up. Below
-// the change, it goes on until a few lines with tokens come out as they
-// did, ending outside any token over lines, after which the earlier
-// tokens hold.
-//
-// It reports whether the lines are surely as lexing all of them makes
-// them: when they are those of the earlier text, or lexed from the start.
-func relex(l chroma.Lexer, r request, prev []Line) ([]Line, bool) {
-	p := relexPatch(l, r, prev)
-	if p.same {
-		return prev, true
-	}
-	return p.apply(prev), p.exact
-}
-
-// patch is what relex changes in the earlier lines: lines takes the place
-// of prev[from:to], or none when same.
+// patch is what relexPatch changes in the earlier lines: lines takes the
+// place of prev[from:to], or none when same.
 type patch struct {
 	from, to int
 	lines    []Line
 	same     bool
-	// exact is relex's report: the lines are as lexing all of them makes
-	// them.
+	// exact reports whether the lines are surely as lexing all of them
+	// makes them: when they are those of the earlier text, or lexed from
+	// the start.
 	exact bool
 }
 
@@ -625,7 +605,17 @@ func (p patch) apply(prev []Line) []Line {
 // can be written over them.
 func (p patch) inPlace() bool { return !p.same && len(p.lines) == p.to-p.from }
 
-// relexPatch does relex's work, returning the lines it changes.
+// relexPatch lexes the lines of request r again, given those of the same
+// lines of an earlier text: only the lines that changed, and around them,
+// returning the lines it changes.
+//
+// Chroma's lexers cannot start in the state a line starts in, so lexing
+// starts some way above the change, as at the start of the text, at a
+// line outside any token over lines, and is kept only if the lines with
+// tokens between come out as they did: else it starts further up. Below
+// the change, it goes on until a few lines with tokens come out as they
+// did, ending outside any token over lines, after which the earlier
+// tokens hold.
 func relexPatch(l chroma.Lexer, r request, prev []Line) patch {
 	n := r.last - r.first + 1
 	// The lines are read from the text at once: reading each from it

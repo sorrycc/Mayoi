@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -202,17 +201,6 @@ type mergeRegion struct {
 	takenL     bool
 	takenR     bool
 	baseSame   bool
-}
-
-// name is a region's ranges, as the tests read them.
-func (r *mergeRegion) name() string {
-	return "base " + ita(r.baseLo, r.baseHi) + " ours " + ita(r.oursLo, r.oursHi) +
-		" theirs " + ita(r.theirsLo, r.theirsHi)
-}
-
-// ita is a range of line numbers, as "[lo,hi)".
-func ita(lo, hi int) string {
-	return "[" + strconv.Itoa(lo) + "," + strconv.Itoa(hi) + ")"
 }
 
 // mergeRegions returns the conflicts of a three-way merge of base: the

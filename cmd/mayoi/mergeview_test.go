@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,17 @@ import (
 	gitpkg "mayoi/internal/git"
 	"mayoi/locales"
 )
+
+// name is a region's ranges, as the tests read them.
+func (r *mergeRegion) name() string {
+	return "base " + ita(r.baseLo, r.baseHi) + " ours " + ita(r.oursLo, r.oursHi) +
+		" theirs " + ita(r.theirsLo, r.theirsHi)
+}
+
+// ita is a range of line numbers, as "[lo,hi)".
+func ita(lo, hi int) string {
+	return "[" + strconv.Itoa(lo) + "," + strconv.Itoa(hi) + ")"
+}
 
 func TestMergeRegions(t *testing.T) {
 	base := []string{"l1", "l2", "l3", "l4", "l5", "l6"}

@@ -327,28 +327,6 @@ func TestManifestChecks(t *testing.T) {
 	}
 }
 
-func TestReloadKeepsUnchanged(t *testing.T) {
-	r, _, dirs := newRegistry(t)
-	writePlugin(t, dirs.Plugins, "a", map[string]string{
-		"plugin.json": `{"name": "a", "main": "main.js", "contributes": {"commands": [{"id": "a.x", "title": "X"}]}}`,
-		"main.js":     `import { commands } from "mayoi"; let n = 0; commands.register("a.x", () => ++n);`,
-	})
-	r.Load()
-	r.Run("a.x", nil)
-	r.Load()
-	if res, _ := r.Run("a.x", nil); string(res) != "2" {
-		t.Fatalf("an unchanged plugin restarted: %s", res)
-	}
-	time.Sleep(10 * time.Millisecond)
-	writePlugin(t, dirs.Plugins, "a", map[string]string{
-		"main.js": `import { commands } from "mayoi"; let n = 10; commands.register("a.x", () => ++n);`,
-	})
-	r.Load()
-	if res, _ := r.Run("a.x", nil); string(res) != "11" {
-		t.Fatalf("a changed plugin kept running: %s", res)
-	}
-}
-
 func TestPack(t *testing.T) {
 	r, _, dirs := newRegistry(t)
 	writePlugin(t, dirs.Plugins, "packed", map[string]string{

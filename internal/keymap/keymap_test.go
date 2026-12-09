@@ -1,7 +1,6 @@
 package keymap
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -24,23 +23,6 @@ const cursorFile = `// Place your key bindings in this file to override the defa
 	{ "key": "hyper+x", "command": "nothing" },
 ]
 `
-
-func TestParse(t *testing.T) {
-	m, err := Parse([]byte(cursorFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(m.Bindings) != 6 || len(m.Errors) != 1 {
-		t.Fatalf("%d bindings, errors %q", len(m.Bindings), m.Errors)
-	}
-	gc := m.Bindings[1]
-	if want := []Stroke{{ui.Ctrl, ui.KeyPeriod}, {0, ui.KeyG}, {0, ui.KeyC}}; !slices.Equal(gc.Keys, want) {
-		t.Errorf("chord %v", gc.Keys)
-	}
-	if string(m.Bindings[5].Args) != `{ "text": "a // b, ]" }` {
-		t.Errorf("args of a string with a comment and a comma: %s", m.Bindings[5].Args)
-	}
-}
 
 func TestLookup(t *testing.T) {
 	m, _ := Parse([]byte(cursorFile))

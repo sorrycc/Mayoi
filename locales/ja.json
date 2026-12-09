@@ -2214,5 +2214,12 @@
   "diffOnlySelectedPaths": "選択したパスのみ表示",
   "prefTitleDiffHistoryOnly": "コミットを履歴の範囲に絞る",
   "prefDescDiffHistoryOnly": "ファイルやフォルダの履歴から開いたコミットは、その履歴の範囲のファイルだけを表示します。diff ツールバーの「選択したパスのみ表示」でコミットのすべてのファイルを表示できます。",
+  "cmdSignatureHelp": "シグネチャヘルプを表示",
+  "cmdSignatureNext": "次のシグネチャ",
+  "cmdSignaturePrevious": "前のシグネチャ",
+  "signatureNone": "ここにはシグネチャヘルプがありません",
+  "signatureUnsupported": "言語サーバーはシグネチャヘルプを提供していません",
+  "signatureFailed": "シグネチャヘルプを読み込めませんでした",
+  "signatureLoading": "シグネチャヘルプを読み込み中…",
   "scmPathHistoryMore": "… ほか {count} 件"
 }

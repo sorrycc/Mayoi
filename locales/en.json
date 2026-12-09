@@ -2442,5 +2442,12 @@
   "diffOnlySelectedPaths": "Only Selected Paths",
   "prefTitleDiffHistoryOnly": "Filter Commits to the History",
   "prefDescDiffHistoryOnly": "A commit opened from a file's or folder's history shows only the files of that history; the diff's Only Selected Paths button shows every file of the commit.",
+  "cmdSignatureHelp": "Show Signature Help",
+  "cmdSignatureNext": "Next Signature",
+  "cmdSignaturePrevious": "Previous Signature",
+  "signatureNone": "No signature help here",
+  "signatureUnsupported": "The language server does not provide signature help",
+  "signatureFailed": "Couldn't load signature help",
+  "signatureLoading": "Reading signature help…",
   "scmPathHistoryMore": "… and {count, plural, one {# more} other {# more}}"
 }

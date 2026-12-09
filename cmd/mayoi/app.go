@@ -423,6 +423,7 @@ type app struct {
 	signin     *signin
 	diagram    *diagramOverlay // a preview's diagram shown over the window
 	completion completionSuggest
+	signature  signatureSession
 	// picksOpened counts the pickers opened, Quick Open's and the plugins':
 	// an answer asked for before one opened does not take its place.
 	picksOpened int

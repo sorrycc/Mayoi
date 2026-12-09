@@ -175,7 +175,7 @@ func (a *app) restHover(c *ui.Context, d *editor, area ui.Element, g geometry, s
 			return
 		}
 	}
-	if !area.Hovered() || !a.prefs().EditorHover || live || a.hover != nil && !a.hover.auto {
+	if !area.Hovered() || !a.prefs().EditorHover || live || a.signature.ed != nil || a.hover != nil && !a.hover.auto {
 		if r.ed == d {
 			a.dropRest()
 		}

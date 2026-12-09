@@ -834,6 +834,14 @@ func (a *app) editorKey(d *editor, ev ui.InputEvent) bool {
 	if a.completionKey(d, ev) {
 		return true
 	}
+	if ev.Key == ui.KeyEscape && ev.Mods == 0 && !d.composing && a.signature.ed == d {
+		// Only a card on screen takes Escape; a pending request just ends.
+		shown := a.signature.card != nil
+		a.closeSignature()
+		if shown {
+			return true
+		}
+	}
 	// The mouse's back and forward buttons go through the history of the
 	// jumps, as a browser's do.
 	if (ev.Key == ui.KeyBack || ev.Key == ui.KeyForward) && ev.Mods == 0 {
@@ -873,6 +881,10 @@ func (a *app) editorKey(d *editor, ev ui.InputEvent) bool {
 		return true
 	}
 	if len(d.cursors) > 0 && a.multiKey(d, ev) {
+		return true
+	}
+	if ev.Key == ui.KeySpace && ev.Mods == ui.Ctrl|ui.Shift && !a.keyBound(ui.Ctrl|ui.Shift, ui.KeySpace) {
+		a.post(a.showSignatureHelp)
 		return true
 	}
 	if ev.Key == ui.KeySpace && ev.Mods == ui.Ctrl && !a.keyBound(ui.Ctrl, ui.KeySpace) {

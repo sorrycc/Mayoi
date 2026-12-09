@@ -105,6 +105,15 @@ func (d *document) observe() {
 	if len(t.cursors) > 0 && t.typeAtAll(old, snap, sel) {
 		return
 	}
+	// A deletion may expose a trigger character; only inserted text triggers
+	// a new signature session. Active sessions still follow every edit.
+	t.signatureTrigger = ""
+	if inserted := snap.Len() - old.Len() + max(sel[0], sel[1]) - min(sel[0], sel[1]); inserted > 0 {
+		at := min(sel[0], sel[1]) + inserted
+		if at > 0 && at <= snap.Len() {
+			t.signatureTrigger = snap.Slice(at-1, at)
+		}
+	}
 	// Brackets and quotes typed close, in the same step.
 	if t.autoClose(old, snap, sel) {
 		h.snap = d.buf.Snapshot()

@@ -53,6 +53,13 @@ var galleryStates = []struct {
 			{Label: "Println", Kind: 3, Detail: "func(a ...any) (n int, err error)"},
 		}}
 	}},
+	{"signature-loading", func(hs *harness) {
+		gallerySignature(hs, false)
+		hs.a.signature.card, hs.a.signature.help = nil, lsp.SignatureHelp{}
+		hs.a.signature.waitingAt = hs.tt.Now().Add(-readingShows)
+	}},
+	{"signature-help", func(hs *harness) { gallerySignature(hs, false) }},
+	{"signature-completion", func(hs *harness) { gallerySignature(hs, true) }},
 	{"language-picker", func(hs *harness) {
 		hs.a.newFile()
 		hs.a.openLanguagePicker()
@@ -665,4 +672,19 @@ func galleryName(state, loc, theme string, dark bool) string {
 		mode = "dark"
 	}
 	return strings.Join([]string{state, loc, theme, mode}, "-")
+}
+
+func gallerySignature(hs *harness, completion bool) {
+	hs.a.openFile(hs.path("main.go"), true)
+	hs.settle()
+	d := hs.a.activeEditor()
+	at := strings.Index(d.buf.String(), "fmt.Println(") + len("fmt.Println(")
+	hs.place(d, at, at)
+	hs.a.signature = signatureSession{ed: d, version: d.buf.Version(), sel: d.sel, valid: func() bool { return true }}
+	var help lsp.SignatureHelp
+	json.Unmarshal([]byte(`{"signatures":[{"label":"Println(名字 string, values ...any) (n int, err error)","parameters":[{"label":"名字 string","documentation":{"kind":"plaintext","value":"The *name* to print, including 中文 and 😀."}},{"label":"values ...any"}],"documentation":"Writes the arguments to **standard output**.\n\nSee [the documentation](https://pkg.go.dev/fmt)."},{"label":"Println(values ...any)","parameters":[{"label":"values ...any"}]}]}`), &help)
+	hs.a.receiveSignature(help, nil, false)
+	if completion {
+		hs.a.completion = completionSuggest{ed: d, from: at, caret: at, current: func() bool { return true }, items: []lsp.CompletionItem{{Label: "name", Kind: 6, Detail: "string"}, {Label: "value", Kind: 6, Detail: "any"}}}
+	}
 }

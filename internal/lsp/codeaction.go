@@ -26,12 +26,31 @@ type syncedDocument struct {
 
 // OpenContext synchronizes changed text within ctx and returns its protocol version.
 func (c *Client) OpenContext(ctx context.Context, uri, language, text string) (int, error) {
+	return c.openContext(ctx, ctx, uri, language, text)
+}
+
+// OpenRequestContext drops queued snapshots on cancellation and lets started
+// writes finish within ctx's deadline, keeping the shared transport intact.
+func (c *Client) OpenRequestContext(ctx context.Context, uri, language, text string) (int, error) {
+	writeCtx := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		writeCtx, cancel = context.WithDeadline(writeCtx, deadline)
+		defer cancel()
+	}
+	return c.openContext(ctx, writeCtx, uri, language, text)
+}
+
+func (c *Client) openContext(ctx, writeCtx context.Context, uri, language, text string) (int, error) {
 	select {
 	case c.opening <- struct{}{}:
 	case <-ctx.Done():
 		return 0, ctx.Err()
 	}
 	defer func() { <-c.opening }()
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	c.mu.Lock()
 	doc, open := c.documents[uri]
 	if open && doc.synced && doc.text == text && doc.language == language {
@@ -58,7 +77,7 @@ func (c *Client) OpenContext(ctx context.Context, uri, language, text string) (i
 		params = map[string]any{"textDocument": map[string]any{
 			"uri": uri, "version": version, "languageId": LanguageID(language, uri), "text": text}}
 	}
-	err := c.send(ctx, method, params, nil)
+	err := c.send(writeCtx, method, params, nil)
 	c.mu.Lock()
 	doc.synced = err == nil
 	c.mu.Unlock()

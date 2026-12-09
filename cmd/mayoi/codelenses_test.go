@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"mayoi/internal/highlight"
 	"mayoi/internal/plugin"
 )
@@ -19,6 +21,10 @@ commands.register("lens.publish", async (arg) => {
  const ed = await editor.active(), snap = await ed.document.snapshot();
  return languages.setCodeLenses(ed.document.ref, [{id:"analyze", line:Number(arg ?? 1), title:"Run Analysis", command:"lens.click", arg:"original"}], {version:snap.version});
 });
+commands.register("lens.update", async arg => {
+ const ed = await editor.active(), update = JSON.parse(arg);
+ return languages.setCodeLenses(ed.document.ref, update.items, {version:update.version});
+});
 commands.register("lens.click", (arg, context) => { seen = {arg,context}; });
 commands.register("lens.seen", () => seen);
 commands.register("lens.crash", () => { while(true) {} });
@@ -27,7 +33,7 @@ commands.register("lens.output", async arg => { const ref=JSON.parse(arg); await
 
 func lensFiles() map[string]map[string]string {
 	return map[string]map[string]string{"lens": {
-		"plugin.json": `{"name":"lens","main":"main.ts","contributes":{"commands":[{"id":"lens.publish","title":"Publish"},{"id":"lens.click","title":"Click"},{"id":"lens.seen","title":"Seen"},{"id":"lens.output","title":"Output"},{"id":"lens.crash","title":"Crash"}]}}`,
+		"plugin.json": `{"name":"lens","main":"main.ts","contributes":{"commands":[{"id":"lens.publish","title":"Publish"},{"id":"lens.update","title":"Update"},{"id":"lens.click","title":"Click"},{"id":"lens.seen","title":"Seen"},{"id":"lens.output","title":"Output"},{"id":"lens.crash","title":"Crash"}]}}`,
 		"main.ts":     lensProbe,
 	}}
 }
@@ -60,9 +66,9 @@ func TestPluginCodeLensesVersionAndRuntime(t *testing.T) {
 	if result.Arg != "original" || result.Context.Source != "codeLens" || *result.Context.Document != a.documentRef(d) || result.Context.Position.Line != 1 {
 		t.Fatalf("wrong context: %s", seen)
 	}
-	d.buf.Set("changed\n")
-	if len(d.currentLenses()) != 0 {
-		t.Fatal("stale actions survived edit")
+	d.buf.Replace(0, 0, "changed ")
+	if len(d.currentLenses()) != 1 {
+		t.Fatal("refresh removed the previous actions")
 	}
 	stale, _ := json.Marshal(map[string]any{"ref": a.documentRef(d), "version": old.version, "items": old.items})
 	done := make(chan pluginReply, 1)
@@ -300,5 +306,376 @@ func TestPluginCodeLensPointerExpiresOnEdit(t *testing.T) {
 		if got := pluginRun(t, hs, h, "lens.seen", nil, nil); string(got) != "null" {
 			t.Fatalf("old pointer press invoked a replaced action: %s", got)
 		}
+	}
+}
+
+func TestCodeLensPositionsFollowEdits(t *testing.T) {
+	const text = "header 😀\nanalyze one\nmiddle\nanalyze two\nlast\n"
+	for _, tc := range []struct {
+		name  string
+		edits []textEdit
+		want  []int
+	}{
+		{name: "character above", edits: []textEdit{{0, 0, "字"}}, want: []int{1, 3}},
+		{name: "newline at anchor", edits: []textEdit{{9, 9, "\n"}}, want: []int{2, 4}},
+		{name: "newline inside anchor", edits: []textEdit{{16, 16, "\n"}}, want: []int{1, 4}},
+		{name: "delete above", edits: []textEdit{{0, 9, ""}}, want: []int{0, 2}},
+		{name: "delete anchor", edits: []textEdit{{9, 21, ""}}, want: []int{2}},
+		{name: "join anchor", edits: []textEdit{{8, 9, ""}}, want: []int{0, 2}},
+		{name: "multiple edits", edits: []textEdit{{21, 21, "new\n"}, {0, 0, "new\n"}}, want: []int{2, 5}},
+		{name: "replace several lines", edits: []textEdit{{0, 45, strings.ToUpper(text)}}, want: []int{1, 3}},
+		{name: "delete document", edits: []textEdit{{0, 45, ""}}, want: []int{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &document{buf: ui.NewTextBuffer(text)}
+			d.lenses = []codeLensBatch{{items: []codeLens{{Line: 1}, {Line: 3}}, snap: d.buf.Snapshot()}}
+			for _, e := range tc.edits {
+				d.buf.Replace(e.start, e.end, e.text)
+			}
+			d.codeLensesFollow(tc.edits, d.buf.Snapshot())
+			items := d.lenses[0].items
+			if len(items) != len(tc.want) {
+				t.Fatalf("got %+v, want lines %v", items, tc.want)
+			}
+			for i, line := range tc.want {
+				if items[i].Line != line {
+					t.Fatalf("got %+v, want lines %v", items, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestPluginCodeLensRefreshKeepsLayout(t *testing.T) {
+	for _, wrap := range []bool{false, true} {
+		t.Run(fmt.Sprint(wrap), func(t *testing.T) {
+			hs, d := editHarness(t, "lenses.txt", "Document\nanalyze one\nmiddle\nanalyze two\nlast\nanalyze three\n")
+			a := hs.a
+			a.settings.WordWrap = wrap
+			a.settings.AutoSave = false
+			h := withPlugins(hs, lensFiles())
+			items := []codeLens{
+				{ID: "one", Line: 1, Title: "Run Analysis", Command: "lens.click"},
+				{ID: "two", Line: 3, Title: "Run Second", Command: "lens.click"},
+				{ID: "three", Line: 5, Title: "Run Third", Command: "lens.click"},
+			}
+			publish := func(version uint64, items []codeLens) string {
+				t.Helper()
+				raw, err := json.Marshal(map[string]any{"version": version, "items": items})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(pluginRun(t, hs, h, "lens.update", string(raw), nil))
+			}
+			if publish(d.buf.Version(), items) != "true" {
+				t.Fatal("publish failed")
+			}
+			_, at := d.buf.Snapshot().LineRange(1)
+			hs.place(d, at, at)
+			positions := map[string]ui.Rect{}
+			for _, item := range items {
+				r, ok := hs.tt.Find(item.Title)
+				if !ok {
+					t.Fatalf("missing %s", item.Title)
+				}
+				positions[item.Title] = r
+			}
+			textAt, _ := d.buf.Snapshot().LineRange(5)
+			before, _ := a.hoverAnchor(&hoverCard{ed: d, at: textAt})
+			y, old := d.vscroll.Y, d.lenses[0]
+			hs.shot("code-lenses-refresh-before-" + fmt.Sprint(wrap))
+			check := func() {
+				t.Helper()
+				for title, want := range positions {
+					if r, ok := hs.tt.Find(title); !ok || r != want {
+						t.Fatalf("%s moved or disappeared: %+v, want %+v", title, r, want)
+					}
+				}
+				at, _ := d.buf.Snapshot().LineRange(5)
+				after, ok := a.hoverAnchor(&hoverCard{ed: d, at: at})
+				if !ok || after.Y != before.Y || d.vscroll.Y != y {
+					t.Fatalf("source jumped: before %+v, after %+v, scroll %v -> %v", before, after, y, d.vscroll.Y)
+				}
+			}
+			for range 3 {
+				hs.tt.Type("x")
+				hs.settle()
+				check()
+			}
+			hs.shot("code-lenses-refresh-pending-" + fmt.Sprint(wrap))
+			if err := hs.tt.Click("Run Analysis"); err != nil {
+				t.Fatal(err)
+			}
+			a.runCodeLens(d.document, old, old.items[0])
+			if got := pluginRun(t, hs, h, "lens.seen", nil, nil); string(got) != "null" {
+				t.Fatalf("stale command ran: %s", got)
+			}
+			if publish(old.version, nil) != "false" {
+				t.Fatal("stale result accepted")
+			}
+			check()
+			if publish(d.buf.Version(), items) != "true" {
+				t.Fatal("refresh failed")
+			}
+			check()
+			version := d.buf.Version()
+			saveAndRead(t, hs, d)
+			saveAndRead(t, hs, d)
+			if d.buf.Version() != version {
+				t.Fatal("save changed text version")
+			}
+			check()
+			if err := hs.tt.Click("Run Analysis"); err != nil {
+				t.Fatal(err)
+			}
+			hs.until("refreshed action ran", func() bool { return string(pluginRun(t, hs, h, "lens.seen", nil, nil)) != "null" })
+			if publish(d.buf.Version(), nil) != "true" || len(d.currentLenses()) != 0 {
+				t.Fatal("empty result kept actions")
+			}
+		})
+	}
+}
+
+func TestPluginCodeLensFollowsTypingAndUndo(t *testing.T) {
+	hs, d := editHarness(t, "lenses.txt", "Document\nanalyze input\nlast\n")
+	h := withPlugins(hs, lensFiles())
+	pluginRun(t, hs, h, "lens.publish", nil, nil)
+	at, _ := d.buf.Snapshot().LineRange(1)
+	hs.place(d, at, at)
+	hs.tt.Type("\n")
+	hs.settle()
+	check := func(line int) {
+		t.Helper()
+		batches := d.currentLenses()
+		if len(batches) != 1 || batches[0].items[0].Line != line {
+			t.Fatalf("action did not follow line %d: %+v", line, batches)
+		}
+		at, _ := d.buf.Snapshot().LineRange(line)
+		anchor, visible := hs.a.hoverAnchor(&hoverCard{ed: d, at: at})
+		r, ok := hs.tt.Find("Run Analysis")
+		if !visible || !ok || math.Abs(float64(r.Y+r.H-anchor.Y)) > 1 {
+			t.Fatalf("button %+v detached from text %+v", r, anchor)
+		}
+	}
+	check(2)
+	d.undo()
+	hs.settle()
+	check(1)
+	d.redo()
+	hs.settle()
+	check(2)
+	_, end := d.buf.Snapshot().LineRange(3)
+	d.edit([2]int{}, textEdit{0, 0, "prefix\n"}, textEdit{end, end, "\n"})
+	hs.settle()
+	check(3)
+	d.undo()
+	hs.settle()
+	check(2)
+	d.edit([2]int{}, textEdit{0, 9, ""})
+	hs.settle()
+	check(1)
+	at, end = d.buf.Snapshot().LineRange(1)
+	d.edit([2]int{}, textEdit{at, end + 1, ""})
+	hs.settle()
+	if len(d.currentLenses()) != 0 {
+		t.Fatal("deleted anchor kept its action")
+	}
+}
+
+func TestPluginCodeLensRepeatedMarkers(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		for _, tc := range []struct {
+			name, text string
+			anchor     int
+			edit       textEdit
+			want       int
+		}{
+			{
+				name: "insert request",
+				text: "###\nGET /old\n",
+				edit: textEdit{0, 0, "###\nGET /new\n"},
+				want: 2,
+			},
+			{
+				name:   "delete request",
+				text:   "###\nGET /new\n###\nGET /old\n",
+				anchor: 2,
+				edit:   textEdit{0, 13, ""},
+			},
+		} {
+			t.Run(fmt.Sprint(native)+"/"+tc.name, func(t *testing.T) {
+				hs, d := editHarness(t, "requests.txt", tc.text)
+				h := withPlugins(hs, lensFiles())
+				pluginRun(t, hs, h, "lens.publish", fmt.Sprint(tc.anchor), nil)
+				check := func(line int) {
+					t.Helper()
+					batches := d.currentLenses()
+					if len(batches) != 1 || len(batches[0].items) != 1 || batches[0].items[0].Line != line {
+						t.Fatalf("request action lost its anchor at line %d: %+v", line, batches)
+					}
+					if _, ok := hs.tt.Find("Run Analysis"); !ok {
+						t.Fatal("request action disappeared")
+					}
+				}
+				if native {
+					hs.place(d, tc.edit.start, tc.edit.end)
+					if tc.edit.text == "" {
+						hs.tt.Key(0, ui.KeyBackspace)
+					} else {
+						hs.tt.Type(tc.edit.text)
+					}
+				} else {
+					d.edit([2]int{}, tc.edit)
+				}
+				hs.settle()
+				check(tc.want)
+				d.undo()
+				hs.settle()
+				check(tc.anchor)
+				d.redo()
+				hs.settle()
+				check(tc.want)
+			})
+		}
+	}
+}
+
+func TestPluginCodeLensMoveLines(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		down  bool
+		spans [][2]int
+		want  []int
+	}{
+		{name: "down", down: true, spans: [][2]int{{0, 0}}, want: []int{1, 0, 2, 3}},
+		{name: "up", spans: [][2]int{{1, 1}}, want: []int{1, 0, 2, 3}},
+		{name: "block", down: true, spans: [][2]int{{0, 1}}, want: []int{1, 2, 0, 3}},
+		{name: "multiple", down: true, spans: [][2]int{{0, 0}, {2, 2}}, want: []int{1, 0, 3, 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hs, d := editHarness(t, "lenses.txt", "func TestA() {}\nfunc TestB() {}\nfunc TestC() {}\nfunc TestD() {}\n")
+			h := withPlugins(hs, lensFiles())
+			items := make([]codeLens, 4)
+			for i := range items {
+				items[i] = codeLens{
+					ID:      fmt.Sprint(i),
+					Line:    i,
+					Title:   fmt.Sprint("Run ", i),
+					Command: "lens.click",
+				}
+			}
+			raw, err := json.Marshal(map[string]any{"version": d.buf.Version(), "items": items})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pluginRun(t, hs, h, "lens.update", string(raw), nil)
+			var spans [][2]int
+			for _, lines := range tc.spans {
+				start, _ := d.buf.Snapshot().LineRange(lines[0])
+				_, end := d.buf.Snapshot().LineRange(lines[1])
+				spans = append(spans, [2]int{start, end})
+			}
+			hs.setSpans(d, spans...)
+			moveLines(d, tc.down)
+			hs.settle()
+			check := func(want []int) {
+				t.Helper()
+				batches := d.currentLenses()
+				if len(batches) != 1 || len(batches[0].items) != len(want) {
+					t.Fatalf("moving lines removed actions: %+v", batches)
+				}
+				for i, item := range batches[0].items {
+					if item.ID != items[i].ID || item.Line != want[i] {
+						t.Fatalf("action %s is at line %d, want %v", item.ID, item.Line, want)
+					}
+				}
+			}
+			check(tc.want)
+			d.undo()
+			hs.settle()
+			check([]int{0, 1, 2, 3})
+			d.redo()
+			hs.settle()
+			check(tc.want)
+		})
+	}
+}
+
+func TestPluginCodeLensUndoKeepsCurrentPublication(t *testing.T) {
+	hs, d := editHarness(t, "requests.txt", "###\nGET /old\n")
+	h := withPlugins(hs, lensFiles())
+	pluginRun(t, hs, h, "lens.publish", "0", nil)
+	d.edit([2]int{}, textEdit{0, 0, "###\nGET /new\n"})
+	update := map[string]any{
+		"version": d.buf.Version(),
+		"items": []codeLens{{
+			ID:      "analyze",
+			Line:    2,
+			Title:   "Updated Action",
+			Command: "lens.click",
+			Arg:     "updated",
+		}},
+	}
+	raw, err := json.Marshal(update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginRun(t, hs, h, "lens.update", string(raw), nil)
+	d.undo()
+	hs.settle()
+	batches := d.currentLenses()
+	if len(batches) != 1 || len(batches[0].items) != 1 {
+		t.Fatal("undo lost current publication")
+	}
+	item := batches[0].items[0]
+	if item.Line != 0 || item.Title != "Updated Action" || item.Arg != "updated" {
+		t.Fatalf("undo restored more than the position: %+v", item)
+	}
+	hs.a.runCodeLens(d.document, batches[0], item)
+	if got := pluginRun(t, hs, h, "lens.seen", nil, nil); string(got) != "null" {
+		t.Fatalf("undo made a stale action executable: %s", got)
+	}
+	update["version"], update["items"] = d.buf.Version(), []codeLens{}
+	raw, err = json.Marshal(update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginRun(t, hs, h, "lens.update", string(raw), nil)
+	d.redo()
+	hs.settle()
+	if len(d.currentLenses()) != 0 {
+		t.Fatal("redo revived cleared actions")
+	}
+}
+
+func TestPluginCodeLensRefreshDuringComposition(t *testing.T) {
+	for _, refresh := range []bool{false, true} {
+		t.Run(fmt.Sprint(refresh), func(t *testing.T) {
+			hs, d := editHarness(t, "lenses.txt", "ab\nab\nfunc TestX() {}\n")
+			h := withPlugins(hs, lensFiles())
+			pluginRun(t, hs, h, "lens.publish", "2", nil)
+			hs.setSpans(d, [2]int{3, 5}, [2]int{0, 2})
+			hs.tt.Compose("ni", 2)
+			hs.settle()
+			if !d.composing || !d.held {
+				t.Fatal("fixture did not hold mirrored input")
+			}
+			if refresh && string(pluginRun(t, hs, h, "lens.publish", "2", nil)) != "false" {
+				t.Fatal("accepted actions from a pending composition")
+			}
+			hs.tt.Type("你")
+			hs.settle()
+			expectText(t, d, "你\n你\nfunc TestX() {}\n")
+			batches := d.currentLenses()
+			if len(batches) != 1 || len(batches[0].items) != 1 || batches[0].items[0].Line != 2 {
+				t.Fatalf("composition moved the function action: %+v", batches)
+			}
+			if string(pluginRun(t, hs, h, "lens.publish", "2", nil)) != "true" {
+				t.Fatal("actions stayed blocked after composition committed")
+			}
+			if d.lenses[0].version != d.buf.Version() {
+				t.Fatal("refresh did not use the committed version")
+			}
+		})
 	}
 }

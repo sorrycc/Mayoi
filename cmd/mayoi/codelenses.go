@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"mayoi/internal/linediff"
 	"mayoi/internal/plugin"
 )
 
@@ -25,13 +27,148 @@ type codeLensBatch struct {
 	owner               *plugin.Plugin
 	generation, version uint64
 	items               []codeLens
+	snap                ui.TextSnapshot // positions follow edits; version remains the publication's
 }
 
 func (d *document) currentLenses() []codeLensBatch {
 	d.lenses = slices.DeleteFunc(d.lenses, func(b codeLensBatch) bool {
-		return b.version != d.buf.Version() || b.generation != b.owner.Generation()
+		return len(b.items) == 0 || b.generation != b.owner.Generation()
 	})
 	return d.lenses
+}
+
+func (d *document) codeLensesFollow(edits []textEdit, now ui.TextSnapshot) {
+	if len(d.lenses) == 0 {
+		return
+	}
+	added := make([]int, len(edits))
+	for i, e := range edits {
+		added[i] = strings.Count(e.text, "\n")
+	}
+	for i := range d.lenses {
+		b := &d.lenses[i]
+		if b.snap.Version() == now.Version() {
+			continue
+		}
+		items := make([]codeLens, 0, len(b.items))
+		for _, item := range b.items {
+			from, to := b.snap.LineRange(item.Line)
+			line, removed := item.Line, false
+			for j, e := range edits {
+				if e.start > from {
+					continue
+				}
+				if e.text == "" && e.end >= to && e.end > from {
+					removed = true
+					break
+				}
+				first, last := b.snap.LineAt(e.start), b.snap.LineAt(e.end)
+				if e.end <= from {
+					line += added[j] - (last - first)
+				} else {
+					line += first + min(item.Line-first, added[j]) - item.Line
+				}
+			}
+			if !removed {
+				item.Line = min(max(line, 0), now.LineCount()-1)
+				items = append(items, item)
+			}
+		}
+		b.items, b.snap = items, now
+	}
+}
+
+func (d *document) codeLensesRebase(edits []textEdit, now ui.TextSnapshot) {
+	for i := range d.lenses {
+		b := &d.lenses[i]
+		if b.snap.Version() == now.Version() {
+			continue
+		}
+		var hunks []linediff.Hunk
+		for _, e := range edits {
+			first, last := b.snap.LineAt(e.start), b.snap.LineAt(e.end)
+			from, _ := b.snap.LineRange(first)
+			_, to := b.snap.LineRange(last)
+			before := strings.Split(b.snap.Slice(from, to), "\n")
+			after := strings.Split(b.snap.Slice(from, e.start)+e.text+b.snap.Slice(e.end, to), "\n")
+			for _, h := range linediff.Hunks(before, after) {
+				h.A, h.B = h.A+first, h.B+first
+				hunks = append(hunks, h)
+			}
+		}
+		items := make([]codeLens, 0, len(b.items))
+		for _, item := range b.items {
+			line, removed := item.Line, false
+			for _, h := range hunks {
+				switch {
+				case item.Line < h.A:
+					continue
+				case item.Line >= h.A+h.ALen:
+					line += h.BLen - h.ALen
+				case h.BLen == 0:
+					removed = true
+				default:
+					// A replacement spanning the anchor keeps its relative line,
+					// rather than collapsing every action to the edit's start.
+					line -= max(0, item.Line-h.A-h.BLen+1)
+				}
+			}
+			if !removed {
+				item.Line = min(max(line, 0), now.LineCount()-1)
+				items = append(items, item)
+			}
+		}
+		b.items, b.snap = items, now
+	}
+}
+
+func moveCodeLenses(batches []codeLensBatch, first, last int, down bool) {
+	step := 1
+	if !down {
+		step = -1
+	}
+	for i := range batches {
+		items := slices.Clone(batches[i].items)
+		for j := range items {
+			line := items[j].Line
+			switch {
+			case line >= first && line <= last:
+				items[j].Line += step
+			case down && line == last+1, !down && line == first-1:
+				items[j].Line -= step * (last - first + 1)
+			}
+		}
+		batches[i].items = items
+	}
+}
+
+func (d *document) restoreCodeLensPositions(before, saved []codeLensBatch) {
+	for i, b := range before {
+		previous := slices.IndexFunc(saved, func(old codeLensBatch) bool {
+			return old.owner == b.owner && old.generation == b.generation
+		})
+		if previous < 0 {
+			continue
+		}
+		positions := make(map[string]int, len(b.items))
+		for _, item := range d.lenses[i].items {
+			positions[item.ID] = item.Line
+		}
+		for _, item := range saved[previous].items {
+			positions[item.ID] = item.Line
+		}
+		items := make([]codeLens, 0, len(b.items))
+		for _, item := range b.items {
+			line, ok := positions[item.ID]
+			if !ok {
+				continue
+			}
+			item.Line = line
+			items = append(items, item)
+		}
+		// Undo restores positions, never cleared actions or old command arguments.
+		d.lenses[i].items = items
+	}
 }
 
 func (h *pluginHost) setCodeLenses(p *plugin.Plugin, generation uint64, method string, raw json.RawMessage) (any, error) {
@@ -67,9 +204,21 @@ func (h *pluginHost) setCodeLenses(p *plugin.Plugin, generation uint64, method s
 		if err := h.validateCodeLenses(p, d, args.Items); err != nil {
 			return nil, err
 		}
+		// Mirrored input still commits with offsets from before composition.
+		if ed := d.main(); ed != nil && (len(ed.cursors) > 0 || ed.snippet != nil) {
+			if ed.composing || ed.held {
+				return false, nil
+			}
+		}
 		d.lenses = slices.DeleteFunc(d.lenses, func(b codeLensBatch) bool { return b.owner == p })
 		if len(args.Items) > 0 {
-			d.lenses = append(d.lenses, codeLensBatch{p, generation, *args.Version, args.Items})
+			d.lenses = append(d.lenses, codeLensBatch{
+				owner:      p,
+				generation: generation,
+				version:    *args.Version,
+				items:      args.Items,
+				snap:       d.buf.Snapshot(),
+			})
 		}
 		return true, nil
 	})
@@ -151,7 +300,8 @@ func (a *app) codeLensButtons(c *ui.Context, d *editor, line int) {
 			}
 			// A press must expire when its document, runtime, or command changes.
 			key := fmt.Sprintf("%p:%d:%d:%s:%s:%s", batch.owner, batch.generation, batch.version, item.ID, item.Command, item.Arg)
-			button := ui.ButtonBase(c.Key(key)).Height(a.font.lineH).Label(item.Title).Cursor(ui.CursorPointer)
+			button := ui.ButtonBase(c.Key(key)).Height(a.font.lineH).Label(item.Title).
+				Disabled(batch.version != d.buf.Version()).Cursor(ui.CursorPointer)
 			button.Children(func() { ui.Text(c, item.Title).FontSize(a.font.size * 0.85).TextColor(a.pal.muted) })
 			if button.Clicked() {
 				a.runCodeLens(d.document, batch, item)

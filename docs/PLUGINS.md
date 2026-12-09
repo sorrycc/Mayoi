@@ -708,9 +708,18 @@ to replace your plugin's actions above source lines. Each item has a stable
 `id`, zero-based `line`, `title`, your own registered `command`, and optional
 string `arg`. The promise returns `false` if the version, document, or publishing
 runtime has expired. Invalid items reject without replacing the previous batch.
+Publishing while multicursor or snippet input awaits an input method's commit
+also returns `false`, keeping existing actions. Refresh once input is committed.
 `languages.clearCodeLenses(ref)` removes this plugin's actions in that document.
 Actions are shared between views of a document, hidden inside code folds, and
-removed on text changes or plugin stop, disable, reload, removal, or crash.
+removed on plugin stop, disable, reload, removal, or crash. During text edits,
+existing actions keep their space and follow source lines, but cannot run until
+replaced with results for the current version. Deleting an anchor line removes its
+actions. Line moves and undo/redo preserve existing action identities. When recorded
+positions are unavailable, replacements spanning several lines keep approximate
+relative lines until fresh results arrive. Refresh by calling `setCodeLenses`
+directly, without clearing first; publish an empty list when no actions remain.
+A failed or cancelled refresh should leave the previous results in place.
 They appear in the source editor; Markdown Live Preview does not display them.
 Clicking delivers the original argument and a second `CommandContext` with
 `source: "codeLens"`, source document, version and line. Commands can await asynchronous

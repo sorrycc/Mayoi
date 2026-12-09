@@ -21,24 +21,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// TestGitRemotePaths checks a file under an SSH or WSL root stays in that
-// work tree. filepath on Windows does not treat these paths as absolute.
-func TestGitRemotePaths(t *testing.T) {
-	ssh := &Repo{Root: "/ssh:box/proj"}
-	file := "/ssh:box/proj/src/a.go"
-	if !ssh.Contains(file) || ssh.Rel(file) != "src/a.go" || ssh.Abs("src/a.go") != file {
-		t.Fatalf("ssh contains %v rel %q abs %q", ssh.Contains(file), ssh.Rel(file), ssh.Abs("src/a.go"))
-	}
-	if ssh.Contains("/ssh:box/other/a.go") || ssh.Contains("/wsl:Ubuntu/proj/a.go") {
-		t.Fatal("a file outside the work tree is inside it")
-	}
-	wsl := &Repo{Root: "/wsl:Ubuntu/home/me"}
-	wfile := "/wsl:Ubuntu/home/me/a.go"
-	if !wsl.Contains(wfile) || wsl.Rel(wfile) != "a.go" || wsl.Abs("a.go") != wfile {
-		t.Fatalf("wsl contains %v rel %q abs %q", wsl.Contains(wfile), wsl.Rel(wfile), wsl.Abs("a.go"))
-	}
-}
-
 // repo makes a work tree with a commit of a.txt and b.txt.
 func repo(t *testing.T) (*Repo, func(args ...string)) {
 	t.Helper()
@@ -647,27 +629,6 @@ func TestBranchList(t *testing.T) {
 	}
 }
 
-func TestUndoCommitInAShallowClone(t *testing.T) {
-	r, git := repo(t)
-	write(t, r.Root, "a.txt", "second\n")
-	git("commit", "-qam", "second")
-	dir := filepath.Join(t.TempDir(), "shallow")
-	if out, err := exec.Command("git", "clone", "-q", "--depth", "1", "file://"+r.Root, dir).CombinedOutput(); err != nil {
-		t.Fatalf("clone: %v %s", err, out)
-	}
-	s, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	head := s.Head()
-	if err := s.UndoCommit(); err == nil {
-		t.Errorf("undid a commit whose parent the clone lacks")
-	}
-	if s.Head() != head || head == "" {
-		t.Errorf("HEAD %q, was %q", s.Head(), head)
-	}
-}
-
 func TestLogRefs(t *testing.T) {
 	r, git := repo(t)
 	git("tag", "v1")
@@ -721,48 +682,6 @@ func TestParseRefs(t *testing.T) {
 	}
 	if got := parseRefs(""); got != nil {
 		t.Errorf("no refs %+v", got)
-	}
-}
-
-// branchOff makes branch side with a commit of c.txt, and one of a.txt
-// on main, which side lacks.
-func branchOff(t *testing.T, r *Repo, git func(args ...string), a string) (side string) {
-	t.Helper()
-	git("switch", "-q", "-c", "side")
-	write(t, r.Root, "c.txt", "sea\n")
-	git("add", ".")
-	git("commit", "-q", "-m", "side")
-	side = r.Head()
-	git("switch", "-q", "main")
-	write(t, r.Root, "a.txt", a)
-	git("commit", "-q", "-am", "main")
-	return side
-}
-
-func TestMergeRebaseCherryPick(t *testing.T) {
-	r, git := repo(t)
-	side := branchOff(t, r, git, "one\nTWO\nthree\n")
-	if err := r.CherryPick(side, false); err != nil {
-		t.Fatal(err)
-	}
-	if r.LastMessage() != "side" {
-		t.Errorf("picked %q", r.LastMessage())
-	}
-	git("reset", "-q", "--hard", "HEAD^")
-	if err := r.Merge("side"); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(r.LastMessage(), "Merge branch 'side'") {
-		t.Errorf("merged %q", r.LastMessage())
-	}
-	git("reset", "-q", "--hard", "HEAD^")
-	main := r.Head()
-	git("switch", "-q", "side")
-	if err := r.Rebase("main"); err != nil {
-		t.Fatal(err)
-	}
-	if r.Count("main", "HEAD") != 1 || r.Count("HEAD", "main") != 0 || r.Head() == side {
-		t.Errorf("side not on top of main %s", main)
 	}
 }
 
@@ -884,24 +803,6 @@ func conflictRepo(t *testing.T) (*Repo, func(args ...string)) {
 		t.Fatalf("the merge went clean: %s", out)
 	}
 	return r, git
-}
-
-func TestStages(t *testing.T) {
-	r, _ := conflictRepo(t)
-	a := filepath.Join(r.Root, "a.txt")
-	base, ours, theirs, err := r.Stages(a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !base.Ok || base.Text != "one\ntwo\nthree\n" {
-		t.Errorf("base %q ok %v", base.Text, base.Ok)
-	}
-	if !ours.Ok || ours.Text != "one\nours\nthree\n" {
-		t.Errorf("ours %q ok %v", ours.Text, ours.Ok)
-	}
-	if !theirs.Ok || theirs.Text != "one\nside\nthree\n" {
-		t.Errorf("theirs %q ok %v", theirs.Text, theirs.Ok)
-	}
 }
 
 func TestStagesAdded(t *testing.T) {

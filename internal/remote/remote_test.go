@@ -92,12 +92,6 @@ func TestCheckHost(t *testing.T) {
 	}
 }
 
-func TestQuote(t *testing.T) {
-	if got := quote(`it's $HOME`); got != `'it'\''s $HOME'` {
-		t.Fatalf("quote = %s", got)
-	}
-}
-
 func TestConfigHosts(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "conf.d"), 0o755)

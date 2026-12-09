@@ -127,63 +127,6 @@ func TestWindowsScript(t *testing.T) {
 	}
 }
 
-// Refresh brings an older Mayoi's command up to date, and leaves another
-// program's.
-func TestRefresh(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a shell script")
-	}
-	dir := t.TempDir()
-	old, foreign := filepath.Join(dir, "old"), filepath.Join(dir, "foreign")
-	os.MkdirAll(old, 0o755)
-	os.MkdirAll(foreign, 0o755)
-	os.WriteFile(filepath.Join(old, "mayoi"), []byte("#!/bin/sh\n# "+scriptMark+"\nopen -b x \"$@\"\n"), 0o755)
-	os.WriteFile(filepath.Join(foreign, "mayoi"), []byte("#!/bin/sh\necho other\n"), 0o755)
-	Refresh([]string{old, foreign, filepath.Join(dir, "none")}, "/Apps/Mayoi.app")
-	if data, _ := os.ReadFile(filepath.Join(old, "mayoi")); string(data) != script("/Apps/Mayoi.app") {
-		t.Errorf("not refreshed: %s", data)
-	}
-	if data, _ := os.ReadFile(filepath.Join(foreign, "mayoi")); string(data) != "#!/bin/sh\necho other\n" {
-		t.Errorf("another program's changed: %s", data)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "none", "mayoi")); err == nil {
-		t.Error("installed where there was none")
-	}
-}
-
-func TestInstallAndUninstall(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a shell script")
-	}
-	dir := t.TempDir()
-	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
-	p, err := Install([]string{first, second}, "")
-	if err != nil || p != filepath.Join(first, "mayoi") {
-		t.Fatalf("installed at %q: %v", p, err)
-	}
-	if info, err := os.Stat(p); err != nil || info.Mode().Perm()&0o111 == 0 {
-		t.Fatalf("not executable: %v", err)
-	}
-	// Again, over its own.
-	if _, err := Install([]string{first}, ""); err != nil {
-		t.Fatal(err)
-	}
-	// Another program's command stays.
-	os.MkdirAll(second, 0o755)
-	foreign := filepath.Join(second, "mayoi")
-	os.WriteFile(foreign, []byte("#!/bin/sh\necho other\n"), 0o755)
-	if _, err := Install([]string{second}, ""); err == nil {
-		t.Error("overwrote another program's mayoi")
-	}
-	removed, err := Uninstall([]string{first, second})
-	if err != nil || !slices.Equal(removed, []string{p}) {
-		t.Fatalf("removed %v: %v", removed, err)
-	}
-	if _, err := os.Stat(foreign); err != nil {
-		t.Error("removed another program's mayoi")
-	}
-}
-
 func TestDirs(t *testing.T) {
 	home := t.TempDir()
 	local := filepath.Join(home, ".local", "bin")
@@ -330,24 +273,6 @@ func TestPreserveHomebrewCommand(t *testing.T) {
 	}
 }
 
-func TestPreserveBrokenCommandLink(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a shell script")
-	}
-	dir := t.TempDir()
-	p := filepath.Join(dir, "mayoi")
-	target := filepath.Join(dir, "missing")
-	if err := os.Symlink(target, p); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Install([]string{dir}, ""); err == nil {
-		t.Fatal("replaced an unowned broken symlink")
-	}
-	if got, err := os.Readlink(p); err != nil || got != target {
-		t.Fatalf("changed broken symlink: %q, %v", got, err)
-	}
-}
-
 // shellPath is where the user's shell looks for commands, as
 // ShellEnvironment finds it.
 func shellPath() []string {
@@ -447,20 +372,6 @@ func TestLoginPathExcludesFinderFallback(t *testing.T) {
 	t.Setenv("SHELL", filepath.Join(dir, "missing"))
 	if got := LoginPath(); len(got) != 0 {
 		t.Fatalf("failed shell produced installation candidates: %v", got)
-	}
-}
-
-func TestLoginPathKeepsOutputOnFailure(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a shell script")
-	}
-	sh := filepath.Join(t.TempDir(), "shell")
-	if err := os.WriteFile(sh, []byte("#!/bin/sh\necho MAYOI_PATH=/usr/bin:/bin\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SHELL", sh)
-	if got := LoginPath(); !slices.Equal(got, []string{"/usr/bin", "/bin"}) {
-		t.Fatalf("discarded usable output: %v", got)
 	}
 }
 

@@ -1512,15 +1512,6 @@ func logoFiles(dir string) []string {
 	return regularFiles(paths)
 }
 
-// findProjectLogo is the first favicon or logo file in dir, or "" when it
-// has none.
-func findProjectLogo(dir string) string {
-	if files := logoFiles(dir); len(files) > 0 {
-		return files[0]
-	}
-	return ""
-}
-
 // iconSourceHead is how much of a source file the icon declaration is
 // read from: the head holds it, and a minified bundle must not cost
 // megabytes of regex.

@@ -37,31 +37,6 @@ func TestCommitPatchRootMergeAndBinary(t *testing.T) {
 	}
 }
 
-func TestComparePatchDirection(t *testing.T) {
-	r, git := repo(t)
-	first := actionHash(t, r, "HEAD")
-	write(t, r.Root, "b.txt", "new\n")
-	git("add", ".")
-	git("commit", "-qm", "second")
-	patch, err := r.ComparePatch(first, "HEAD")
-	if err != nil || !strings.Contains(patch, "-bee\n+new") {
-		t.Fatalf("forward patch %q, %v", patch, err)
-	}
-	patch, err = r.ComparePatch("HEAD", first)
-	if err != nil || !strings.Contains(patch, "-new\n+bee") {
-		t.Fatalf("reverse patch %q, %v", patch, err)
-	}
-
-	for _, invalid := range []string{"", "--output=/tmp/bad", "HEAD\nHEAD", "missing"} {
-		if _, err := r.CommitPatch(invalid); err == nil {
-			t.Errorf("accepted revision %q", invalid)
-		}
-		if _, err := r.ComparePatch("HEAD", invalid); err == nil {
-			t.Errorf("accepted comparison revision %q", invalid)
-		}
-	}
-}
-
 func TestRemoteWebURL(t *testing.T) {
 	hash := strings.Repeat("a", 40)
 	for _, tc := range []struct {

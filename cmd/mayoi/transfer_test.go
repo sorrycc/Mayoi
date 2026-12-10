@@ -16,6 +16,13 @@ import (
 	"mayoi/internal/remote"
 )
 
+// saveRemote writes a remote document in the background, then runs done,
+// or failed with why it could not. A save asked for while one runs
+// follows it.
+func (a *app) saveRemote(d *document, done func(), failed func(error)) {
+	a.requestSave(d, saveWaiter{done: done, failed: failed})
+}
+
 // TestRemotePaste: files of the Finder paste into a remote folder, a
 // remote file copied in the explorer pastes on its host and down to this
 // machine, and the status bar shows the transfer while it runs.

@@ -122,6 +122,7 @@ takes its default.
 | `aiModel`               | `""`          | `""` (`deepseek-flash`), or a model of the AI gateway       | Only this file                                 |
 | `aiSecretFiles`         | none          | Patterns of files AI commit messages send by name only      | Only this file                                 |
 | `crashReports`          | `""`          | `""` (ask), `"always"`, `"never"`                           | **Don't ask again** when Mayoi asks           |
+| `restoreWindows`        | `""`          | `""` (every window as you left it), `"none"` (the welcome page) | **Settings → General**                    |
 | `usageStats`            | `true`        | `true`, `false`                                             | Only this file                                 |
 | `confirmBeforeQuit`     | `true`        | `true`, `false`                                             | **Don't ask again** when Mayoi asks to quit   |
 | `plugins`               | none          | Each plugin's own settings, and `"enabled": false` to turn it off | The **Plugins** page of the settings window |
@@ -362,6 +363,11 @@ differ in width lines them up only roughly.
   and has your home folder taken out, but not other paths, such as `/Volumes/...` or `/opt/...`. **Show Report** in
   the question opens the logs as they would be sent. Only releases send reports, and builds started with
   `MAYOI_MON_URL`. Enter answers **Don't Send**.
+- **`restoreWindows`** is what Mayoi opens when it starts from the Dock, the Start menu or an app launcher, with no
+  folder, file or `mayoi://` link: `""` reopens every window as you left it, and `"none"` opens one window on the
+  welcome page, with the recent folders. Each folder's tabs and layout are kept, and come back when you open it again.
+  A window with an untitled tab whose text Mayoi kept at quit still reopens, so that the text is never lost. Starting
+  with a folder or file, as `mayoi <folder>` does, works the same with either value.
 - **`usageStats`** sends an anonymous count of Mayoi's use to Umami at `umami.sorrycc.dev`: an `active` event once a
   day while Mayoi is open, and an `update` event on the first launch of a new version. Each holds only Mayoi's
   version (and the one before, for `update`), the system and its architecture, and the language of the menus; never a

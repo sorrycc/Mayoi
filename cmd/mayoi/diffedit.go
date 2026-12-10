@@ -38,9 +38,6 @@ func (a *app) activeDiffEditor() *editor {
 	return nil
 }
 
-// writable reports whether the right-hand source is live and editable.
-func (f *diffFile) writable() bool { return f.writableSide(1) }
-
 func (f *diffFile) writableSide(side int) bool {
 	if !f.loaded || f.err != "" || f.binary || !f.side(side == 1).ok || f.entry.Submodule() {
 		return false

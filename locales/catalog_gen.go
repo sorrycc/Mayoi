@@ -312,16 +312,6 @@ func (msgs Messages) ChecksFailedOn(count int, hash string) string {
 	return Catalog.Format(msgs.locale, "checksFailedOn", map[string]any{"count": count, "hash": hash})
 }
 
-// BusyOpeningPR says "Opening the pull request…"
-// in the language the app shows.
-func BusyOpeningPR() string { return In(i18n.Locale()).BusyOpeningPR() }
-
-// BusyOpeningPR says "Opening the pull request…"
-// in the language of msgs.
-func (msgs Messages) BusyOpeningPR() string {
-	return Catalog.Format(msgs.locale, "busyOpeningPR", nil)
-}
-
 // CmdGitOpenPullRequest says "Open Pull Request…"
 // in the language the app shows.
 func CmdGitOpenPullRequest() string { return In(i18n.Locale()).CmdGitOpenPullRequest() }
@@ -6192,16 +6182,6 @@ func (msgs Messages) DiffWholeFileNew() string {
 	return Catalog.Format(msgs.locale, "diffWholeFileNew", nil)
 }
 
-// DiscardChangeTo says "Discard this change to {name}?"
-// in the language the app shows.
-func DiscardChangeTo(name string) string { return In(i18n.Locale()).DiscardChangeTo(name) }
-
-// DiscardChangeTo says "Discard this change to {name}?"
-// in the language of msgs.
-func (msgs Messages) DiscardChangeTo(name string) string {
-	return Catalog.Format(msgs.locale, "discardChangeTo", map[string]any{"name": name})
-}
-
 // DiscardChangesEllipsis says "Discard Changes…"
 // in the language the app shows.
 func DiscardChangesEllipsis() string { return In(i18n.Locale()).DiscardChangesEllipsis() }
@@ -6210,16 +6190,6 @@ func DiscardChangesEllipsis() string { return In(i18n.Locale()).DiscardChangesEl
 // in the language of msgs.
 func (msgs Messages) DiscardChangesEllipsis() string {
 	return Catalog.Format(msgs.locale, "discardChangesEllipsis", nil)
-}
-
-// DiscardChangesTo says "Discard these changes to {name}?"
-// in the language the app shows.
-func DiscardChangesTo(name string) string { return In(i18n.Locale()).DiscardChangesTo(name) }
-
-// DiscardChangesTo says "Discard these changes to {name}?"
-// in the language of msgs.
-func (msgs Messages) DiscardChangesTo(name string) string {
-	return Catalog.Format(msgs.locale, "discardChangesTo", map[string]any{"name": name})
 }
 
 // DiscardFileQuestion says "Discard the changes of {name}?"
@@ -6240,16 +6210,6 @@ func DiscardFilesQuestion(count int) string { return In(i18n.Locale()).DiscardFi
 // in the language of msgs.
 func (msgs Messages) DiscardFilesQuestion(count int) string {
 	return Catalog.Format(msgs.locale, "discardFilesQuestion", map[string]any{"count": count})
-}
-
-// DiscardHunkDetail says "The lines go back as the index has them. This cannot be undone."
-// in the language the app shows.
-func DiscardHunkDetail() string { return In(i18n.Locale()).DiscardHunkDetail() }
-
-// DiscardHunkDetail says "The lines go back as the index has them. This cannot be undone."
-// in the language of msgs.
-func (msgs Messages) DiscardHunkDetail() string {
-	return Catalog.Format(msgs.locale, "discardHunkDetail", nil)
 }
 
 // DownloadButton says "Download"
@@ -6330,16 +6290,6 @@ func EnterPathFromRoot() string { return In(i18n.Locale()).EnterPathFromRoot() }
 // in the language of msgs.
 func (msgs Messages) EnterPathFromRoot() string {
 	return Catalog.Format(msgs.locale, "enterPathFromRoot", nil)
-}
-
-// ErrBinaryFile says "binary file"
-// in the language the app shows.
-func ErrBinaryFile() string { return In(i18n.Locale()).ErrBinaryFile() }
-
-// ErrBinaryFile says "binary file"
-// in the language of msgs.
-func (msgs Messages) ErrBinaryFile() string {
-	return Catalog.Format(msgs.locale, "errBinaryFile", nil)
 }
 
 // ErrCannotEncode says "the text has characters {encoding} cannot hold"
@@ -10360,16 +10310,6 @@ func QuickLine() string { return In(i18n.Locale()).QuickLine() }
 // in the language of msgs.
 func (msgs Messages) QuickLine() string {
 	return Catalog.Format(msgs.locale, "quickLine", nil)
-}
-
-// QuickLineHint says "Type a line number to go to"
-// in the language the app shows.
-func QuickLineHint() string { return In(i18n.Locale()).QuickLineHint() }
-
-// QuickLineHint says "Type a line number to go to"
-// in the language of msgs.
-func (msgs Messages) QuickLineHint() string {
-	return Catalog.Format(msgs.locale, "quickLineHint", nil)
 }
 
 // QuickLineNoFile says "Open a file to go to a line"
@@ -15340,36 +15280,6 @@ func (msgs Messages) KeysPressToSearch() string {
 	return Catalog.Format(msgs.locale, "keysPressToSearch", nil)
 }
 
-// KeysCommand says "Command"
-// in the language the app shows.
-func KeysCommand() string { return In(i18n.Locale()).KeysCommand() }
-
-// KeysCommand says "Command"
-// in the language of msgs.
-func (msgs Messages) KeysCommand() string {
-	return Catalog.Format(msgs.locale, "keysCommand", nil)
-}
-
-// KeysKeys says "Keys"
-// in the language the app shows.
-func KeysKeys() string { return In(i18n.Locale()).KeysKeys() }
-
-// KeysKeys says "Keys"
-// in the language of msgs.
-func (msgs Messages) KeysKeys() string {
-	return Catalog.Format(msgs.locale, "keysKeys", nil)
-}
-
-// KeysSource says "Source"
-// in the language the app shows.
-func KeysSource() string { return In(i18n.Locale()).KeysSource() }
-
-// KeysSource says "Source"
-// in the language of msgs.
-func (msgs Messages) KeysSource() string {
-	return Catalog.Format(msgs.locale, "keysSource", nil)
-}
-
 // KeysNoneFound says "No commands match"
 // in the language the app shows.
 func KeysNoneFound() string { return In(i18n.Locale()).KeysNoneFound() }
@@ -16796,6 +16706,26 @@ func (msgs Messages) PrefDescLocale() string {
 	return Catalog.Format(msgs.locale, "prefDescLocale", nil)
 }
 
+// PrefTitleRestoreWindows says "Open at Launch"
+// in the language the app shows.
+func PrefTitleRestoreWindows() string { return In(i18n.Locale()).PrefTitleRestoreWindows() }
+
+// PrefTitleRestoreWindows says "Open at Launch"
+// in the language of msgs.
+func (msgs Messages) PrefTitleRestoreWindows() string {
+	return Catalog.Format(msgs.locale, "prefTitleRestoreWindows", nil)
+}
+
+// PrefDescRestoreWindows says "What Mayoi opens when it starts without a folder or file. Untitled tabs with text always reopen."
+// in the language the app shows.
+func PrefDescRestoreWindows() string { return In(i18n.Locale()).PrefDescRestoreWindows() }
+
+// PrefDescRestoreWindows says "What Mayoi opens when it starts without a folder or file. Untitled tabs with text always reopen."
+// in the language of msgs.
+func (msgs Messages) PrefDescRestoreWindows() string {
+	return Catalog.Format(msgs.locale, "prefDescRestoreWindows", nil)
+}
+
 // PrefTitleCrashReports says "Crash Reports"
 // in the language the app shows.
 func PrefTitleCrashReports() string { return In(i18n.Locale()).PrefTitleCrashReports() }
@@ -16984,6 +16914,16 @@ func PrefDefaultLocale() string { return In(i18n.Locale()).PrefDefaultLocale() }
 // in the language of msgs.
 func (msgs Messages) PrefDefaultLocale() string {
 	return Catalog.Format(msgs.locale, "prefDefaultLocale", nil)
+}
+
+// PrefDefaultRestoreWindows says "Windows as left"
+// in the language the app shows.
+func PrefDefaultRestoreWindows() string { return In(i18n.Locale()).PrefDefaultRestoreWindows() }
+
+// PrefDefaultRestoreWindows says "Windows as left"
+// in the language of msgs.
+func (msgs Messages) PrefDefaultRestoreWindows() string {
+	return Catalog.Format(msgs.locale, "prefDefaultRestoreWindows", nil)
 }
 
 // PrefDefaultCrashReports says "Ask"
@@ -17284,6 +17224,16 @@ func PrefOptCrashReportsNever() string { return In(i18n.Locale()).PrefOptCrashRe
 // in the language of msgs.
 func (msgs Messages) PrefOptCrashReportsNever() string {
 	return Catalog.Format(msgs.locale, "prefOptCrashReportsNever", nil)
+}
+
+// PrefOptRestoreWindowsNone says "Welcome page"
+// in the language the app shows.
+func PrefOptRestoreWindowsNone() string { return In(i18n.Locale()).PrefOptRestoreWindowsNone() }
+
+// PrefOptRestoreWindowsNone says "Welcome page"
+// in the language of msgs.
+func (msgs Messages) PrefOptRestoreWindowsNone() string {
+	return Catalog.Format(msgs.locale, "prefOptRestoreWindowsNone", nil)
 }
 
 // PrefHintFontFamily says "monospace"
@@ -17920,6 +17870,16 @@ func (msgs Messages) PluginViewGone() string {
 	return Catalog.Format(msgs.locale, "pluginViewGone", nil)
 }
 
+// PluginViewOff says "{name} is off."
+// in the language the app shows.
+func PluginViewOff(name string) string { return In(i18n.Locale()).PluginViewOff(name) }
+
+// PluginViewOff says "{name} is off."
+// in the language of msgs.
+func (msgs Messages) PluginViewOff(name string) string {
+	return Catalog.Format(msgs.locale, "pluginViewOff", map[string]any{"name": name})
+}
+
 // PluginViewLoading says "Loading…"
 // in the language the app shows.
 func PluginViewLoading() string { return In(i18n.Locale()).PluginViewLoading() }
@@ -18348,16 +18308,6 @@ func PluginsUseShortcut() string { return In(i18n.Locale()).PluginsUseShortcut()
 // in the language of msgs.
 func (msgs Messages) PluginsUseShortcut() string {
 	return Catalog.Format(msgs.locale, "pluginsUseShortcut", nil)
-}
-
-// PluginLogOf says "Plugin Log: {name}"
-// in the language the app shows.
-func PluginLogOf(name string) string { return In(i18n.Locale()).PluginLogOf(name) }
-
-// PluginLogOf says "Plugin Log: {name}"
-// in the language of msgs.
-func (msgs Messages) PluginLogOf(name string) string {
-	return Catalog.Format(msgs.locale, "pluginLogOf", map[string]any{"name": name})
 }
 
 // PluginsDetails says "Details of {name}"

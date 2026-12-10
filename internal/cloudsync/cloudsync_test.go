@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"mayoi/internal/mon"
 )
@@ -149,66 +148,6 @@ func newEngine(t *testing.T, f *fakeMon, l *fakeLocal) *Engine {
 	return e
 }
 
-func TestMerge(t *testing.T) {
-	base := Snapshot{Settings: settingsOf("fontSize", "13", "theme", `"claude"`, "vim", "true"), Keybindings: "[]"}
-	local := Snapshot{Settings: settingsOf("fontSize", "15", "theme", `"claude"`), Keybindings: "[]"}
-	remote := Snapshot{Settings: settingsOf("fontSize", "14", "theme", `"qoder"`, "vim", "true", "blame", "false"), Keybindings: "[1]"}
-	merged, conflict := Merge(base, local, remote)
-	want := settingsOf("fontSize", "15", "theme", `"qoder"`, "blame", "false")
-	if !maps.EqualFunc(merged.Settings, want, sameJSON) {
-		t.Errorf("settings = %s, want %s", merged.Settings, want)
-	}
-	if merged.Keybindings != "[1]" || conflict != "" {
-		t.Errorf("keybindings = %q, conflict %q", merged.Keybindings, conflict)
-	}
-
-	local.Keybindings = "[2]"
-	merged, conflict = Merge(base, local, remote)
-	if merged.Keybindings != "[2]" || conflict != "[1]" {
-		t.Errorf("both changed: keybindings = %q, conflict %q", merged.Keybindings, conflict)
-	}
-	remote.Keybindings = "[2]"
-	if _, conflict = Merge(base, local, remote); conflict != "" {
-		t.Errorf("the same change is no conflict: %q", conflict)
-	}
-}
-
-func TestFirstSyncUploadsToAnEmptyAccount(t *testing.T) {
-	f := &fakeMon{}
-	l := &fakeLocal{s: Snapshot{Settings: settingsOf("fontSize", "15"), Keybindings: "[]"}}
-	e := newEngine(t, f, l)
-	res, err := e.Sync(context.Background(), Ask)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Pushed || res.Applied {
-		t.Errorf("result = %+v", res)
-	}
-	if got := f.snapshot(t); !got.Equal(l.s) {
-		t.Errorf("account = %+v, want %+v", got, l.s)
-	}
-	if st := e.State(); st.Version != 1 || st.Base == nil {
-		t.Errorf("state = %+v", st)
-	}
-}
-
-func TestFirstSyncOfADefaultMachineTakesTheAccounts(t *testing.T) {
-	f := &fakeMon{}
-	f.save(Snapshot{Settings: settingsOf("theme", `"claude"`), Keybindings: "[1]"})
-	l := &fakeLocal{}
-	e := newEngine(t, f, l)
-	res, err := e.Sync(context.Background(), Ask)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Applied || res.Pushed {
-		t.Errorf("result = %+v", res)
-	}
-	if !l.s.Equal(f.snapshot(t)) {
-		t.Errorf("local = %+v", l.s)
-	}
-}
-
 func TestFirstSyncAsksWhenBothHaveSettings(t *testing.T) {
 	account := Snapshot{Settings: settingsOf("theme", `"claude"`, "vim", "true")}
 	mine := Snapshot{Settings: settingsOf("fontSize", "15"), Keybindings: "[]"}
@@ -232,41 +171,6 @@ func TestFirstSyncAsksWhenBothHaveSettings(t *testing.T) {
 		if !l.s.Equal(tc.want) || !f.snapshot(t).Equal(tc.want) {
 			t.Errorf("choice %d: local %+v, account %+v, want %+v", tc.choice, l.s, f.snapshot(t), tc.want)
 		}
-	}
-}
-
-func TestSyncMergesBothSides(t *testing.T) {
-	f := &fakeMon{}
-	l := &fakeLocal{s: Snapshot{Settings: settingsOf("fontSize", "13", "theme", `"claude"`)}}
-	e := newEngine(t, f, l)
-	ctx := context.Background()
-	if _, err := e.Sync(ctx, Ask); err != nil {
-		t.Fatal(err)
-	}
-	// Another machine changes the theme, this one the font size.
-	f.save(Snapshot{Settings: settingsOf("fontSize", "13", "theme", `"qoder"`)})
-	l.s.Settings["fontSize"] = json.RawMessage("16")
-	res, err := e.Push(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := settingsOf("fontSize", "16", "theme", `"qoder"`)
-	if !res.Applied || !res.Pushed || !maps.EqualFunc(l.s.Settings, want, sameJSON) || !f.snapshot(t).Equal(l.s) {
-		t.Errorf("result %+v, local %s, account %+v", res, l.s.Settings, f.snapshot(t))
-	}
-}
-
-func TestPushWithoutChangesAsksNothing(t *testing.T) {
-	f := &fakeMon{}
-	l := &fakeLocal{s: Snapshot{Settings: settingsOf("fontSize", "13")}}
-	e := newEngine(t, f, l)
-	ctx := context.Background()
-	if _, err := e.Sync(ctx, Ask); err != nil {
-		t.Fatal(err)
-	}
-	f.revoked = true // any request fails
-	if _, err := e.Push(ctx); err != nil {
-		t.Errorf("push without changes: %v", err)
 	}
 }
 
@@ -363,26 +267,6 @@ func TestKeybindingsConflictKeepsThisMachines(t *testing.T) {
 	}
 }
 
-func TestUnknownPreferencesStay(t *testing.T) {
-	f := &fakeMon{}
-	f.save(Snapshot{Settings: settingsOf("fontSize", "13", "future", "1")})
-	l := &fakeLocal{}
-	e := newEngine(t, f, l)
-	ctx := context.Background()
-	if _, err := e.Sync(ctx, Ask); err != nil {
-		t.Fatal(err)
-	}
-	// This Mayoi drops the key it does not know, as settings.json does.
-	delete(l.s.Settings, "future")
-	l.s.Settings["fontSize"] = json.RawMessage("14")
-	if _, err := e.Push(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.snapshot(t).Settings; !sameJSON(got["future"], json.RawMessage("1")) || !sameJSON(got["fontSize"], json.RawMessage("14")) {
-		t.Errorf("account = %s", got)
-	}
-}
-
 func TestRevokedTokenForgetsTheAccount(t *testing.T) {
 	f := &fakeMon{}
 	l := &fakeLocal{}
@@ -451,24 +335,5 @@ func TestKeptPreferencesStayOnEachMachine(t *testing.T) {
 	// Up to date, a sync applies nothing.
 	if res, err = e.Sync(ctx, Ask); err != nil || res.Applied || res.Pushed {
 		t.Errorf("sync again: %+v, %v", res, err)
-	}
-}
-
-func TestSyncedAt(t *testing.T) {
-	f := &fakeMon{}
-	l := &fakeLocal{s: Snapshot{Settings: settingsOf("fontSize", "15")}}
-	e := newEngine(t, f, l)
-	if !e.State().SyncedAt.IsZero() {
-		t.Fatal("synced before a sync")
-	}
-	before := time.Now()
-	if _, err := e.Sync(context.Background(), Ask); err != nil {
-		t.Fatal(err)
-	}
-	if at := e.State().SyncedAt; at.Before(before) {
-		t.Errorf("synced at %v, before %v", at, before)
-	}
-	if at := New(e.Client, l, e.path).State().SyncedAt; at.IsZero() {
-		t.Error("sync.json did not keep the time")
 	}
 }

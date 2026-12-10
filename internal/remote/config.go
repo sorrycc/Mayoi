@@ -166,7 +166,9 @@ func Resolve(host string) string {
 func resolve(host string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "ssh", append([]string{"-G"}, hostArgs(host)...)...).Output()
+	cmd := exec.CommandContext(ctx, "ssh", append([]string{"-G"}, hostArgs(host)...)...)
+	HideWindow(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}

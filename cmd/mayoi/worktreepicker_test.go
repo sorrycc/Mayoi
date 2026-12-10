@@ -904,3 +904,40 @@ func TestPullRequestBadgeAppearsInAFrame(t *testing.T) {
 		tt.Frame()
 	}
 }
+
+// While the worktrees are read, the box shows shapes of two of them, each
+// where a worktree's row comes: with two worktrees, the footer does not
+// move as they come, and the shapes stop pulsing once they came.
+func TestWorktreePickerShapesHoldTheirPlace(t *testing.T) {
+	hs, _, _ := worktreeFixture(t)
+	openSCM(hs)
+	a, g := hs.a, hs.a.repository()
+	footer := locales.WorktreeTypeToCreate()
+	a.worktrees = worktreePicker{open: true, loading: true, repoRoot: g.git.repo.Root}
+	step(hs.tt)
+	if !hs.tt.HasText(locales.WorktreeReading()) {
+		t.Fatal("the shapes do not say the worktrees are read")
+	}
+	hs.tt.Advance(readingShows)
+	step(hs.tt)
+	if !hs.tt.FramePending() {
+		t.Error("the shapes do not pulse once shown")
+	}
+	reading, ok := hs.tt.Find(footer)
+	if !ok {
+		t.Fatal("no footer while reading")
+	}
+	g.closeWorktreePicker()
+	g.openWorktreePicker()
+	awaitWorktrees(t, hs)
+	hs.settle()
+	if len(a.worktrees.trees) != 2 {
+		t.Fatalf("%d worktrees, want 2", len(a.worktrees.trees))
+	}
+	if read, _ := hs.tt.Find(footer); read.Y != reading.Y {
+		t.Errorf("the footer moved from %v to %v as the worktrees came", reading.Y, read.Y)
+	}
+	if !quiet(hs) {
+		t.Error("frames are drawn once the worktrees came")
+	}
+}

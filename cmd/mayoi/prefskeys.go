@@ -697,17 +697,13 @@ func (k *keysPane) recordView(c *ui.Context) {
 			back.Animate("in", 0, 0)
 		}
 		in := back.Animate("in", 1, motionShow)
-		back.Background(ui.RGBA(0, 0, 0, 0.28*in))
+		back.Background(dialogDim(in))
 		back.Children(func() {
 			box := ui.Column(c.Key("keys-record")).Width(440).MaxWidthPercent(92).Padding(22).Gap(16).Radius(12).
-				Background(c.Theme().Surface).Border(1, p.border).
+				Background(c.Theme().Surface).Border(1, p.floatBorder(true, k.w.m.s.Theme)).
 				Role(ui.RoleDialog).Label(locales.KeysRecordTitle(cmd.label)).Focusable().Focus().FocusRing(false).
 				Opacity(in).Scale(0.96+0.04*in, 0.96+0.04*in)
-			if p.dark {
-				box.Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.40))
-			} else {
-				box.Shadow(0, 12, 32, 0, ui.RGBA(20, 20, 40, 0.16))
-			}
+			p.floatShadow(box, true)
 			box.HandleInput(func(ev ui.InputEvent) bool {
 				switch {
 				case ev.Kind == ui.InputText:

@@ -63,16 +63,6 @@ func allowDistro(name string) error {
 	return fmt.Errorf("WSL distribution %q is not installed", name)
 }
 
-// distroArgs is wsl's -d and name, then extra, when name is installed.
-func distroArgs(name string, extra ...string) ([]string, error) {
-	if err := allowDistro(name); err != nil {
-		return nil, err
-	}
-	args := make([]string, 0, 2+len(extra))
-	args = append(args, "-d", name)
-	return append(args, extra...), nil
-}
-
 // wslUnavailable is what a window says when its distribution is not running.
 const wslUnavailable = "the WSL distribution is not available"
 

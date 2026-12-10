@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"mayoi/internal/vfs"
+	"mayoi/internal/remote"
 )
 
 // RecordsFile is the file in the plugins folder where Mayoi notes where
@@ -133,7 +133,7 @@ func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
-	vfs.HideWindow(cmd)
+	remote.HideWindow(cmd)
 	return cmd
 }
 

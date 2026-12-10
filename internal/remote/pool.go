@@ -289,9 +289,3 @@ func (p *pool) Stop() {
 		}
 	}
 }
-
-func (p *pool) counts() (live, busy, queued int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.live, p.busy, len(p.queue)
-}

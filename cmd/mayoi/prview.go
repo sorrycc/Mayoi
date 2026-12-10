@@ -186,22 +186,27 @@ func (a *app) prViewUI(c *ui.Context, v *diffView) {
 			}
 		}
 	}
+	// What the page shown waits on shows in shapes once it took
+	// readingShows; a read that ends sooner shows none.
+	waiting := pr.viewing && pr.view == nil ||
+		pr.page == prChecks && pr.viewing && !pr.checksOK ||
+		pr.page == prChanges && v.commit.pending() && pr.opening
+	shown := readingShown(c, &pr.shapesAt, waiting)
 	ui.Column(c.Key("pr-view")).Fill().Background(p.editor).Label(v.name()).Children(func() {
-		a.prActivity(c, v)
-		a.prHeader(c, v, now)
+		a.prHeader(c, v, now, shown)
 		a.prTabs(c, v)
 		page := ui.Column(c.Key("pr-page:" + pr.page.key())).Grow(1).Shrink(1).MinHeight(0).FillWidth()
 		fadePage(page)
 		page.Children(func() {
 			switch pr.page {
 			case prChanges:
-				a.prChangesUI(c, v)
+				a.prChangesUI(c, v, shown)
 			case prCommits:
-				a.prScrollPage(c, "pr-commits", func() { a.prCommitsUI(c, v, now) })
+				a.prScrollPage(c, "pr-commits", func() { a.prCommitsUI(c, v, now, shown) })
 			case prChecks:
-				a.prScrollPage(c, "pr-checks", func() { a.prChecksPageUI(c, v) })
+				a.prScrollPage(c, "pr-checks", func() { a.prChecksPageUI(c, v, shown) })
 			default:
-				a.prScrollPage(c, "pr-conversation", func() { a.prConversationUI(c, v, now) })
+				a.prScrollPage(c, "pr-conversation", func() { a.prConversationUI(c, v, now, shown) })
 			}
 		})
 	})
@@ -258,8 +263,9 @@ func (a *app) prState(state string, draft bool) (string, ui.Color) {
 
 // prHeader is what a pull request is, over its pages: its state, number
 // and branches with what can be done to it, its title, and who opened it
-// and how much it changes.
-func (a *app) prHeader(c *ui.Context, v *diffView, now time.Time) {
+// and how much it changes; until read, the shapes of what is not known,
+// shown once the read took readingShows.
+func (a *app) prHeader(c *ui.Context, v *diffView, now time.Time, shown bool) {
 	p := a.pal
 	pr := v.commit.pr
 	pv, in := pr.view, pr.info
@@ -282,7 +288,7 @@ func (a *app) prHeader(c *ui.Context, v *diffView, now time.Time) {
 				ui.Text(c.Key("pr-state"), state).FontSize(12).FontWeight(600).TextColor(col).Padding(2, 9).Radius(10).Background(col.Alpha(0.14)).
 					SingleLine().Shrink(0).Transition(hoverFade)
 			case pr.viewErr == "":
-				ui.Box(c.Key("pr-state")).Size(52, 20).Radius(10).Background(p.text.Alpha(0.07)).Shrink(0)
+				a.shapeOf(c, ui.Box(c.Key("pr-state")).Size(52, 20).Shrink(0), 10, 0, shown)
 			}
 			ui.Text(c, "#"+strconv.Itoa(pr.number)).FontSize(13).TextColor(p.muted).FontFeatures("tnum").SingleLine().Shrink(0)
 			base, head := "", ""
@@ -302,11 +308,18 @@ func (a *app) prHeader(c *ui.Context, v *diffView, now time.Time) {
 			a.prActions(c, v)
 		})
 		if title == "" {
-			ui.Box(c.Key("pr-title")).WidthPercent(55).Height(18).Radius(5).Background(p.text.Alpha(0.07)).Margin(2, 0)
+			a.shapeText(c.Key("pr-title"), 18, 1.3, 55, 12, 1, shown)
 		} else {
 			ui.Text(c.Key("pr-title"), title).FontSize(18).FontWeight(600).TextColor(p.text).LineHeight(1.3).Selectable()
 		}
 		if pv == nil {
+			// Who opened it, which keeps its room for the line to come.
+			if pr.viewErr == "" {
+				ui.Row(c.Key("pr-meta")).Gap(6).AlignItems(ui.Center).Children(func() {
+					a.shapeOf(c, ui.Box(c).Size(issueMetaAvatar, issueMetaAvatar), issueMetaAvatar/2, 2, shown)
+					a.shapeOf(c, ui.Box(c).Size(260, 8), 4, 2, shown)
+				})
+			}
 			return
 		}
 		ui.Row(c.Key("pr-meta")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
@@ -594,19 +607,18 @@ func (a *app) parsePRView(v *diffView) {
 // said of it: whether it can merge, its reviewers and the rest of its
 // fields, its description, its comments and reviews, and the box to
 // comment.
-func (a *app) prConversationUI(c *ui.Context, v *diffView, now time.Time) {
+func (a *app) prConversationUI(c *ui.Context, v *diffView, now time.Time, shown bool) {
 	pr := v.commit.pr
 	pv := pr.view
 	switch {
 	case pv == nil && pr.viewErr != "":
-		a.githubCard(c, "pr-failed", iconTriangleAlert, locales.GhIssueFailed(v.name()), pr.viewErr, time.Time{}, func() {
-			if ui.PrimaryButton(c, locales.GhRetry()).Clicked() {
-				a.post(func() { a.readPRView(v) })
-			}
-		})
+		a.ghReadFailed(c, "pr-failed", v.name(), pr.viewErr, v.repoRoot, func() { a.post(func() { a.readPRView(v) }) })
+		return
+	case pv == nil && !pr.viewing && !a.online():
+		a.ghOffline(c, "pr-offline", v.name())
 		return
 	case pv == nil:
-		a.issueSkeleton(c)
+		a.prConversationShapes(c, v, shown)
 		return
 	}
 	if pv.State == "OPEN" {
@@ -635,6 +647,67 @@ func (a *app) prConversationUI(c *ui.Context, v *diffView, now time.Time) {
 		}
 	}
 	a.prComposer(c, v)
+}
+
+// prConversationShapes are the shapes of a pull request's conversation
+// while it is read, as prConversationUI lays it out: whether it can merge,
+// its reviewers and assignees, and the cards of its description and a
+// comment.
+func (a *app) prConversationShapes(c *ui.Context, v *diffView, shown bool) {
+	p := a.pal
+	border := p.border.Alpha(0)
+	if shown {
+		border = p.border
+	}
+	ui.Column(c.Key("pr-shapes")).Gap(14).Label(locales.GhReadingIssue(v.name())).Children(func() {
+		ui.Row(c.Key("pr-merge-box")).Gap(10).AlignItems(ui.Center).Padding(10, 12).Radius(8).Border(1, border).Children(func() {
+			a.shapeOf(c, ui.Box(c).Size(28, 28).Shrink(0), 14, 3, shown)
+			ui.Column(c).Gap(2).Grow(1).Children(func() {
+				a.shapeText(c, 13, 0, 32, 8, 3, shown)
+				a.shapeText(c, 12, 0, 54, 6, 3, shown)
+			})
+		})
+		ui.Column(c.Key("pr-fields")).Radius(8).Border(1, border).Padding(8, 14).Gap(2).Children(func() {
+			for i := range 2 {
+				ui.Row(c.Key(i)).Gap(12).AlignItems(ui.Center).MinHeight(26).Children(func() {
+					a.shapeOf(c, ui.Box(c).Size(60, 7), 3.5, 4, shown).Margin(0, 24, 0, 0)
+					a.shapeOf(c, ui.Box(c).Size(issueMetaAvatar, issueMetaAvatar), issueMetaAvatar/2, 4, shown)
+					a.shapeOf(c, ui.Box(c).Size(float32(72-i*20), 8), 4, 4, shown)
+				})
+			}
+		})
+		a.issueCardShape(c, "pr-body", []float32{92, 84, 48}, 5, shown)
+		a.issueCardShape(c, "pr-comment", []float32{36}, 6, shown)
+	})
+}
+
+// prRowsShapes are the shapes of n rows of a list of a pull request's
+// tab, each height tall, with a mark of size, a line of text and, with
+// under, another under it, in the bordered box of the list.
+func (a *app) prRowsShapes(c *ui.Context, v *diffView, key string, n int, height, size float32, under, shown bool) {
+	p := a.pal
+	border := p.border.Alpha(0)
+	if shown {
+		border = p.border
+	}
+	ui.Column(c.Key(key)).Radius(8).Border(1, border).Clip().Label(locales.GhReadingIssue(v.name())).Children(func() {
+		for i := range n {
+			row := ui.Row(c.Key(i)).FillWidth().Height(height).Padding(0, 12).Gap(10).AlignItems(ui.Center)
+			if i > 0 {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(border)
+			}
+			w := shapeWidths[i%len(shapeWidths)]
+			row.Children(func() {
+				a.shapeOf(c, ui.Box(c).Size(size, size).Shrink(0), size/2, i, shown)
+				ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
+					a.shapeText(c, 13, 0, w, 8, i, shown)
+					if under {
+						a.shapeText(c, 11.5, 0, w*0.6, 6, i, shown)
+					}
+				})
+			})
+		}
+	})
 }
 
 // countComments is how many of events are comments, not reviews.
@@ -1028,7 +1101,7 @@ func (a *app) rerunFailed(v *diffView) {
 
 // prCommitsUI is the page of a pull request's commits, the oldest first,
 // as GitHub lists them; each opens its changes.
-func (a *app) prCommitsUI(c *ui.Context, v *diffView, now time.Time) {
+func (a *app) prCommitsUI(c *ui.Context, v *diffView, now time.Time, shown bool) {
 	p := a.pal
 	pr := v.commit.pr
 	pv := pr.view
@@ -1037,7 +1110,7 @@ func (a *app) prCommitsUI(c *ui.Context, v *diffView, now time.Time) {
 		ui.Text(c, pr.viewErr).FontSize(13).TextColor(p.muted)
 		return
 	case pv == nil:
-		a.issueSkeleton(c)
+		a.prRowsShapes(c, v, "pr-commits-shapes", 3, 44, 20, true, shown)
 		return
 	case len(pv.Commits) == 0:
 		ui.Text(c, locales.PrNoCommits()).FontSize(13).TextColor(p.muted)
@@ -1087,13 +1160,13 @@ func (a *app) prCommitsUI(c *ui.Context, v *diffView, now time.Time) {
 
 // prChecksPageUI is the page of a pull request's checks: those failed
 // first, each with what can be done to it.
-func (a *app) prChecksPageUI(c *ui.Context, v *diffView) {
+func (a *app) prChecksPageUI(c *ui.Context, v *diffView, shown bool) {
 	p := a.pal
 	pr := v.commit.pr
 	ctx := a.diffContext(v)
 	switch {
 	case !pr.checksOK && pr.viewing:
-		a.issueSkeleton(c)
+		a.prRowsShapes(c, v, "pr-checks-shapes", 3, 38, 14, false, shown)
 		return
 	case !pr.checksOK:
 		ui.Text(c, locales.PrChecksUnread()).FontSize(13).TextColor(p.muted)
@@ -1197,12 +1270,12 @@ func (a *app) readPRViewSoon(v *diffView) {
 // prChangesUI is the page of a pull request's changes: its toolbar over
 // the diff, or the shapes of it while its commits are read, or why they
 // could not be.
-func (a *app) prChangesUI(c *ui.Context, v *diffView) {
+func (a *app) prChangesUI(c *ui.Context, v *diffView, shown bool) {
 	pr := v.commit.pr
 	if v.commit.pending() {
 		ui.Scroll(c.Key("pr-scroll")).Grow(1).Children(func() {
 			if pr.openErr == "" {
-				a.prSkeleton(c)
+				a.prSkeleton(c, locales.GhReadingIssue(v.name()), shown)
 				return
 			}
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 24, 48, 24).Children(func() {

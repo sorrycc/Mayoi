@@ -5,12 +5,24 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
-- Video files show a video icon in the file tree and tabs.
-- Preview local videos, including MP4, M4V, MOV and WebM, using the system’s playback controls.
+- Review comment cards and the editor's edge as text scrolls sideways take the theme's shadow, lighter on light windows.
+- Issue and pull request tabs show their shapes while GitHub is read, and a signed-out gh offers **Sign In…**.
+- Settings menus, toasts and switches cast the editor's shadows, and the Claude theme outlines the shortcut dialog.
+- **Settings → General → Open at Launch** can start Mayoi on the welcome page instead of reopening every window.
+- **Go → Back** returns from a followed note link to where you were, in source, Live Preview or Reading view.
+- While the branch, worktree and pull request pickers, checks or a branch's commits load, row shapes hold their place.
+- A commit's files, the Repository panel's branches and remotes, and breadcrumb folders load in row shapes, not a word.
+- While **Remote SSH** lists a host's folders, folder shapes hold their place, and quick reads show no spinner.
+- A plugin's sidebar view shows row shapes while its plugin starts, and if it fails, says why with a way to retry.
+- The sidebar view of a plugin you turned off names the plugin and says it is off, beside **Turn On**.
+- Reopening a closed terminal (⇧⌘T) starts a new shell in the folder it was last in, keeping the name you gave it.
+- On Windows, opening the SSH host picker no longer flashes terminal windows.
 - Saving from an editable diff now applies format-on-save, save code actions and whitespace trimming.
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
 - Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.
 - Drag the divider in side-by-side diffs to adjust the width of each side.
+- Video files show a video icon in the file tree and tabs.
+- Preview local videos, including MP4, M4V, MOV and WebM, using the system’s playback controls.
 
 ## 0.23.11
 

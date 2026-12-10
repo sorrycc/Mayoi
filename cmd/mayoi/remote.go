@@ -464,13 +464,6 @@ func (a *app) reloadRemote(d *document) {
 	}()
 }
 
-// saveRemote writes a remote document in the background, then runs done,
-// or failed with why it could not. A save asked for while one runs
-// follows it.
-func (a *app) saveRemote(d *document, done func(), failed func(error)) {
-	a.requestSave(d, saveWaiter{done: done, failed: failed})
-}
-
 // writeRemote writes a remote document in the background, for the saves
 // waiting, which it answers.
 func (a *app) writeRemote(d *document) {

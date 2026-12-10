@@ -57,8 +57,11 @@ type prPageState struct {
 	// ghThreads, its review threads, are read with it, checksOK and
 	// threadsOK set once they were; threadGen counts the changes to
 	// ghThreads, which the diff lays out their cards again for.
-	view      *git.PRView
-	viewing   bool
+	view    *git.PRView
+	viewing bool
+	// shapesAt is when a read the page shown waits on began to show, for
+	// the page's shapes to show once it ran readingShows.
+	shapesAt  time.Time
 	viewAsked time.Time
 	viewAt    time.Time
 	viewErr   string
@@ -365,29 +368,18 @@ func (a *app) showPullRequest(info *git.PRInfo, from string, viewed map[string]b
 	a.invalidate()
 }
 
-// prActivity is the line over a pull request's tab, moving while it is
-// read.
-func (a *app) prActivity(c *ui.Context, v *diffView) {
-	if pr := v.commit.pr; pr.opening || pr.viewing && pr.view == nil {
-		ui.Progress(c.Key("pr-activity"), -1).Height(2).Radius(0).Label(locales.GhReadingIssue(v.name()))
-		return
-	}
-	ui.Box(c.Key("pr-activity")).Height(2)
-}
-
 // prSkeleton is the shapes of a pull request's changes while it is read:
-// its card, then a file's lines.
-func (a *app) prSkeleton(c *ui.Context) {
-	bar := a.pal.text.Alpha(0.07)
-	ui.Column(c.Key("pr-skeleton")).FillWidth().Padding(16, cardPadX+diffRailW, 16, cardPadX+diffRailW).Gap(12).Children(func() {
-		ui.Box(c).WidthPercent(55).Height(16).Radius(5).Background(bar)
+// its card, then a file's lines, once shown.
+func (a *app) prSkeleton(c *ui.Context, label string, shown bool) {
+	ui.Column(c.Key("pr-skeleton")).FillWidth().Padding(16, cardPadX+diffRailW, 16, cardPadX+diffRailW).Gap(12).Label(label).Children(func() {
+		a.shapeOf(c, ui.Box(c).WidthPercent(55).Height(16), 5, 0, shown)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(48, 14).Radius(5).Background(bar)
-			ui.Box(c).WidthPercent(30).Height(8).Radius(4).Background(bar)
+			a.shapeOf(c, ui.Box(c).Size(48, 14), 5, 1, shown)
+			a.shapeOf(c, ui.Box(c).WidthPercent(30).Height(8), 4, 1, shown)
 		})
-		ui.Box(c).FillWidth().Height(22).Radius(6).Background(bar).Margin(12, 0, 0, 0)
-		for _, w := range []float32{62, 45, 80, 38, 70, 52} {
-			ui.Box(c).WidthPercent(w).Height(8).Radius(4).Background(bar)
+		a.shapeOf(c, ui.Box(c).FillWidth().Height(22).Margin(12, 0, 0, 0), 6, 2, shown)
+		for i, w := range []float32{62, 45, 80, 38, 70, 52} {
+			a.shapeOf(c, ui.Box(c.Key(i)).WidthPercent(w).Height(8), 4, 3+i, shown)
 		}
 	})
 }

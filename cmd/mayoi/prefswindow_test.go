@@ -1246,3 +1246,24 @@ func TestPrefsFolderMarksItsOwn(t *testing.T) {
 		t.Error("a preference of the person's is marked in the folder's")
 	}
 }
+
+// The settings window writes no color of its own: its shadows, the dim
+// under its dialog and the rest come from the palette, so a theme or a
+// change to floating's shadows reaches it too.
+func TestPrefsColorsFromPalette(t *testing.T) {
+	files, _ := filepath.Glob("prefs*.go")
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.Contains(line, "ui.RGBA(") {
+				t.Errorf("%s:%d writes a color of its own, not the palette's: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+}

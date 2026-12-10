@@ -36,11 +36,6 @@ func (f *FileInfo) Sys() any           { return nil }
 // tell whether it changed since, to WriteFileIf.
 func (f *FileInfo) Stamp() string { return f.stamp }
 
-// NewFileInfo makes the FileInfo of a file, as for tests.
-func NewFileInfo(name string, size int64, mode fs.FileMode, modTime time.Time) *FileInfo {
-	return &FileInfo{name: name, size: size, mode: mode, modTime: modTime}
-}
-
 // statCmd is the stat of the host that prints, for each file, a line of
 // its size, the time it changed, its mode in hex and its name:
 // "12 1700000000.123 81a4|name". follow follows links.

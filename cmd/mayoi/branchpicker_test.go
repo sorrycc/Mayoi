@@ -207,3 +207,76 @@ func TestBranchPickerNoRowsArrowsAndEnter(t *testing.T) {
 		t.Fatalf("Enter with no rows: failures %d", hs.a.fails)
 	}
 }
+
+// While the branches are read, the box shows shapes of its rows, blank
+// for readingShows and then pulsing, each where the row that comes takes
+// its place: with as many branches as shapes, the footer does not move as
+// they come, and once they came nothing is drawn for the shapes again.
+func TestBranchPickerShapesHoldTheirPlace(t *testing.T) {
+	hs := newHarness(t, true)
+	run := hs.gitRepo()
+	for _, name := range []string{"topic", "fix", "docs"} {
+		run("branch", name)
+	}
+	openSCM(hs)
+	a, g := hs.a, hs.a.repository()
+	footer := locales.BranchTypeToCreate()
+	a.branches = branchPicker{open: true, loading: true, repoRoot: g.git.repo.Root}
+	step(hs.tt)
+	if !hs.tt.HasText(locales.BranchReading()) {
+		t.Fatal("the shapes do not say the branches are read")
+	}
+	hs.tt.Advance(readingShows)
+	step(hs.tt)
+	if !hs.tt.FramePending() {
+		t.Error("the shapes do not pulse once shown")
+	}
+	reading, ok := hs.tt.Find(footer)
+	if !ok {
+		t.Fatal("no footer while reading")
+	}
+	a.branches.open = false
+	g.openBranchPicker()
+	deadline := time.Now().Add(settleTimeout)
+	for a.branches.loading && time.Now().Before(deadline) {
+		hs.settle()
+	}
+	hs.settle()
+	if len(a.branches.branches) != 4 {
+		t.Fatalf("%d branches, want 4", len(a.branches.branches))
+	}
+	read, _ := hs.tt.Find(footer)
+	if read.Y != reading.Y {
+		t.Errorf("the footer moved from %v to %v as the branches came", reading.Y, read.Y)
+	}
+	if !quiet(hs) {
+		t.Error("frames are drawn once the branches came")
+	}
+}
+
+// A read says so once it ran for readingShows, and asks for the frame
+// that does; one that ended starts over.
+func TestReadingShown(t *testing.T) {
+	var at time.Time
+	reading, shown := true, false
+	tt := ui.NewTester(func(c *ui.Context) { shown = readingShown(c, &at, reading) }, 100, 100)
+	tt.Frame()
+	if shown || at.IsZero() {
+		t.Fatalf("shown at once: %v, from %v", shown, at)
+	}
+	tt.Advance(readingShows - time.Millisecond)
+	tt.Frame()
+	if shown {
+		t.Fatal("shown before readingShows")
+	}
+	// The frame it asked for comes as the clock reaches it.
+	tt.Advance(time.Millisecond)
+	if !shown {
+		t.Fatal("not shown at readingShows")
+	}
+	reading = false
+	tt.Frame()
+	if shown || !at.IsZero() {
+		t.Fatal("a read that ended still shows")
+	}
+}

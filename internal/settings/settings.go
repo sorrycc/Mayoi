@@ -339,6 +339,12 @@ type Prefs struct {
 	// next launch: "" asks whether to send it to Mon, "always" sends it
 	// and "never" doesn't.
 	CrashReports string `json:"crashReports,omitempty"`
+	// RestoreWindows is what Mayoi opens when it starts with no folder,
+	// file or link to open: "" every window of the last session as it
+	// was left, and "none" one window on the welcome page, the folders'
+	// sessions kept for when they open again. A window with the text of
+	// an untitled document kept opens still, as only it has the text.
+	RestoreWindows string `json:"restoreWindows,omitempty"`
 	// UsageStats sends anonymous counts of Mayoi's use: one a day while
 	// it is open, and one as it updates, with its version and system.
 	UsageStats bool `json:"usageStats"`
@@ -776,6 +782,9 @@ func (p *Prefs) normalize() {
 	if p.JSONLMode != "source" {
 		p.JSONLMode = ""
 	}
+	if p.RestoreWindows != "none" {
+		p.RestoreWindows = ""
+	}
 	// The themes were appearances once.
 	if p.Appearance == "matrix" || p.Appearance == "claude" {
 		p.Theme, p.Appearance = p.Appearance, ""
@@ -894,6 +903,39 @@ func (s *Settings) Stash(w *Window) {
 		s.Sessions[dir] = &ses
 	}
 	s.Changed()
+}
+
+// LeaveWindows lets go of the windows of the last session for a launch
+// that starts on the welcome page, keeping their folders' sessions, which
+// the folders get back as they open again. A window with the text of an
+// untitled document kept beside the settings stays: a folder's session
+// keeps none of a window without a folder, and the text would be lost.
+func (s *Settings) LeaveWindows() {
+	var keep []*Window
+	for _, w := range s.Windows {
+		if w.keepsUntitled() {
+			keep = append(keep, w)
+		} else {
+			s.Stash(w)
+		}
+	}
+	if len(keep) != len(s.Windows) {
+		s.Windows = keep
+		s.Changed()
+	}
+}
+
+// keepsUntitled reports whether a tab of w is an untitled document whose
+// text is kept beside the settings.
+func (w *Window) keepsUntitled() bool {
+	for _, c := range w.Columns {
+		for _, t := range c.Tabs {
+			if t.Untitled != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TakeSession returns the session kept of dir, which is no longer kept

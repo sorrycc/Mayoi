@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// Lines returns the kind of each line of b, against base a.
+func Lines(a, b []string) []Kind { return Marks(Hunks(a, b), len(b)) }
+
 func TestMyersRebuildsTheText(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	for range 500 {

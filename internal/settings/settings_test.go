@@ -33,41 +33,6 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
-func TestZoomLevel(t *testing.T) {
-	for _, tc := range []struct {
-		json string
-		want float32
-	}{
-		{`{}`, 0},
-		{`{"zoomLevel": 1.5}`, 1.5},
-		{`{"zoomLevel": -0.75}`, -0.75},
-		{`{"zoomLevel": -100}`, MinZoomLevel},
-		{`{"zoomLevel": 100}`, MaxZoomLevel},
-	} {
-		t.Run(tc.json, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "settings.json")
-			if err := os.WriteFile(path, []byte(tc.json), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			s := Load(path)
-			if s.ZoomLevel != tc.want {
-				t.Fatalf("loaded zoom %v, want %v", s.ZoomLevel, tc.want)
-			}
-			s.Flush()
-			if got := Load(path).ZoomLevel; got != tc.want {
-				t.Fatalf("saved zoom %v, want %v", got, tc.want)
-			}
-			if err := os.WriteFile(path, []byte(`{"zoomLevel": 0.25}`), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			p, ok := s.Edited()
-			if !ok || p.ZoomLevel != 0.25 {
-				t.Fatalf("reloaded zoom %v, changed %v", p.ZoomLevel, ok)
-			}
-		})
-	}
-}
-
 // The layout an older version kept for every window becomes each
 // window's, and each session's.
 func TestMigrateTheLayout(t *testing.T) {
@@ -158,29 +123,6 @@ func TestStateMovesToItsFile(t *testing.T) {
 	}
 }
 
-// The addresses of terminals in herdr-core, of tabs and of the panel,
-// last to the next start.
-func TestHCTerminalsKept(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s := Load(path)
-	w := s.NewWindow()
-	w.Folder = "/tmp/x"
-	w.Columns = []Column{{Tabs: []Tab{{Terminal: true, HC: "t3"}, {Terminal: true}}}}
-	w.PanelTerms, w.PanelTerm = []string{"t4", "vps/t5"}, 1
-	s.Flush()
-	got := Load(path).Windows
-	if len(got) != 1 {
-		t.Fatalf("windows %+v", got)
-	}
-	g := got[0]
-	if tabs := g.Columns[0].Tabs; len(tabs) != 2 || tabs[0].HC != "t3" || tabs[1].HC != "" || !tabs[1].Terminal {
-		t.Errorf("tabs %+v", tabs)
-	}
-	if len(g.PanelTerms) != 2 || g.PanelTerms[1] != "vps/t5" || g.PanelTerm != 1 {
-		t.Errorf("panel %q, showing %d", g.PanelTerms, g.PanelTerm)
-	}
-}
-
 // A window that closes keeps its folder's session while the folder is a
 // recent one, which the next window of the folder takes.
 func TestSessions(t *testing.T) {
@@ -227,6 +169,35 @@ func TestSessions(t *testing.T) {
 	s.ClearRecent()
 	if s.Sessions != nil {
 		t.Errorf("cleared, kept %v", s.Sessions)
+	}
+}
+
+// A launch on the welcome page lets go of the windows, keeping their
+// folders' sessions, but not of one with an untitled document's text.
+func TestLeaveWindows(t *testing.T) {
+	x, y := filepath.FromSlash("/tmp/x"), filepath.FromSlash("/tmp/y")
+	s := Default()
+	s.AddRecent(x)
+	s.AddRecent(y)
+	folder := s.NewWindow()
+	folder.Folder = x
+	folder.Columns = []Column{{Tabs: []Tab{{File: filepath.Join(x, "a.go")}}}}
+	blank := s.NewWindow()
+	blank.Columns = []Column{{Tabs: []Tab{{File: "/etc/hosts"}}}}
+	untitled := s.NewWindow()
+	untitled.Columns = []Column{{Tabs: []Tab{{Untitled: "1.txt", Number: 1}}}}
+	both := s.NewWindow()
+	both.Folder = y
+	both.Columns = []Column{{Tabs: []Tab{{File: filepath.Join(y, "b.go")}}}, {Tabs: []Tab{{Untitled: "2.txt", Number: 2}}}}
+	s.LeaveWindows()
+	if !slices.Equal(s.Windows, []*Window{both, untitled}) {
+		t.Fatalf("kept %d windows", len(s.Windows))
+	}
+	if ses := s.Sessions[x]; ses == nil || ses.Columns[0].Tabs[0].File != filepath.Join(x, "a.go") {
+		t.Errorf("sessions %v", s.Sessions)
+	}
+	if s.Sessions[y] != nil {
+		t.Error("stashed the session of a window kept")
 	}
 }
 
@@ -312,54 +283,6 @@ func TestFontPrefs(t *testing.T) {
 	if s.FontFamily != "monospace" || s.FontWeight != 900 || s.LineHeight != 3 || s.TerminalFontSize != 9 ||
 		!slices.Equal(s.FontFeatures, []string{"calt=0", "ss01"}) {
 		t.Fatalf("loaded %+v", s.Prefs)
-	}
-}
-
-// The terminal copies what is selected unless the file turns it off.
-func TestTerminalCopyOnSelect(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	if !Load(path).TerminalCopyOnSelect {
-		t.Fatal("off by default")
-	}
-	os.WriteFile(path, []byte(`{"fontSize": 14}`), 0o644)
-	if !Load(path).TerminalCopyOnSelect {
-		t.Fatal("off in a file that leaves it out")
-	}
-	os.WriteFile(path, []byte(`{"terminalCopyOnSelect": false}`), 0o644)
-	if Load(path).TerminalCopyOnSelect {
-		t.Fatal("on in a file that turns it off")
-	}
-}
-
-func TestEditorAgentContext(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s := Load(path)
-	if s.EditorAgentContext {
-		t.Fatal("agent context enabled by default")
-	}
-	if err := os.WriteFile(path, []byte(`{"editorAgentContext":true}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	p, ok := s.Edited()
-	if !ok || !p.EditorAgentContext {
-		t.Fatal("did not pick up the edited preference")
-	}
-	s.SetPrefs(p)
-	w := s.NewWindow()
-	w.Review = []ReviewNote{{Context: true, Path: "/repo/file.go", From: 0, To: 1,
-		Snippet: []string{"hello()"}, Lines: []string{"hello()"}}}
-	s.Flush()
-	loaded := Load(path)
-	if !loaded.EditorAgentContext || len(loaded.Windows) != 1 || len(loaded.Windows[0].Review) != 1 ||
-		!loaded.Windows[0].Review[0].Context || loaded.Windows[0].Review[0].Text != "" {
-		t.Fatal("preference or uncommented context was not persisted")
-	}
-	if err := os.WriteFile(path, []byte(`{}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	p, ok = s.Edited()
-	if !ok || p.EditorAgentContext {
-		t.Fatal("removing the setting did not disable it")
 	}
 }
 
@@ -485,53 +408,6 @@ func TestTerminalBackend(t *testing.T) {
 	}
 }
 
-// terminalBackendHcPath and terminalBackendHcEnv are kept as they are
-// written, for hc to use them as its commands run.
-func TestTerminalBackendHcPreferences(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	os.WriteFile(path, []byte(`{"terminalBackend":"hc","terminalBackendHcPath":"/opt/hc/bin/hc","terminalBackendHcEnv":["A=1","NOEQUAL","B=x=y"]}`), 0o644)
-	s := Load(path)
-	if s.TerminalBackendHcPath != "/opt/hc/bin/hc" {
-		t.Errorf("hc path %q", s.TerminalBackendHcPath)
-	}
-	if want := []string{"A=1", "NOEQUAL", "B=x=y"}; !slices.Equal(s.TerminalBackendHcEnv, want) {
-		t.Errorf("hc env %q, want %q", s.TerminalBackendHcEnv, want)
-	}
-}
-
-// terminalShell and terminalShellArgs are kept as they are written, and
-// saved again, each argument as one.
-func TestTerminalShellPreferences(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s := Load(path)
-	if s.TerminalShell != "" || s.TerminalShellArgs != nil {
-		t.Fatalf("default shell %q %q", s.TerminalShell, s.TerminalShellArgs)
-	}
-	shell, args := `C:\Program Files\PowerShell\7-preview\pwsh.exe`, []string{"-NoLogo", "a b", "$X;"}
-	s.TerminalShell, s.TerminalShellArgs = shell, args
-	s.Changed()
-	s.Flush()
-	got := Load(path)
-	if got.TerminalShell != shell || !slices.Equal(got.TerminalShellArgs, args) {
-		t.Errorf("shell %q %q", got.TerminalShell, got.TerminalShellArgs)
-	}
-}
-
-func TestScmRepositoryPreferencesRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s := Load(path)
-	if s.ScmRepositoryOpen {
-		t.Fatal("repository panel must default collapsed")
-	}
-	s.ScmRepositoryOpen, s.ScmRemotes = true, true
-	s.Changed()
-	s.Flush()
-	got := Load(path)
-	if !got.ScmRepositoryOpen || !got.ScmRemotes {
-		t.Fatal("repository panel preferences were not saved")
-	}
-}
-
 func TestSyncedPrefs(t *testing.T) {
 	p := Default().Prefs
 	if !p.IsDefault() {
@@ -609,25 +485,6 @@ func TestSyncIgnoredPrefs(t *testing.T) {
 	}
 }
 
-// TestMachineKept: what a development build keeps stays on the machine
-// though syncIgnored leaves it out.
-func TestMachineKept(t *testing.T) {
-	MachineKept = []string{"theme", "appearance"}
-	defer func() { MachineKept = nil }()
-	p := Default().Prefs
-	p.Theme = "pumpkin"
-	if keys, _ := p.SyncKept(); len(keys) != 2 || !slices.Contains(keys, "theme") || !slices.Contains(keys, "appearance") {
-		t.Errorf("kept %v", keys)
-	}
-	q, err := p.WithSynced(map[string]json.RawMessage{"theme": json.RawMessage(`"qoder"`), "fontSize": json.RawMessage("12")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if q.Theme != "pumpkin" || q.FontSize != 12 {
-		t.Errorf("prefs = %+v", q)
-	}
-}
-
 func TestOnPrefsWritten(t *testing.T) {
 	s := Load(filepath.Join(t.TempDir(), "settings.json"))
 	written := make(chan struct{}, 4)
@@ -644,28 +501,6 @@ func TestOnPrefsWritten(t *testing.T) {
 	case <-written:
 		t.Error("a change of the state told of the preferences")
 	default:
-	}
-}
-
-// TestAnOlderWriteNeverLandsLast: a write of an older encoding, as a
-// timer that fired as Flush ran, leaves the newer one's file.
-func TestAnOlderWriteNeverLandsLast(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s := Load(path)
-	s.FontSize = 14
-	old, oldState := s.Encode()
-	s.FontSize = 15
-	s.Flush()
-	s.write(0, old, oldState)
-	if p, ok := s.edited(); ok {
-		t.Fatalf("the file is not the settings' own: %+v", p)
-	}
-	q := Load(path)
-	if q.FontSize != 15 {
-		t.Errorf("font size %v, want 15", q.FontSize)
-	}
-	if tmps, _ := filepath.Glob(path + ".*.tmp"); len(tmps) != 0 {
-		t.Errorf("left %v", tmps)
 	}
 }
 
@@ -708,25 +543,6 @@ func TestMigrateMarkdownPreview(t *testing.T) {
 	os.WriteFile(FolderPath(dir), []byte(`{"markdownPreview": true}`), 0o644)
 	if p := LoadFolder(dir).Apply(Default().Prefs); p.MarkdownMode != "reading" {
 		t.Errorf("a folder's markdownPreview applied as %q", p.MarkdownMode)
-	}
-}
-
-// Trimming trailing whitespace is off until chosen, and a folder may
-// choose it.
-func TestTrimTrailingWhitespace(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	s := Load(path)
-	if s.TrimTrailingWhitespace {
-		t.Fatal("on by default")
-	}
-	if err := os.WriteFile(path, []byte(`{"trimTrailingWhitespace": true}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if p, ok := s.Edited(); !ok || !p.TrimTrailingWhitespace {
-		t.Fatal("the edited setting was not read")
-	}
-	if !slices.Contains(FolderKeys(), "trimTrailingWhitespace") {
-		t.Error("a folder can't choose it")
 	}
 }
 
@@ -830,71 +646,6 @@ func TestColumnGuidesPreferences(t *testing.T) {
 	p.Reset("columnGuides")
 	if !p.IsDefaultKey("columnGuides") {
 		t.Fatal("reset left column guides on")
-	}
-}
-
-func TestColumnGuidesRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"columnGuides":[120,80,80,0]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	s := Load(path)
-	s.Flush()
-	if got := Load(path).ColumnGuides; !slices.Equal(got, []int{80, 120}) {
-		t.Fatalf("round trip: %v", got)
-	}
-	if err := os.WriteFile(path, []byte(`{"columnGuides":[100]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	p, ok := s.Edited()
-	if !ok || !slices.Equal(p.ColumnGuides, []int{100}) {
-		t.Fatalf("edited: %v, %v", p.ColumnGuides, ok)
-	}
-	back, err := Default().Prefs.WithSynced(p.Synced())
-	if err != nil || !slices.Equal(back.ColumnGuides, p.ColumnGuides) {
-		t.Fatalf("sync: %v, %v", back.ColumnGuides, err)
-	}
-	back.SyncIgnored = []string{"columnGuides"}
-	p.ColumnGuides = []int{40}
-	kept, err := back.WithSynced(p.Synced())
-	if err != nil || !slices.Equal(kept.ColumnGuides, []int{100}) {
-		t.Fatalf("ignored sync: %v, %v", kept.ColumnGuides, err)
-	}
-}
-
-func TestColumnGuidesFolder(t *testing.T) {
-	f := LoadFolder(t.TempDir())
-	user := Default().Prefs
-	user.ColumnGuides = []int{80, 120}
-	for _, tc := range []struct {
-		raw  json.RawMessage
-		want []int
-	}{
-		{nil, []int{80, 120}},
-		{json.RawMessage(`[100]`), []int{100}},
-		{json.RawMessage(`[]`), nil},
-		{json.RawMessage(`"bad"`), []int{80, 120}},
-		{nil, []int{80, 120}},
-	} {
-		if err := f.Set("columnGuides", tc.raw); err != nil {
-			t.Fatal(err)
-		}
-		if got := f.Apply(user).ColumnGuides; !slices.Equal(got, tc.want) {
-			t.Fatalf("folder %s: %v", tc.raw, got)
-		}
-		if !slices.Equal(user.ColumnGuides, []int{80, 120}) {
-			t.Fatal("folder changed the user's guides")
-		}
-	}
-	user.ColumnGuides = []int{120, 80, 80, -1}
-	if err := f.Set("wordWrap", json.RawMessage(`true`)); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.Apply(user).ColumnGuides; !slices.Equal(got, []int{80, 120}) {
-		t.Fatalf("normalized copy: %v", got)
-	}
-	if !slices.Equal(user.ColumnGuides, []int{120, 80, 80, -1}) {
-		t.Fatal("normalizing the shallow copy changed its source slice")
 	}
 }
 

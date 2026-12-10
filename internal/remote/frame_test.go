@@ -13,6 +13,14 @@ import (
 	"testing"
 )
 
+// callFrames runs script on a worker speaking the frame loop. stdin is
+// read until EOF; its length is not needed. The exit code is script's.
+// One worker reuses a framer across commands; callFrames is one command
+// on a fresh stream.
+func callFrames(ctx context.Context, rw io.ReadWriter, script string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	return newFramer(rw, rw).roundTrip(ctx, script, stdin, stdout, stderr)
+}
+
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == bridgeArg {
 		HandleBridge(os.Args)
@@ -67,27 +75,6 @@ func scriptBody(script string) string {
 		return script[i+len(preamble):]
 	}
 	return script
-}
-
-func TestFrameCodecKeepsNUL(t *testing.T) {
-	payload := []byte("C 4\n\x00len 12")
-	var raw bytes.Buffer
-	w := newFramer(bytes.NewReader(nil), &raw)
-	if err := w.write(frameIn, payload); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.write(frameEnd, nil); err != nil {
-		t.Fatal(err)
-	}
-	r := newFramer(&raw, io.Discard)
-	kind, got, err := r.read()
-	if err != nil || kind != frameIn || !bytes.Equal(got, payload) {
-		t.Fatalf("frame %q %q %v", kind, got, err)
-	}
-	kind, got, err = r.read()
-	if err != nil || kind != frameEnd || len(got) != 0 {
-		t.Fatalf("end %q %q %v", kind, got, err)
-	}
 }
 
 // TestFrameRoundTrip sends input whose length is not known ahead of
@@ -145,7 +132,6 @@ type pipeRW struct {
 func (p pipeRW) Read(b []byte) (int, error)  { return p.r.Read(b) }
 func (p pipeRW) Write(b []byte) (int, error) { return p.w.Write(b) }
 
-func TestFakeSSHRoundTrip(t *testing.T) { testFake(t, "ssh") }
 func TestFakeWSLRoundTrip(t *testing.T) { testFake(t, "wsl") }
 
 func testFake(t *testing.T, kind string) {

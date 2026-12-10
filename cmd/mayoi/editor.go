@@ -1027,7 +1027,7 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			if d.hscroll.X > 0 {
 				// A shadow at the edge the text scrolls under.
 				pt.FillGradient(ui.Rect{X: x + textX - 2, Y: r.Y, W: 6, H: r.H}, ui.LinearGradient{
-					From: ui.RGBA(0, 0, 0, 0.18), To: ui.RGBA(0, 0, 0, 0), Angle: 90,
+					From: p.shadow, To: p.shadow.Alpha(0), Angle: 90,
 				}, 0)
 			}
 			// Along the right edge, where the scroll bar goes, the whole

@@ -16,6 +16,16 @@ import (
 	"mayoi/internal/settings"
 )
 
+// wait waits until the sync has nothing more to do.
+func (s *claudeThemeSync) wait() {
+	s.mu.Lock()
+	idle := s.idle
+	s.mu.Unlock()
+	if idle != nil {
+		<-idle
+	}
+}
+
 // The theme of Claude Code of a palette: its base as the palette is dark,
 // each color as #rrggbb, the text reading on the terminal's background.
 func TestClaudeThemeOfPalette(t *testing.T) {

@@ -189,9 +189,6 @@ func similarity(wa, wb map[string]int) float64 {
 	return 2 * float64(common) / float64(na+nb)
 }
 
-// Lines returns the kind of each line of b, against base a.
-func Lines(a, b []string) []Kind { return Marks(Hunks(a, b), len(b)) }
-
 // Marks returns the kind of each of n lines of a text, of the hunks it
 // differs from its base by: as many lines of a hunk as both sides have
 // are modified, the rest added, or removed.

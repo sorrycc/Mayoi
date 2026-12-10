@@ -24,6 +24,15 @@ import (
 	"mayoi/locales"
 )
 
+// findProjectLogo is the first favicon or logo file in dir, or "" when it
+// has none.
+func findProjectLogo(dir string) string {
+	if files := logoFiles(dir); len(files) > 0 {
+		return files[0]
+	}
+	return ""
+}
+
 // railFixture is a window of project tabs with a project for each folder,
 // the first shown, built by a tester as the window builds it.
 func railFixture(t testing.TB, dirs ...string) (*frame, []*desktop, *ui.Tester) {

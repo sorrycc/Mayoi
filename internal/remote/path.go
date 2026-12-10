@@ -10,7 +10,6 @@ package remote
 
 import (
 	"errors"
-	"net/url"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -126,36 +125,6 @@ func Display(p string) string {
 		return p
 	}
 	return host + ":" + rpath
-}
-
-// URL returns the ssh:// URL of a remote path, "" for a path of this
-// machine.
-func URL(p string) string {
-	host, rpath, ok := Split(p)
-	if !ok {
-		return ""
-	}
-	return "ssh://" + host + rpath
-}
-
-// ParseURL returns the path of the folder an ssh://[user@]host[:port]/path
-// URL names.
-func ParseURL(s string) (string, error) {
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "ssh" || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New("use ssh://[user@]host[:port]/path")
-	}
-	if _, ok := u.User.Password(); ok {
-		return "", errors.New("passwords go in the SSH agent or ~/.ssh/config, not in the URL")
-	}
-	host := u.Host
-	if u.User != nil {
-		host = u.User.Username() + "@" + host
-	}
-	if err := CheckHost(host); err != nil {
-		return "", err
-	}
-	return Path(host, u.Path), nil
 }
 
 // CheckHost returns why host cannot name a machine to connect to: a name

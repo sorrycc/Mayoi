@@ -33,10 +33,11 @@ func startApp(paths []string) error {
 }
 
 // refreshCLI brings the mayoi command an older Mayoi installed up to
-// date, for the options it has now.
+// date, for the options it has now. A development build, as mygo dev
+// makes, leaves it to the Mayoi installed.
 func refreshCLI() {
 	app := appLocation()
-	if app == "" || !mygo.App.IsPackaged() {
+	if app == "" || !mygo.App.IsPackaged() || mygo.IsDev() {
 		return
 	}
 	home, _ := os.UserHomeDir()

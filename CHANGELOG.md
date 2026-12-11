@@ -52,6 +52,12 @@ needs a `## <version>` section here, or its build fails.
 
 ## 0.23.9
 
+- HTML files preview beside their source with ⇧⌘V, rendered by the system's web view.
+- An HTML preview loads its CSS, scripts and pictures from the folder, and shows unsaved edits.
+- An HTML preview reloads a moment after an edit, and an edit of a stylesheet restyles it in place.
+- Links out of an HTML preview open in the browser, and **Open in Browser** in the status bar shows the page there.
+- An HTML file with a line too long for the editor still previews with ⇧⌘V, though its source stays closed.
+- A development build of Mayoi leaves the installed Mayoi's `mayoi` command and Explorer menu as they are.
 - Diffs pair each edited line with its old line, so a line inserted mid-change no longer shifts the rest.
 - A big change splits into smaller ones that `]` `[`, the arrows and staging each take on their own.
 - The diff toolbar names its Layout, Whitespace and Highlight choices, and counts differences when wide.

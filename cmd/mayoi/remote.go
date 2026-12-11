@@ -819,6 +819,7 @@ func (a *app) loadingView(c *ui.Context, col *column, d *editor) {
 func (a *app) shutdown() {
 	a.closeCompletion()
 	a.closePluginWindow()
+	a.closeHTMLPreviews()
 	a.loadsClosed = true
 	a.docClosed(nil)
 	if a.tree != nil {

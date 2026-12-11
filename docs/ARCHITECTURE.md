@@ -131,6 +131,13 @@ painted over a checkerboard, at a scale and offset the viewer keeps.
 An SVG preview is a viewer shown in place of its editor. It parses the text shortly after each edit and keeps the last
 image that parsed. The text area stays built, out of sight, so the editor keeps its place.
 
+**`htmlpreview.go`.** An HTML preview is a viewer too, a `ui.WebView` made in the window as the preview first shows and
+destroyed as it goes, so that no web engine runs until a page is previewed. A server of this machine for each folder,
+on 127.0.0.1, sends the folder's files, the unsaved texts of its documents in their place, a large file as it reads it.
+It answers only its own host name and requests with the cookie that the address the page opens at sets, and the web
+view doesn't trust its origin. A moment after the last edit of a document of the folder, the page loads again, or only
+its stylesheets when only those changed. A file refused for a line too long for the editor previews from its file.
+
 ## Markdown
 
 **`markdown.go`, `markdownsync.go`.** The Reading view is a viewer in place of its editor too. goldmark parses the text

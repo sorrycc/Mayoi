@@ -955,7 +955,7 @@
   "prReviewRequired": "レビュー待ち",
   "prTip": "プルリクエスト {number}・{state}: 変更を表示",
   "previewEmpty": "プレビューする内容がありません",
-  "previewNone": "{name} はプレビューできません。プレビューできるのは Markdown、SVG、Mermaid のファイルです。",
+  "previewNone": "{name} はプレビューできません。プレビューできるのは Markdown、SVG、Mermaid、HTML のファイルです。",
   "previewLiveNone": "{name} はライブプレビューできません。ライブプレビューは Markdown ファイル用です。",
   "liveCellLabel": "表のセル、{row} 行目、{column} 列目",
   "liveTableRowAbove": "上に行を挿入",

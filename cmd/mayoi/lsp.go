@@ -339,6 +339,7 @@ func (s *lspServer) start(a *app, prev *lspServer) {
 			for _, d := range w.docs {
 				if slices.Contains(s.contrib.Languages, languageOf(d)) {
 					c.Open(serverURI(d.path), languageOf(d), d.buf.String())
+					w.scheduleSemanticTokens(d, true)
 				}
 			}
 		}
@@ -502,6 +503,9 @@ func (s *lspServer) isDetached(path, uri string) bool {
 // "save" or "close".
 func (a *app) lspDoc(event string, d *document) {
 	if event == "close" {
+		if d.sem != nil {
+			d.sem.clear()
+		}
 		lspServers.Lock()
 		servers := make([]*lspServer, 0, len(lspServers.m))
 		for _, s := range lspServers.m {
@@ -528,8 +532,10 @@ func (a *app) lspDoc(event string, d *document) {
 	case "save":
 		c.Open(uri, languageOf(d), d.buf.String())
 		c.Saved(uri)
+		a.scheduleSemanticTokens(d, true)
 	default:
 		c.Open(uri, languageOf(d), d.buf.String())
+		a.scheduleSemanticTokens(d, event == "open")
 	}
 }
 

@@ -1496,6 +1496,18 @@ func (p *palette) derive() *palette {
 	// text the text's, on a box the editor paints.
 	p.syntax[highlight.Strong], p.syntax[highlight.Emph] = p.syntax[highlight.Keyword], p.syntax[highlight.Keyword]
 	p.syntax[highlight.Mark] = p.text
+	if p.syntax[highlight.BuiltinType].A == 0 {
+		p.syntax[highlight.BuiltinType] = p.syntax[highlight.Type]
+	}
+	if p.syntax[highlight.Parameter].A == 0 {
+		p.syntax[highlight.Parameter] = p.syntax[highlight.Constant]
+	}
+	if p.syntax[highlight.Self].A == 0 {
+		p.syntax[highlight.Self] = p.syntax[highlight.Type]
+	}
+	if p.syntax[highlight.MagicFunc].A == 0 {
+		p.syntax[highlight.MagicFunc] = p.danger
+	}
 	if p.strip.A == 0 {
 		p.strip = p.chrome
 	}

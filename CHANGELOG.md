@@ -3,7 +3,7 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
-## Unreleased
+## 0.23.12
 
 - The Windows installer asks a running Mayoi to quit, and Windows Security is less likely to flag it as a virus.
 - Review comment cards and the editor's edge as text scrolls sideways take the theme's shadow, lighter on light windows.

@@ -3,6 +3,11 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- Themes can set terminal background, foreground, cursor and selection colors separately from the editor.
+- **Settings → Terminal** adds `terminalLineHeight` and `terminalOptionAsAlt` (macOS Option as Meta).
+
 ## 0.23.12
 
 - The Windows installer asks a running Mayoi to quit, and Windows Security is less likely to flag it as a virus.

@@ -2214,5 +2214,9 @@
   "diffOnlySelectedPaths": "仅显示所选路径",
   "prefTitleDiffHistoryOnly": "将提交筛选到历史范围",
   "prefDescDiffHistoryOnly": "从文件或目录历史打开的提交只显示该范围内的文件；diff 工具栏的“仅显示所选路径”按钮可显示提交的全部文件。",
-  "scmPathHistoryMore": "… 还有 {count} 个"
+  "scmPathHistoryMore": "… 还有 {count} 个",
+  "prefTitleTerminalLineHeight": "终端行高",
+  "prefDescTerminalLineHeight": "终端行高倍数；0 表示使用字体默认行高。",
+  "prefTitleTerminalOptionAsAlt": "Option 作为 Meta 键",
+  "prefDescTerminalOptionAsAlt": "在 macOS 终端中将 Option 键作为 Meta/Alt 发送给终端程序。"
 }

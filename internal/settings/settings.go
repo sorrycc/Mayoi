@@ -154,6 +154,10 @@ type Prefs struct {
 	// those of the code when empty and zero.
 	TerminalFontFamily string  `json:"terminalFontFamily,omitempty"`
 	TerminalFontSize   float32 `json:"terminalFontSize,omitempty"`
+	// TerminalLineHeight scales terminal row height (0 uses the font default).
+	TerminalLineHeight float32 `json:"terminalLineHeight,omitempty"`
+	// TerminalOptionAsAlt sends Option as Meta/Alt to the terminal on macOS.
+	TerminalOptionAsAlt bool `json:"terminalOptionAsAlt,omitempty"`
 	// TerminalCopyOnSelect copies what is selected in a terminal to the
 	// clipboard as the selection ends.
 	TerminalCopyOnSelect bool `json:"terminalCopyOnSelect"`
@@ -753,6 +757,9 @@ func (p *Prefs) normalize() {
 	p.AISecretFiles = slices.DeleteFunc(p.AISecretFiles, func(f string) bool { return strings.TrimSpace(f) == "" })
 	if p.TerminalFontSize != 0 {
 		p.TerminalFontSize = clamp(p.TerminalFontSize, 9, 28)
+	}
+	if p.TerminalLineHeight != 0 {
+		p.TerminalLineHeight = clamp(p.TerminalLineHeight, 0.8, 2.0)
 	}
 	switch p.DiffHighlight {
 	case "line", "char", "none":

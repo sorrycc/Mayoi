@@ -356,6 +356,16 @@ func themeField(p *palette, name string) *ui.Color {
 		return &p.removed
 	case "strip":
 		return &p.strip
+	case "termBg":
+		return &p.termBg
+	case "termFg":
+		return &p.termFg
+	case "termCursor":
+		return &p.termCursor
+	case "termSelection":
+		return &p.termSelection
+	case "termSelectionFg":
+		return &p.termSelectionFg
 	}
 	return nil
 }
@@ -410,6 +420,11 @@ var vscodeColors = map[string][]string{
 	"editorGutter.deletedBackground":          {"removed"},
 	"gitDecoration.addedResourceForeground":   {"added"},
 	"gitDecoration.deletedResourceForeground": {"removed"},
+	"terminal.background":                     {"termBg"},
+	"terminal.foreground":                     {"termFg"},
+	"terminalCursor.foreground":               {"termCursor"},
+	"terminal.selectionBackground":            {"termSelection"},
+	"terminal.selectionForeground":            {"termSelectionFg"},
 }
 
 // syntaxKinds are the kinds of tokens a theme file's syntax names.

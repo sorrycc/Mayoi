@@ -1496,6 +1496,30 @@ func (p *palette) derive() *palette {
 	// text the text's, on a box the editor paints.
 	p.syntax[highlight.Strong], p.syntax[highlight.Emph] = p.syntax[highlight.Keyword], p.syntax[highlight.Keyword]
 	p.syntax[highlight.Mark] = p.text
+	if p.syntax[highlight.Bracket1].A == 0 {
+		if p.dark {
+			p.syntax[highlight.Bracket1] = ui.Hex("#e5c07b")
+		} else {
+			p.syntax[highlight.Bracket1] = ui.Hex("#b37b1d")
+		}
+	}
+	if p.syntax[highlight.Bracket2].A == 0 {
+		if p.dark {
+			p.syntax[highlight.Bracket2] = ui.Hex("#c678dd")
+		} else {
+			p.syntax[highlight.Bracket2] = ui.Hex("#a626a4")
+		}
+	}
+	if p.syntax[highlight.Bracket3].A == 0 {
+		if p.dark {
+			p.syntax[highlight.Bracket3] = ui.Hex("#61afef")
+		} else {
+			p.syntax[highlight.Bracket3] = ui.Hex("#4078f2")
+		}
+	}
+	if p.syntax[highlight.BracketUnexpected].A == 0 {
+		p.syntax[highlight.BracketUnexpected] = p.danger
+	}
 	if p.strip.A == 0 {
 		p.strip = p.chrome
 	}

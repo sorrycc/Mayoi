@@ -41,9 +41,13 @@ const (
 	Heading
 	Deleted
 	Inserted
-	Strong // **bold** in Markdown
-	Emph   // *italic* in Markdown
-	Mark   // ==highlighted== in Markdown
+	Strong            // **bold** in Markdown
+	Emph              // *italic* in Markdown
+	Mark              // ==highlighted== in Markdown
+	Bracket1          // bracket pair nesting level 0
+	Bracket2          // bracket pair nesting level 1
+	Bracket3          // bracket pair nesting level 2
+	BracketUnexpected // unmatched closing bracket
 	kinds
 )
 
@@ -61,6 +65,9 @@ type Token struct {
 type Line struct {
 	Text   string
 	Tokens []Token
+	// raw keeps the base Chroma tokens before cross-line bracket pair
+	// colorization, so incremental relex compares stable tokens.
+	raw []Token
 	// open is whether the line ends inside a token that goes on to the
 	// next, as a string or a comment over lines does.
 	open bool
@@ -162,6 +169,7 @@ func DisplayName(l chroma.Lexer) string {
 // Lex lexes text, whole lines, into a Line for each line of it.
 func Lex(l chroma.Lexer, text string) []Line {
 	lines, _ := lex(l, text, nil)
+	colorizeBrackets(l, lines)
 	return lines
 }
 
@@ -199,9 +207,10 @@ func lex(l chroma.Lexer, text string, done func(row int, lines []Line) bool) (li
 		if row >= len(lines) {
 			return false
 		}
-		if ln := &lines[row]; len(ln.Tokens) > 0 && utf8.RuneCountInString(ln.Text) > MaxLineRunes {
-			ln.Tokens = nil
+		if ln := &lines[row]; len(ln.raw) > 0 && utf8.RuneCountInString(ln.Text) > MaxLineRunes {
+			ln.raw = nil
 		}
+		lines[row].Tokens = lines[row].raw
 		return done != nil && done(row, lines)
 	}
 	row, col := 0, 0
@@ -217,10 +226,10 @@ func lex(l chroma.Lexer, text string, done func(row int, lines []Line) bool) (li
 			n := utf8.RuneCountInString(part)
 			if kind != Plain && n > 0 && row < len(lines) {
 				ln := &lines[row]
-				if k := len(ln.Tokens); k > 0 && ln.Tokens[k-1].Kind == kind && ln.Tokens[k-1].End == col {
-					ln.Tokens[k-1].End += n
+				if k := len(ln.raw); k > 0 && ln.raw[k-1].Kind == kind && ln.raw[k-1].End == col {
+					ln.raw[k-1].End += n
 				} else {
-					ln.Tokens = append(ln.Tokens, Token{Start: col, End: col + n, Kind: kind})
+					ln.raw = append(ln.raw, Token{Start: col, End: col + n, Kind: kind})
 				}
 			}
 			col += n
@@ -440,6 +449,7 @@ func (h *Highlighter) run() {
 		var lines []Line
 		var over patch   // lines written over prev's, rather than new ones
 		var rest request // the lines left for after the first in view
+		needBrackets := false
 		if !full && prev == nil && r.last-r.first > 2*(Context+Below) {
 			// Opened: the lines around the view first, the rest after.
 			rest = r
@@ -461,8 +471,10 @@ func (h *Highlighter) run() {
 				// ones, under the lock, rather than into a copy of them
 				// all. Only this goroutine writes h.lines.
 				lines, over = prev, p
+				needBrackets = true
 			default:
 				lines = p.apply(prev)
+				needBrackets = true
 			}
 		} else {
 			lines = lexRange(h.lexer, r.src, r.first, r.last+1)
@@ -474,6 +486,9 @@ func (h *Highlighter) run() {
 
 		h.mu.Lock()
 		copy(lines[over.from:], over.lines)
+		if needBrackets {
+			colorizeBrackets(h.lexer, lines)
+		}
 		h.version, h.first, h.lines = r.src.Version(), r.first, lines
 		h.total, h.shift = r.src.LineCount(), 0
 		if w := h.want; w.src != nil {
@@ -655,7 +670,7 @@ func relexPatch(l chroma.Lexer, r request, prev []Line) patch {
 		if s > 0 {
 			seen := 0
 			for i := s; i < a && seen < 2; i++ {
-				if len(prev[i].Tokens) > 0 {
+				if len(prev[i].raw) > 0 {
 					seen++
 				}
 			}
@@ -687,16 +702,16 @@ func relexPatch(l chroma.Lexer, r request, prev []Line) patch {
 					if s == 0 {
 						return false
 					}
-					if len(ln.Tokens) > 0 {
+					if len(ln.raw) > 0 {
 						seen++
 					}
-					wrong = !slices.Equal(ln.Tokens, prev[i].Tokens) || ln.open != prev[i].open || i == a-1 && seen < 2
+					wrong = !slices.Equal(ln.raw, prev[i].raw) || ln.open != prev[i].open || i == a-1 && seen < 2
 					return wrong
 				case i >= n-b:
 					switch old := prev[i-shift]; {
-					case !slices.Equal(ln.Tokens, old.Tokens) || ln.open || old.open:
+					case !slices.Equal(ln.raw, old.raw) || ln.open || old.open:
 						run = 0
-					case len(old.Tokens) > 0:
+					case len(old.raw) > 0:
 						run++
 					}
 					return run == settle

@@ -2442,5 +2442,7 @@
   "diffOnlySelectedPaths": "Only Selected Paths",
   "prefTitleDiffHistoryOnly": "Filter Commits to the History",
   "prefDescDiffHistoryOnly": "A commit opened from a file's or folder's history shows only the files of that history; the diff's Only Selected Paths button shows every file of the commit.",
-  "scmPathHistoryMore": "… and {count, plural, one {# more} other {# more}}"
+  "scmPathHistoryMore": "… and {count, plural, one {# more} other {# more}}",
+  "prefTitleBracketPairColorization": "Bracket Pair Colorization",
+  "prefDescBracketPairColorization": "Color nested parentheses, brackets and braces by nesting depth."
 }

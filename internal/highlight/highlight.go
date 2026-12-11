@@ -41,9 +41,13 @@ const (
 	Heading
 	Deleted
 	Inserted
-	Strong // **bold** in Markdown
-	Emph   // *italic* in Markdown
-	Mark   // ==highlighted== in Markdown
+	Strong      // **bold** in Markdown
+	Emph        // *italic* in Markdown
+	Mark        // ==highlighted== in Markdown
+	BuiltinType // built-in types from semantic tokens (e.g. defaultLibrary)
+	Parameter   // function parameters from semantic tokens
+	Self        // self / cls / this parameters
+	MagicFunc   // magic / dunder methods
 	kinds
 )
 

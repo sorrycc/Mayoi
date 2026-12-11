@@ -644,7 +644,7 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 		var highlights, strikes []lineRun
 		if d.hl != nil && d.hl.Lexer() != nil {
 			d.hl.Request(snap, first, last)
-			area.TextRanges(d.colors.ranges(d.hl, p, snap, first, last, f.bold())...)
+			area.TextRanges(d.colors.rangesWithSemantic(d.hl, d.sem, p, snap, first, last, f.bold())...)
 			highlights, strikes = d.colors.marks, d.colors.strikes
 		}
 		// The problems plugins found on the lines in view, underlined.
@@ -1165,11 +1165,11 @@ func (a *app) linesInView(g geometry, y, viewH float32) (first, last int) {
 // the text area is given every frame, and which are the same until the
 // text, the view, the tokens or the palette change.
 type colorCache struct {
-	version, gen uint64
-	first, last  int
-	pal          *palette
-	bold         int
-	out          []ui.TextRange
+	version, gen, semGen uint64
+	first, last          int
+	pal                  *palette
+	bold                 int
+	out                  []ui.TextRange
 	// marks and strikes are the ==highlighted== and ~~struck~~ runs of
 	// Markdown among the lines, which the editor paints a box behind and
 	// a line through.
@@ -1187,11 +1187,16 @@ type lineRun struct{ line, start, end int }
 // one color with only blanks between them are one range, and those of two
 // colors leave no gap. Bold text, as Markdown's, is in weight bold.
 func (cc *colorCache) ranges(hl *highlight.Highlighter, p *palette, snap ui.TextSnapshot, first, last, bold int) []ui.TextRange {
+	return cc.rangesWithSemantic(hl, nil, p, snap, first, last, bold)
+}
+
+func (cc *colorCache) rangesWithSemantic(hl *highlight.Highlighter, sem *semanticState, p *palette, snap ui.TextSnapshot, first, last, bold int) []ui.TextRange {
 	gen := hl.Gen()
-	if cc.out != nil && cc.version == snap.Version() && cc.gen == gen && cc.first == first && cc.last == last && cc.pal == p && cc.bold == bold {
+	semGen := sem.Gen()
+	if cc.out != nil && cc.version == snap.Version() && cc.gen == gen && cc.semGen == semGen && cc.first == first && cc.last == last && cc.pal == p && cc.bold == bold {
 		return cc.out
 	}
-	cc.version, cc.gen, cc.first, cc.last, cc.pal, cc.bold = snap.Version(), gen, first, last, p, bold
+	cc.version, cc.gen, cc.semGen, cc.first, cc.last, cc.pal, cc.bold = snap.Version(), gen, semGen, first, last, p, bold
 	out := cc.out[:0]
 	cc.marks, cc.strikes = cc.marks[:0], cc.strikes[:0]
 	markdown := highlight.Name(hl.Lexer()) == "markdown"
@@ -1203,28 +1208,33 @@ func (cc *colorCache) ranges(hl *highlight.Highlighter, p *palette, snap ui.Text
 		text := snap.Slice(s, e)
 		ascii := isASCII(text) // a rune is a byte: the blanks are easy to find
 		from := len(out)
-		for _, tok := range hl.Line(i, text) {
-			if markdown && tok.Kind == highlight.Mark {
-				cc.marks = append(cc.marks, lineRun{i, tok.Start, tok.End})
-			} else if markdown && tok.Kind == highlight.Deleted {
-				cc.strikes = append(cc.strikes, lineRun{i, tok.Start, tok.End})
+		var semLine []semToken
+		if !markdown {
+			semLine = sem.Line(i, snap.Version())
+		}
+		for _, tok := range mergeLineTokens(hl.Line(i, text), semLine) {
+			if markdown && tok.kind == highlight.Mark {
+				cc.marks = append(cc.marks, lineRun{i, tok.start, tok.end})
+			} else if markdown && tok.kind == highlight.Deleted {
+				cc.strikes = append(cc.strikes, lineRun{i, tok.start, tok.end})
 			}
-			col := p.syntax[tok.Kind]
+			col := p.syntax[tok.kind]
 			weight := 0
-			if tok.Kind == highlight.Strong {
+			if tok.kind == highlight.Strong {
 				weight = bold
 			}
-			if col == p.text && weight == 0 {
+			italic := tok.italic
+			if col == p.text && weight == 0 && !italic {
 				continue
 			}
-			if k := len(out) - 1; k >= from && ascii && out[k].End-s <= tok.Start && blank(text[out[k].End-s:tok.Start]) {
-				if out[k].Color == col && out[k].Weight == weight {
-					out[k].End = s + tok.End
+			if k := len(out) - 1; k >= from && ascii && out[k].End-s <= tok.start && blank(text[out[k].End-s:tok.start]) {
+				if out[k].Color == col && out[k].Weight == weight && out[k].Italic == italic {
+					out[k].End = s + tok.end
 					continue
 				}
-				out[k].End = s + tok.Start
+				out[k].End = s + tok.start
 			}
-			out = append(out, ui.TextRange{Start: s + tok.Start, End: s + tok.End, Color: col, Weight: weight})
+			out = append(out, ui.TextRange{Start: s + tok.start, End: s + tok.end, Color: col, Weight: weight, Italic: italic})
 		}
 	}
 	if out == nil {

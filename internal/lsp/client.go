@@ -119,6 +119,8 @@ type Client struct {
 	caps struct {
 		Hover, Definition, Completion, Formatting  bool
 		TypeDefinition, Implementation, References bool
+		SemanticTokens                             bool
+		SemanticLegend                             semanticTokensLegend
 		Commands                                   []string
 		Experimental                               map[string]json.RawMessage
 		// Sync is the text document sync kind: 1 full, 2 incremental.
@@ -255,6 +257,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 				"codeAction": map[string]any{"codeActionLiteralSupport": map[string]any{
 					"codeActionKind": map[string]any{"valueSet": []string{OrganizeImports, FixAll}},
 				}},
+				"semanticTokens": semanticTokensClientCapability(),
 			},
 			"workspace": workspaceCaps,
 		},
@@ -286,6 +289,7 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 			CompletionProvider         json.RawMessage `json:"completionProvider"`
 			DocumentFormattingProvider json.RawMessage `json:"documentFormattingProvider"`
 			CodeActionProvider         json.RawMessage `json:"codeActionProvider"`
+			SemanticTokensProvider     json.RawMessage `json:"semanticTokensProvider"`
 			TextDocumentSync           json.RawMessage `json:"textDocumentSync"`
 			Experimental               json.RawMessage `json:"experimental"`
 		} `json:"capabilities"`
@@ -303,6 +307,13 @@ func Start(ctx context.Context, opts Options) (*Client, error) {
 	c.caps.TypeDefinition = on(cp.TypeDefinitionProvider)
 	c.caps.Implementation = on(cp.ImplementationProvider)
 	c.caps.References = on(cp.ReferencesProvider)
+	if on(cp.SemanticTokensProvider) {
+		var sp semanticTokensProvider
+		if json.Unmarshal(cp.SemanticTokensProvider, &sp) == nil && on(sp.Full) && len(sp.Legend.TokenTypes) > 0 {
+			c.caps.SemanticTokens = true
+			c.caps.SemanticLegend = sp.Legend
+		}
+	}
 	c.caps.CodeActions = on(cp.CodeActionProvider)
 	var actions struct {
 		Kinds []string `json:"codeActionKinds"`

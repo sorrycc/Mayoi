@@ -31,8 +31,9 @@ type themeFile struct {
 	Syntax map[string]string `json:"syntax"`
 	Ansi   []string          `json:"ansi"`
 	// VS Code's.
-	Type        string `json:"type"`
-	TokenColors []struct {
+	Type                string                     `json:"type"`
+	SemanticTokenColors map[string]json.RawMessage `json:"semanticTokenColors"`
+	TokenColors         []struct {
 		Scope    json.RawMessage `json:"scope"`
 		Settings struct {
 			Foreground string `json:"foreground"`
@@ -208,13 +209,6 @@ func loadPluginTheme(t pluginTheme, window bool) *palette {
 			}
 		}
 	}
-	for k, v := range f.Syntax {
-		if kind, ok := syntaxKinds[strings.ToLower(k)]; ok {
-			if c, ok := parseThemeColor(v); ok {
-				p.syntax[kind] = c
-			}
-		}
-	}
 	for _, tc := range f.TokenColors {
 		c, ok := parseThemeColor(tc.Settings.Foreground)
 		if !ok {
@@ -222,6 +216,14 @@ func loadPluginTheme(t pluginTheme, window bool) *palette {
 		}
 		for _, scope := range scopesOf(tc.Scope) {
 			if kind, ok := scopeKind(scope); ok {
+				p.syntax[kind] = c
+			}
+		}
+	}
+	applySemanticTokenColors(&p, f.SemanticTokenColors)
+	for k, v := range f.Syntax {
+		if kind, ok := syntaxKinds[strings.ToLower(k)]; ok {
+			if c, ok := parseThemeColor(v); ok {
 				p.syntax[kind] = c
 			}
 		}
@@ -419,6 +421,50 @@ var syntaxKinds = map[string]highlight.Kind{
 	"punctuation": highlight.Punctuation, "constant": highlight.Constant, "builtin": highlight.Builtin, "tag": highlight.Tag,
 	"attribute": highlight.Attribute, "variable": highlight.Variable, "heading": highlight.Heading,
 	"deleted": highlight.Deleted, "inserted": highlight.Inserted,
+	"builtintype": highlight.BuiltinType, "parameter": highlight.Parameter, "self": highlight.Self,
+	"magicfunc": highlight.MagicFunc,
+}
+
+func applySemanticTokenColors(p *palette, rules map[string]json.RawMessage) {
+	if len(rules) == 0 {
+		return
+	}
+	parseVal := func(raw json.RawMessage) (ui.Color, bool) {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			return parseThemeColor(s)
+		}
+		var obj struct {
+			Foreground string `json:"foreground"`
+		}
+		if json.Unmarshal(raw, &obj) == nil && obj.Foreground != "" {
+			return parseThemeColor(obj.Foreground)
+		}
+		return ui.Color{}, false
+	}
+	mapping := []struct {
+		keys []string
+		kind highlight.Kind
+	}{
+		{[]string{"type.defaultLibrary", "type.builtin", "class.defaultLibrary", "class.builtin"}, highlight.BuiltinType},
+		{[]string{"type", "class", "struct", "enum", "namespace"}, highlight.Type},
+		{[]string{"parameter"}, highlight.Parameter},
+		{[]string{"selfParameter", "clsParameter"}, highlight.Self},
+		{[]string{"magicFunction"}, highlight.MagicFunc},
+		{[]string{"function", "method"}, highlight.Function},
+		{[]string{"variable.readonly", "macro", "enumMember"}, highlight.Constant},
+		{[]string{"variable", "property"}, highlight.Variable},
+	}
+	for _, m := range mapping {
+		for _, k := range m.keys {
+			if raw, ok := rules[k]; ok {
+				if c, ok := parseVal(raw); ok {
+					p.syntax[m.kind] = c
+					break
+				}
+			}
+		}
+	}
 }
 
 // scopesOf reads a token color's scope: a string, with scopes separated by

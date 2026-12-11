@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/width"
 
 	"mayoi/internal/gitmarks"
 	"mayoi/internal/highlight"
@@ -164,11 +165,15 @@ type editor struct {
 	win        *lineWindow
 	winVersion uint64
 	colors     colorCache
-	// measured is the text and the lines in view whose widths the editor
-	// last took into widest.
+	// measured is the text, font and covered line range [lo, hi] whose widths
+	// the editor has already taken into widest and width; shaped caches
+	// non-ASCII line widths for font so edits only reshape modified lines.
 	measured struct {
-		version     uint64
-		first, last int
+		version uint64
+		lo, hi  int
+		width   float32
+		font    codeFont
+		shaped  map[string]float32
 	}
 	selShape selectionShape
 	stuck    stickyCache
@@ -546,16 +551,56 @@ func (d *document) measureWidest() {
 	snap := d.buf.Snapshot()
 	w := &widthCounter{}
 	snap.WriteTo(w)
-	d.widest = max(w.widest, w.col)
+	d.widest = w.finish()
 	d.widestVersion = snap.Version()
+}
+
+// runeColumns returns how many monospaced columns r occupies, counting
+// East Asian wide and fullwidth characters as two columns.
+func runeColumns(r rune) int {
+	if r < 0x1100 {
+		return 1
+	}
+	if r >= 0x4E00 && r <= 0x9FFF {
+		return 2
+	}
+	switch width.LookupRune(r).Kind() {
+	case width.EastAsianWide, width.EastAsianFullwidth:
+		return 2
+	default:
+		return 1
+	}
 }
 
 // widthCounter finds the longest line, in columns, of what is written to
 // it.
-type widthCounter struct{ col, widest int }
+type widthCounter struct {
+	col, widest int
+	pending     [utf8.UTFMax]byte
+	npend       int
+}
 
 func (w *widthCounter) Write(p []byte) (int, error) {
-	for i := 0; i < len(p); {
+	i := 0
+	if w.npend > 0 {
+		// Complete a multi-byte UTF-8 rune that was split across chunks.
+		for w.npend < len(w.pending) && i < len(p) && !utf8.FullRune(w.pending[:w.npend]) {
+			w.pending[w.npend] = p[i]
+			w.npend++
+			i++
+		}
+		if !utf8.FullRune(w.pending[:w.npend]) {
+			return len(p), nil
+		}
+		for w.npend > 0 && utf8.FullRune(w.pending[:w.npend]) {
+			r, n := utf8.DecodeRune(w.pending[:w.npend])
+			w.addRune(r)
+			rem := w.npend - n
+			copy(w.pending[:rem], w.pending[n:w.npend])
+			w.npend = rem
+		}
+	}
+	for i < len(p) {
 		c := p[i]
 		switch {
 		case c == '\n':
@@ -569,12 +614,39 @@ func (w *widthCounter) Write(p []byte) (int, error) {
 			w.col++
 			i++
 		default:
-			_, n := utf8.DecodeRune(p[i:])
-			w.col++
+			if !utf8.FullRune(p[i:]) && len(p)-i < utf8.UTFMax {
+				w.npend = copy(w.pending[:], p[i:])
+				return len(p), nil
+			}
+			r, n := utf8.DecodeRune(p[i:])
+			w.col += runeColumns(r)
 			i += n
 		}
 	}
 	return len(p), nil
+}
+
+func (w *widthCounter) addRune(r rune) {
+	switch r {
+	case '\n':
+		w.widest = max(w.widest, w.col)
+		w.col = 0
+	case '\t':
+		w.col += tabWidth() - w.col%tabWidth()
+	default:
+		w.col += runeColumns(r)
+	}
+}
+
+func (w *widthCounter) finish() int {
+	for w.npend > 0 {
+		r, n := utf8.DecodeRune(w.pending[:w.npend])
+		w.addRune(r)
+		rem := w.npend - n
+		copy(w.pending[:rem], w.pending[n:w.npend])
+		w.npend = rem
+	}
+	return max(w.widest, w.col)
 }
 
 // columns returns how many columns s takes, with tabs to the next stop.
@@ -585,6 +657,20 @@ func columns(s string) int {
 			col += tabWidth() - col%tabWidth()
 		} else {
 			col++
+		}
+	}
+	return col
+}
+
+// displayColumns returns how many display columns s takes, with tabs to
+// the next stop and wide East Asian characters counting as two columns.
+func displayColumns(s string) int {
+	col := 0
+	for _, r := range s {
+		if r == '\t' {
+			col += tabWidth() - col%tabWidth()
+		} else {
+			col += runeColumns(r)
 		}
 	}
 	return col

@@ -22,6 +22,7 @@ needs a `## <version>` section here, or its build fails.
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
 - Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.
 - Drag the divider in side-by-side diffs to adjust the width of each side.
+- Horizontal scrolling now reaches the end of long lines with CJK and other wide characters.
 
 ## 0.23.11
 

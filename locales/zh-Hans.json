@@ -2214,5 +2214,12 @@
   "diffOnlySelectedPaths": "仅显示所选路径",
   "prefTitleDiffHistoryOnly": "将提交筛选到历史范围",
   "prefDescDiffHistoryOnly": "从文件或目录历史打开的提交只显示该范围内的文件；diff 工具栏的“仅显示所选路径”按钮可显示提交的全部文件。",
-  "scmPathHistoryMore": "… 还有 {count} 个"
+  "scmPathHistoryMore": "… 还有 {count} 个",
+  "prefTitleEditorDiagnostics": "诊断波浪线",
+  "prefDescEditorDiagnostics": "控制编辑器中显示哪些语言服务器诊断下划线，不影响跳转、悬停与问题面板。",
+  "prefDefaultEditorDiagnostics": "全部",
+  "prefOptEditorDiagnosticsErrors": "仅错误",
+  "prefOptEditorDiagnosticsOff": "隐藏",
+  "prefTitleEditorLineNumbers": "显示行号",
+  "prefDescEditorLineNumbers": "在编辑器左侧显示行号栏。"
 }

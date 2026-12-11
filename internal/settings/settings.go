@@ -177,6 +177,12 @@ type Prefs struct {
 	// EditorHover shows a name's hover card in the editor as the pointer
 	// rests on it, as Show Hover does from the keyboard.
 	EditorHover bool `json:"editorHover"`
+	// EditorDiagnostics controls squiggle underlines in the editor: "" shows
+	// all severities, "errors" shows only errors, "off" hides underlines while
+	// keeping LSP hover, navigation and Problems active.
+	EditorDiagnostics string `json:"editorDiagnostics,omitempty"`
+	// EditorLineNumbers shows line numbers in the editor gutter.
+	EditorLineNumbers bool `json:"editorLineNumbers"`
 	// SearchFollowSymlinks includes linked directories in local Find in Files.
 	SearchFollowSymlinks bool `json:"searchFollowSymlinks"`
 	// PreviewMermaid draws the blocks of Mermaid of a Markdown preview as
@@ -647,7 +653,7 @@ func Default() *Settings {
 	return &Settings{
 		Prefs: Prefs{
 			FontSize: 13, FontFamily: "monospace", FontWeight: 400, LineHeight: 1.55, TabSize: 4,
-			AutoSave: true, Blame: true, EditorHover: true, SearchFollowSymlinks: true, TerminalCopyOnSelect: true, TerminalBackendHcShowInHerdr: true, PreviewMermaid: true, PreviewMath: true,
+			AutoSave: true, Blame: true, EditorHover: true, EditorLineNumbers: true, SearchFollowSymlinks: true, TerminalCopyOnSelect: true, TerminalBackendHcShowInHerdr: true, PreviewMermaid: true, PreviewMath: true,
 			DiffAlignedRows: true, DiffContext: 3, DiffSyncScroll: true, MergeAutoApply: true, DiffHistoryOnly: true,
 			UsageStats: true, ConfirmBeforeQuit: true, TerminalLocation: "editor",
 		},
@@ -753,6 +759,11 @@ func (p *Prefs) normalize() {
 	p.AISecretFiles = slices.DeleteFunc(p.AISecretFiles, func(f string) bool { return strings.TrimSpace(f) == "" })
 	if p.TerminalFontSize != 0 {
 		p.TerminalFontSize = clamp(p.TerminalFontSize, 9, 28)
+	}
+	switch p.EditorDiagnostics {
+	case "errors", "off":
+	default:
+		p.EditorDiagnostics = ""
 	}
 	switch p.DiffHighlight {
 	case "line", "char", "none":

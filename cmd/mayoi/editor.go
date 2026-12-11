@@ -269,7 +269,7 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 	// Live Preview has no line numbers: its text stands in the middle,
 	// as the Reading view's does.
 	live := a.livePreview(d)
-	if live {
+	if live || !a.prefs().EditorLineNumbers {
 		gutterW = 0
 	}
 	// The runs of lines that fold, found off the main thread; a jump into
@@ -648,7 +648,13 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			highlights, strikes = d.colors.marks, d.colors.strikes
 		}
 		// The problems plugins found on the lines in view, underlined.
-		diags := diagRuns(d.document, snap, first, last)
+		var diags []diagRun
+		if mode := a.prefs().EditorDiagnostics; mode != "off" {
+			diags = diagRuns(d.document, snap, first, last)
+			if mode == "errors" {
+				diags = slices.DeleteFunc(diags, func(dg diagRun) bool { return dg.severity != "error" })
+			}
+		}
 		// runX returns where a run of a line is, as x offsets from the start
 		// of the text.
 		runX := func(m lineRun) (float32, float32) {
@@ -1066,50 +1072,52 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 					From: p.shadow, To: p.shadow.Alpha(0), Angle: 180,
 				}, 0)
 			}
-			pt.Clip(ui.Rect{X: x, Y: r.Y + stuck, W: gutterW, H: r.H - stuck}, 0, func() {
-				// The lines changed since the last commit: a bar by their
-				// numbers, down all the rows of a line that wraps, and a
-				// notch where lines were removed.
-				barX := x + gutterW - 7
-				for i := from; i <= min(to, len(marks)-1); i++ {
-					if g.hidden(i) {
-						continue
+			if gutterW > 0 {
+				pt.Clip(ui.Rect{X: x, Y: r.Y + stuck, W: gutterW, H: r.H - stuck}, 0, func() {
+					// The lines changed since the last commit: a bar by their
+					// numbers, down all the rows of a line that wraps, and a
+					// notch where lines were removed.
+					barX := x + gutterW - 7
+					for i := from; i <= min(to, len(marks)-1); i++ {
+						if g.hidden(i) {
+							continue
+						}
+						y, h := lineY(r, i), lineHeight(i)
+						switch marks[i] {
+						case linediff.Added:
+							pt.Fill(ui.Rect{X: barX, Y: y, W: 3, H: h}, p.added, 0)
+						case linediff.Modified:
+							pt.Fill(ui.Rect{X: barX, Y: y, W: 3, H: h}, p.changed, 0)
+						case linediff.Deleted:
+							pt.Fill(ui.Rect{X: barX, Y: y - 2.5, W: 7, H: 5}, p.removed, 2.5)
+						case linediff.DeletedBelow:
+							pt.Fill(ui.Rect{X: barX, Y: y + h - 2.5, W: 7, H: 5}, p.removed, 2.5)
+						}
 					}
-					y, h := lineY(r, i), lineHeight(i)
-					switch marks[i] {
-					case linediff.Added:
-						pt.Fill(ui.Rect{X: barX, Y: y, W: 3, H: h}, p.added, 0)
-					case linediff.Modified:
-						pt.Fill(ui.Rect{X: barX, Y: y, W: 3, H: h}, p.changed, 0)
-					case linediff.Deleted:
-						pt.Fill(ui.Rect{X: barX, Y: y - 2.5, W: 7, H: 5}, p.removed, 2.5)
-					case linediff.DeletedBelow:
-						pt.Fill(ui.Rect{X: barX, Y: y + h - 2.5, W: 7, H: 5}, p.removed, 2.5)
+					// A bar along the lines of each review comment.
+					for _, n := range noted {
+						for i := max(n.from, from); i < n.to && i <= to; i++ {
+							pt.Fill(ui.Rect{X: x + 2, Y: lineY(r, i), W: 2, H: lineHeight(i)}, p.accent, 0)
+						}
 					}
+					// A number by the first row of each line.
+					for i := from; i <= to; i++ {
+						if g.hidden(i) {
+							continue
+						}
+						col := p.gutter
+						if i == caretLine && focused {
+							col = p.gutterNow
+						} else if i == caretLine {
+							col = p.muted
+						}
+						number(i, lineY(r, i), col)
+					}
+					a.paintFoldChevrons(pt, d, snap, g, foldRanges, from, to, x+gutterW-14-foldColW, func(i int) float32 { return lineY(r, i) })
+				})
+				for k, row := range sticky {
+					number(row.line, r.Y+float32(k)*lineH, p.muted)
 				}
-				// A bar along the lines of each review comment.
-				for _, n := range noted {
-					for i := max(n.from, from); i < n.to && i <= to; i++ {
-						pt.Fill(ui.Rect{X: x + 2, Y: lineY(r, i), W: 2, H: lineHeight(i)}, p.accent, 0)
-					}
-				}
-				// A number by the first row of each line.
-				for i := from; i <= to; i++ {
-					if g.hidden(i) {
-						continue
-					}
-					col := p.gutter
-					if i == caretLine && focused {
-						col = p.gutterNow
-					} else if i == caretLine {
-						col = p.muted
-					}
-					number(i, lineY(r, i), col)
-				}
-				a.paintFoldChevrons(pt, d, snap, g, foldRanges, from, to, x+gutterW-14-foldColW, func(i int) float32 { return lineY(r, i) })
-			})
-			for k, row := range sticky {
-				number(row.line, r.Y+float32(k)*lineH, p.muted)
 			}
 		})
 	})

@@ -2214,5 +2214,12 @@
   "diffOnlySelectedPaths": "選択したパスのみ表示",
   "prefTitleDiffHistoryOnly": "コミットを履歴の範囲に絞る",
   "prefDescDiffHistoryOnly": "ファイルやフォルダの履歴から開いたコミットは、その履歴の範囲のファイルだけを表示します。diff ツールバーの「選択したパスのみ表示」でコミットのすべてのファイルを表示できます。",
-  "scmPathHistoryMore": "… ほか {count} 件"
+  "scmPathHistoryMore": "… ほか {count} 件",
+  "prefTitleEditorDiagnostics": "診断の波線",
+  "prefDescEditorDiagnostics": "移動やホバーを維持したまま、エディタに表示する診断の波線を選びます。",
+  "prefDefaultEditorDiagnostics": "すべて",
+  "prefOptEditorDiagnosticsErrors": "エラーのみ",
+  "prefOptEditorDiagnosticsOff": "非表示",
+  "prefTitleEditorLineNumbers": "行番号を表示",
+  "prefDescEditorLineNumbers": "エディタのガターに行番号を表示します。"
 }

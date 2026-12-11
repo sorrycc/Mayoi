@@ -18,6 +18,7 @@ needs a `## <version>` section here, or its build fails.
 - The sidebar view of a plugin you turned off names the plugin and says it is off, beside **Turn On**.
 - Reopening a closed terminal (⇧⌘T) starts a new shell in the folder it was last in, keeping the name you gave it.
 - On Windows, opening the SSH host picker no longer flashes terminal windows.
+- With herdr-core on Windows, no console flashes when **Sessions** refreshes or you open or close an SSH terminal tab.
 - Saving from an editable diff now applies format-on-save, save code actions and whitespace trimming.
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
 - Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.

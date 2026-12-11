@@ -68,6 +68,8 @@ takes its default.
 | `lineHeight`            | `1.55`        | 1 to 3, as a multiple of `fontSize`                         |                                                |
 | `terminalFontFamily`    | `""`          | Font names, separated by commas                             |                                                |
 | `terminalFontSize`      | `0`           | 0, or 9 to 28                                               |                                                |
+| `terminalLineHeight`    | `0`           | 0 (font default), or 0.8 to 2                               |                                                |
+| `terminalOptionAsAlt`   | `false`       | `true`, `false`                                             |                                                |
 | `terminalCopyOnSelect`  | `true`        | `true`, `false`                                             |                                                |
 | `theme`                 | `""`          | `""` (Mayoi), `"matrix"`, `"claude"`, `"qoder"`, `"grokbot"`, `"cursor"`, `"purplegold"`, `"pumpkin"`, `"witchsbrew"`, `"bloodmoon"`, `"gtavi"` | **View → Theme**, **Color Theme…**             |
 | `appearance`            | `""`          | `""` (follow the system), `"light"`, `"dark"`               | **View → Theme**                               |

@@ -2214,5 +2214,9 @@
   "diffOnlySelectedPaths": "選択したパスのみ表示",
   "prefTitleDiffHistoryOnly": "コミットを履歴の範囲に絞る",
   "prefDescDiffHistoryOnly": "ファイルやフォルダの履歴から開いたコミットは、その履歴の範囲のファイルだけを表示します。diff ツールバーの「選択したパスのみ表示」でコミットのすべてのファイルを表示できます。",
-  "scmPathHistoryMore": "… ほか {count} 件"
+  "scmPathHistoryMore": "… ほか {count} 件",
+  "prefTitleTerminalLineHeight": "ターミナルの行間",
+  "prefDescTerminalLineHeight": "ターミナルの行の高さ倍率。0 はフォントの既定値です。",
+  "prefTitleTerminalOptionAsAlt": "Option を Meta として使用",
+  "prefDescTerminalOptionAsAlt": "macOS のターミナルで Option キーを Meta/Alt として送信します。"
 }

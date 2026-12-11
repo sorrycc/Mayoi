@@ -97,6 +97,8 @@ type palette struct {
 	sentence bool
 
 	syntax [highlight.Kinds]ui.Color
+	// Optional terminal-specific colors; zero falls back to panel/text/accent/selection.
+	termBg, termFg, termCursor, termSelection, termSelectionFg ui.Color
 	// ansi is the terminal's 16 colors: black, red, green, yellow, blue,
 	// magenta, cyan and white, then their bright kinds.
 	ansi [16]ui.Color

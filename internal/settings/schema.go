@@ -94,6 +94,8 @@ var Schema = []Field{
 
 	{Key: "terminalFontFamily", Category: CatTerminal, Kind: KindText},
 	{Key: "terminalFontSize", Category: CatTerminal, Kind: KindNumber, Min: 0, Max: 28, Step: 1},
+	{Key: "terminalLineHeight", Category: CatTerminal, Kind: KindNumber, Min: 0, Max: 2, Step: 0.05},
+	{Key: "terminalOptionAsAlt", Category: CatTerminal, Kind: KindBool},
 	{Key: "terminalCopyOnSelect", Category: CatTerminal, Kind: KindBool, Folder: true},
 	{Key: "terminalLocation", Category: CatTerminal, Kind: KindEnum, Options: []string{"", "editor"}},
 	{Key: "terminalShell", Category: CatTerminal, Kind: KindText},

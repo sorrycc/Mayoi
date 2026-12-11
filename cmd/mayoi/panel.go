@@ -152,15 +152,31 @@ type panelHeaderLayout struct {
 	side, titles, font      string
 }
 
-// termTheme is the terminal's colors for a palette: its background the
-// panel's, so that the panel and the editor are of a piece.
+// termTheme is the terminal's colors for a palette: dedicated terminal colors
+// when set by a theme, else falling back to the panel's colors.
 func termTheme(p *palette) *terminal.Theme {
+	bg := p.panel
+	if p.termBg.A > 0 {
+		bg = p.termBg
+	}
+	fg := p.text
+	if p.termFg.A > 0 {
+		fg = p.termFg
+	}
+	cur := p.accent
+	if p.termCursor.A > 0 {
+		cur = p.termCursor
+	}
+	sel := p.selection
+	if p.termSelection.A > 0 {
+		sel = p.termSelection
+	}
 	return &terminal.Theme{
-		Foreground: p.text, Background: p.panel,
-		Cursor: p.accent, Selection: p.selection,
+		Foreground: fg, Background: bg,
+		Cursor: cur, Selection: sel, SelectionText: p.termSelectionFg,
 		// The matches of find as the editor's, made opaque.
-		Search: p.match.Over(p.panel), SearchText: p.text,
-		SearchSelected: p.matchNow.Over(p.panel), SearchSelectedText: p.text,
+		Search: p.match.Over(bg), SearchText: fg,
+		SearchSelected: p.matchNow.Over(bg), SearchSelectedText: fg,
 		Palette: p.ansi,
 	}
 }
@@ -306,6 +322,7 @@ func (a *app) spawnTerminal(s *session, dir string) (*terminal.Terminal, error) 
 		Cursor:    terminal.CursorBar,
 		// Selecting copies, as in Ghostty and iTerm2.
 		CopyOnSelect: copyOnSelect(a.prefs().TerminalCopyOnSelect),
+		OptionAsAlt:  a.settings.TerminalOptionAsAlt,
 		OnTitle: func(title string) {
 			a.post(func() { s.retitle(title) })
 		},
@@ -822,7 +839,7 @@ func (a *app) terminalView(c *ui.Context, s *session) {
 // termFont is the terminals' font: the settings' own for the terminal,
 // else the code's, a little smaller.
 func termFont(s *settings.Settings) terminal.Font {
-	f := terminal.Font{Family: s.TerminalFontFamily, Size: s.TerminalFontSize, Weight: s.FontWeight, Features: s.FontFeatures}
+	f := terminal.Font{Family: s.TerminalFontFamily, Size: s.TerminalFontSize, Weight: s.FontWeight, Features: s.FontFeatures, LineHeight: s.TerminalLineHeight}
 	if strings.TrimSpace(f.Family) == "" {
 		f.Family = s.FontFamily
 	}
@@ -869,5 +886,5 @@ func copyOnSelect(on bool) terminal.CopyOnSelect {
 }
 
 func sameTermFont(a, b terminal.Font) bool {
-	return a.Family == b.Family && a.Size == b.Size && a.Weight == b.Weight && slices.Equal(a.Features, b.Features)
+	return a.Family == b.Family && a.Size == b.Size && a.Weight == b.Weight && a.LineHeight == b.LineHeight && slices.Equal(a.Features, b.Features)
 }

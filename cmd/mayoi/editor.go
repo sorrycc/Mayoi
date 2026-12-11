@@ -644,7 +644,7 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 		var highlights, strikes []lineRun
 		if d.hl != nil && d.hl.Lexer() != nil {
 			d.hl.Request(snap, first, last)
-			area.TextRanges(d.colors.ranges(d.hl, p, snap, first, last, f.bold())...)
+			area.TextRanges(d.colors.rangesWithBrackets(d.hl, p, snap, first, last, f.bold(), a.prefs().BracketPairColorization)...)
 			highlights, strikes = d.colors.marks, d.colors.strikes
 		}
 		// The problems plugins found on the lines in view, underlined.
@@ -1169,6 +1169,7 @@ type colorCache struct {
 	first, last  int
 	pal          *palette
 	bold         int
+	brackets     bool
 	out          []ui.TextRange
 	// marks and strikes are the ==highlighted== and ~~struck~~ runs of
 	// Markdown among the lines, which the editor paints a box behind and
@@ -1187,11 +1188,15 @@ type lineRun struct{ line, start, end int }
 // one color with only blanks between them are one range, and those of two
 // colors leave no gap. Bold text, as Markdown's, is in weight bold.
 func (cc *colorCache) ranges(hl *highlight.Highlighter, p *palette, snap ui.TextSnapshot, first, last, bold int) []ui.TextRange {
+	return cc.rangesWithBrackets(hl, p, snap, first, last, bold, true)
+}
+
+func (cc *colorCache) rangesWithBrackets(hl *highlight.Highlighter, p *palette, snap ui.TextSnapshot, first, last, bold int, brackets bool) []ui.TextRange {
 	gen := hl.Gen()
-	if cc.out != nil && cc.version == snap.Version() && cc.gen == gen && cc.first == first && cc.last == last && cc.pal == p && cc.bold == bold {
+	if cc.out != nil && cc.version == snap.Version() && cc.gen == gen && cc.first == first && cc.last == last && cc.pal == p && cc.bold == bold && cc.brackets == brackets {
 		return cc.out
 	}
-	cc.version, cc.gen, cc.first, cc.last, cc.pal, cc.bold = snap.Version(), gen, first, last, p, bold
+	cc.version, cc.gen, cc.first, cc.last, cc.pal, cc.bold, cc.brackets = snap.Version(), gen, first, last, p, bold, brackets
 	out := cc.out[:0]
 	cc.marks, cc.strikes = cc.marks[:0], cc.strikes[:0]
 	markdown := highlight.Name(hl.Lexer()) == "markdown"
@@ -1204,12 +1209,16 @@ func (cc *colorCache) ranges(hl *highlight.Highlighter, p *palette, snap ui.Text
 		ascii := isASCII(text) // a rune is a byte: the blanks are easy to find
 		from := len(out)
 		for _, tok := range hl.Line(i, text) {
-			if markdown && tok.Kind == highlight.Mark {
+			kind := tok.Kind
+			if !brackets && highlight.IsBracketKind(kind) {
+				kind = highlight.Punctuation
+			}
+			if markdown && kind == highlight.Mark {
 				cc.marks = append(cc.marks, lineRun{i, tok.Start, tok.End})
-			} else if markdown && tok.Kind == highlight.Deleted {
+			} else if markdown && kind == highlight.Deleted {
 				cc.strikes = append(cc.strikes, lineRun{i, tok.Start, tok.End})
 			}
-			col := p.syntax[tok.Kind]
+			col := p.syntax[kind]
 			weight := 0
 			if tok.Kind == highlight.Strong {
 				weight = bold

@@ -226,6 +226,7 @@ func loadPluginTheme(t pluginTheme, window bool) *palette {
 			}
 		}
 	}
+	applyBracketColors(&p, f.Colors)
 	vscodeAnsi(&p, f.Colors)
 	for i, v := range f.Ansi {
 		if c, ok := parseThemeColor(v); ok && i < len(p.ansi) {
@@ -419,6 +420,27 @@ var syntaxKinds = map[string]highlight.Kind{
 	"punctuation": highlight.Punctuation, "constant": highlight.Constant, "builtin": highlight.Builtin, "tag": highlight.Tag,
 	"attribute": highlight.Attribute, "variable": highlight.Variable, "heading": highlight.Heading,
 	"deleted": highlight.Deleted, "inserted": highlight.Inserted,
+	"bracket1": highlight.Bracket1, "bracket2": highlight.Bracket2, "bracket3": highlight.Bracket3,
+	"bracketunexpected": highlight.BracketUnexpected,
+}
+
+func applyBracketColors(p *palette, colors map[string]string) {
+	bracketKeys := []struct {
+		key  string
+		kind highlight.Kind
+	}{
+		{"editorBracketHighlight.foreground1", highlight.Bracket1},
+		{"editorBracketHighlight.foreground2", highlight.Bracket2},
+		{"editorBracketHighlight.foreground3", highlight.Bracket3},
+		{"editorBracketHighlight.unexpectedBracket.foreground", highlight.BracketUnexpected},
+	}
+	for _, b := range bracketKeys {
+		if raw, ok := colors[b.key]; ok {
+			if c, ok := parseThemeColor(raw); ok {
+				p.syntax[b.kind] = c
+			}
+		}
+	}
 }
 
 // scopesOf reads a token color's scope: a string, with scopes separated by

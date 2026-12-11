@@ -86,6 +86,7 @@ var Schema = []Field{
 	{Key: "jsonlMode", Category: CatEditor, Kind: KindEnum, Options: []string{"", "source"}, Folder: true},
 	{Key: "editorAgentContext", Category: CatEditor, Kind: KindBool},
 	{Key: "editorHover", Category: CatEditor, Kind: KindBool},
+	{Key: "bracketPairColorization", Category: CatEditor, Kind: KindBool},
 	{Key: "searchFollowSymlinks", Category: CatEditor, Kind: KindBool, Folder: true},
 
 	{Key: "markdownMode", Category: CatMarkdown, Kind: KindEnum, Options: []string{"", "live", "reading"}, Folder: true},

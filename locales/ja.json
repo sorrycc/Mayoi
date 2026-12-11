@@ -2214,5 +2214,7 @@
   "diffOnlySelectedPaths": "選択したパスのみ表示",
   "prefTitleDiffHistoryOnly": "コミットを履歴の範囲に絞る",
   "prefDescDiffHistoryOnly": "ファイルやフォルダの履歴から開いたコミットは、その履歴の範囲のファイルだけを表示します。diff ツールバーの「選択したパスのみ表示」でコミットのすべてのファイルを表示できます。",
-  "scmPathHistoryMore": "… ほか {count} 件"
+  "scmPathHistoryMore": "… ほか {count} 件",
+  "prefTitleBracketPairColorization": "括弧の階層色分け",
+  "prefDescBracketPairColorization": "入れ子の深さに応じて括弧を色分けします。"
 }

@@ -2214,5 +2214,7 @@
   "diffOnlySelectedPaths": "仅显示所选路径",
   "prefTitleDiffHistoryOnly": "将提交筛选到历史范围",
   "prefDescDiffHistoryOnly": "从文件或目录历史打开的提交只显示该范围内的文件；diff 工具栏的“仅显示所选路径”按钮可显示提交的全部文件。",
-  "scmPathHistoryMore": "… 还有 {count} 个"
+  "scmPathHistoryMore": "… 还有 {count} 个",
+  "prefTitleBracketPairColorization": "括号分层着色",
+  "prefDescBracketPairColorization": "按嵌套层级为圆括号、方括号和花括号分别着色。"
 }

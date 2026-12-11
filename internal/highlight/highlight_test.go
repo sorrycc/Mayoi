@@ -19,7 +19,9 @@ func relex(l chroma.Lexer, r request, prev []Line) ([]Line, bool) {
 	if p.same {
 		return prev, true
 	}
-	return p.apply(prev), p.exact
+	out := p.apply(prev)
+	colorizeBrackets(l, out)
+	return out, p.exact
 }
 
 func TestVueDirectiveOverLines(t *testing.T) {

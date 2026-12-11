@@ -22,6 +22,8 @@ needs a `## <version>` section here, or its build fails.
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
 - Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.
 - Drag the divider in side-by-side diffs to adjust the width of each side.
+- Video files show a video icon in the file tree and tabs.
+- Preview local videos, including MP4, M4V, MOV and WebM, using the system’s playback controls.
 
 ## 0.23.11
 

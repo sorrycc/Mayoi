@@ -1547,3 +1547,62 @@ func TestCloseTwiceAsksOnce(t *testing.T) {
 		t.Errorf("after Cancel the window is %v, the app %v", f.life, f.m.life)
 	}
 }
+
+type railKeyHost struct {
+	*fakeHost
+	h *desktop
+}
+
+func (r railKeyHost) showProject(i int) { r.h.showProject(i) }
+
+// Switching to a project out of the rail's view via shortcut scrolls the rail
+// to show it, even when the switch happens during the previous project's frame.
+func TestRailScrollsActiveProjectIntoView(t *testing.T) {
+	base := t.TempDir()
+	dirs := make([]string, 25)
+	for i := range dirs {
+		dir := filepath.Join(base, fmt.Sprintf("proj-%02d", i))
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		dirs[i] = dir
+	}
+	f, hs, tt := railFixture(t, dirs...)
+	for _, h := range hs {
+		h.a.host = railKeyHost{h.a.host.(*fakeHost), h}
+	}
+	if f.railScroll.MaxY <= 0 {
+		t.Fatalf("all projects fit the rail: MaxY %v", f.railScroll.MaxY)
+	}
+	if f.railScroll.Y != 0 {
+		t.Fatalf("rail started scrolled at Y %v, want 0", f.railScroll.Y)
+	}
+	mods := tabMod() | ui.Ctrl
+	tt.Key(mods, ui.Key9)
+	step(tt)
+	step(tt)
+	if f.active != hs[len(hs)-1] {
+		t.Fatalf("active project is not the last")
+	}
+	if f.railScroll.Y <= 0 {
+		t.Fatalf("switching to the last project left rail at Y %v", f.railScroll.Y)
+	}
+	lastY := f.railScroll.Y
+	lastBox, ok := tt.Find(filepath.Base(dirs[len(dirs)-1]))
+	if !ok || lastBox.Y < 0 || lastBox.Y+lastBox.H > 760 {
+		t.Fatalf("last project is not in view: found=%v rect=%+v", ok, lastBox)
+	}
+	tt.Key(mods, ui.Key1)
+	step(tt)
+	step(tt)
+	if f.active != hs[0] {
+		t.Fatalf("active project is not the first")
+	}
+	if f.railScroll.Y >= lastY {
+		t.Fatalf("switching back to the first project left rail at Y %v (was %v)", f.railScroll.Y, lastY)
+	}
+	firstBox, ok := tt.Find(filepath.Base(dirs[0]))
+	if !ok || firstBox.Y < 0 || firstBox.Y+firstBox.H > 760 {
+		t.Fatalf("first project is not in view: found=%v rect=%+v", ok, firstBox)
+	}
+}

@@ -3,6 +3,10 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- Switching to a project outside the visible project rail now scrolls the rail so the active project stays in view.
+
 ## 0.23.12
 
 - The Windows installer asks a running Mayoi to quit, and Windows Security is less likely to flag it as a virus.

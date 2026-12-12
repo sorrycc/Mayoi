@@ -67,6 +67,10 @@ type frame struct {
 	// railFiles tells that files from another app are over the rail
 	// around its squares, which would open them in the project shown.
 	railFiles bool
+	// railScroll is where the rail is scrolled across projects, and
+	// railRevealed the project last scrolled into view on it.
+	railScroll   ui.ScrollState
+	railRevealed *desktop
 }
 
 // newFrame opens a window that shows h.
@@ -332,6 +336,7 @@ func (h *desktop) showProject(i int) {
 		i = len(f.tabs) - 1
 	}
 	if i >= 0 && i < len(f.tabs) {
+		f.railRevealed = nil
 		f.activate(f.tabs[i])
 	}
 }
@@ -574,7 +579,7 @@ func (f *frame) railView(c *ui.Context, a *app) {
 	}
 	labels := railLabels(names)
 	rail.Children(func() {
-		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+		ui.Scroll(c.Key("rail-scroll")).TrackScroll(&f.railScroll).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).FillWidth().Padding(8, 0, 10, 0).Gap(6).AlignItems(ui.Center).Children(func() {
 				for i, h := range tabs {
 					f.railTab(c, a, h, i, labels[i])
@@ -806,6 +811,11 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 	}
 	b := ui.ButtonBase(c.Key(fmt.Sprintf("project-%d", h.a.window.ID))).Width(railW).Height(railSquare + 4).Shrink(0).
 		Label(name).Description(railDescription(where, work)).Drag(railDrag{h})
+	if on && h.a == a && f.railRevealed != h {
+		// Bring the project shown into view, once as it is chosen.
+		b.ScrollIntoView()
+		f.railRevealed = h
+	}
 	f.railTip(c, a, b, name, where, keys, dirty, work, alert, h.a.alertState, alertCol, conn, connCol)
 	f.railDrop(b, a, h)
 	// Another square, or a picture dragged from the sidebar: it would

@@ -361,9 +361,11 @@ func (a *app) completionView(c *ui.Context, d *editor) {
 			s.list.ScrollIntoView(s.sel)
 			s.moved = false
 		}
-		ui.List(c.Key("completion-items"), &s.list, len(s.items), func(i int) {
-			a.completionRow(c, i)
-		}).Height(float32(min(len(s.items), completionRows))*completionRowH + 8).Padding(4)
+		// A click clears s.items while the list is still drawing rows.
+		items := s.items
+		ui.List(c.Key("completion-items"), &s.list, len(items), func(i int) {
+			a.completionRow(c, i, items[i])
+		}).Height(float32(min(len(items), completionRows))*completionRowH + 8).Padding(4)
 	})
 }
 
@@ -397,9 +399,8 @@ func (a *app) completionBox(c *ui.Context, d *editor) *ui.Element {
 	return &box
 }
 
-func (a *app) completionRow(c *ui.Context, i int) {
+func (a *app) completionRow(c *ui.Context, i int, it lsp.CompletionItem) {
 	s, p := &a.completion, a.pal
-	it := s.items[i]
 	row := ui.ButtonBase(c.Key(i)).Height(completionRowH).Padding(0, 10).Gap(8).Radius(6).
 		Justify(ui.Start).AlignItems(ui.Center).Label(it.Label)
 	if i != s.sel && row.Hovered() {

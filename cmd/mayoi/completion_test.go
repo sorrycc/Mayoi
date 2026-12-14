@@ -72,6 +72,23 @@ func TestCompletionTyping(t *testing.T) {
 	}
 }
 
+// Clicking a suggestion closes the list while it still has rows to draw.
+func TestCompletionClick(t *testing.T) {
+	hs, d := completionHarness(t, "http", `{"items":[{"label":"Client"},{"label":"Get"},{"label":"Post"}]}`)
+	hs.insert(".")
+	hs.until("the member suggestions", func() bool { return len(hs.a.completion.items) == 3 })
+	if err := hs.tt.Click("Get"); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+	if got := d.buf.String(); got != "http.Get" {
+		t.Fatalf("completed %q", got)
+	}
+	if hs.a.completion.ed != nil {
+		t.Fatal("the suggestions stayed open after the click")
+	}
+}
+
 func TestCompletionContinuesTyping(t *testing.T) {
 	hs, d := completionHarness(t, "http", `{"isIncomplete":true,"items":[{"label":"Get"}]}`)
 	hs.insert(".")

@@ -79,3 +79,27 @@ func TestDocumentLookupKeepsCaseSensitiveFilesDistinct(t *testing.T) {
 		})
 	}
 }
+
+// A path under \\wsl.localhost or \\wsl$, in either slash, names a
+// distribution and a path inside it; no other path does.
+func TestWSLShare(t *testing.T) {
+	for _, c := range []struct{ in, distro, rpath string }{
+		{`\\wsl.localhost\Ubuntu\home\me`, "Ubuntu", "/home/me"},
+		{`\\wsl$\Ubuntu-26.04\home\me\`, "Ubuntu-26.04", "/home/me"},
+		{`\\WSL.LocalHost\My Distro`, "My Distro", "/"},
+		{`//wsl.localhost/Ubuntu/home/me/a b.go`, "Ubuntu", "/home/me/a b.go"},
+		{`\\?\UNC\wsl.localhost\Ubuntu\srv\..\home`, "Ubuntu", "/home"},
+		{`\\wsl.localhost\`, "", ""},
+		{`\\wsl.localhost`, "", ""},
+		{`\\wsl.localhostx\Ubuntu\home`, "", ""},
+		{`\\server\share\home`, "", ""},
+		{`C:\Users\me`, "", ""},
+		{"/home/me", "", ""},
+		{"/wsl:Ubuntu/home/me", "", ""},
+	} {
+		distro, rpath, ok := wslShare(c.in)
+		if distro != c.distro || rpath != c.rpath || ok != (c.distro != "") {
+			t.Errorf("wslShare(%q) = %q, %q, %v", c.in, distro, rpath, ok)
+		}
+	}
+}

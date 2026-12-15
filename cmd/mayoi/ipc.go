@@ -183,7 +183,7 @@ func (m *mayoi) serve(req cli.Request, reply func(cli.Reply)) {
 // lines, and, with --wait, replies once the files are closed.
 func (m *mayoi) openTargets(req cli.Request, reply func(cli.Reply)) {
 	if req.Window != "" {
-		if m.showing(req.Window) == nil {
+		if m.window(req.Window) == nil {
 			reply(cli.Reply{Error: fmt.Sprintf("no window has %s open", req.Window)})
 			return
 		}
@@ -217,7 +217,7 @@ func (m *mayoi) openTargets(req cli.Request, reply func(cli.Reply)) {
 	var into *desktop
 	switch {
 	case req.Window != "":
-		into = m.showing(req.Window)
+		into = m.window(req.Window)
 	case req.NewWindow && len(folders) == 0:
 		into = m.openWindow(m.s.NewWindow())
 	}
@@ -251,16 +251,24 @@ func (m *mayoi) openTargets(req cli.Request, reply func(cli.Reply)) {
 // else a new window.
 func (m *mayoi) target(req cli.Request) (*desktop, error) {
 	if req.Window != "" {
-		if h := m.showing(req.Window); h != nil {
+		if h := m.window(req.Window); h != nil {
 			return h, nil
 		}
 		return nil, fmt.Errorf("no window has %s open", req.Window)
 	}
+	// A directory on a WSL share is also in the WSL folder that holds it.
+	cwds := []string{req.Cwd, fromWSLShare(req.Cwd)}
 	var best *desktop
 	deepest := ""
 	for _, w := range m.wins {
-		if root := w.a.folder(); root != "" && (root == req.Cwd || inFolder(root, req.Cwd)) && len(root) > len(deepest) {
-			best, deepest = w, root
+		root := w.a.folder()
+		if root == "" || len(root) <= len(deepest) {
+			continue
+		}
+		for _, cwd := range cwds {
+			if root == cwd || inFolder(root, cwd) {
+				best, deepest = w, root
+			}
 		}
 	}
 	switch {
@@ -270,6 +278,15 @@ func (m *mayoi) target(req cli.Request) (*desktop, error) {
 		return m.wins[0], nil
 	}
 	return m.openWindow(m.s.NewWindow()), nil
+}
+
+// window is the window of --window, which has dir open: a folder on a WSL
+// share as its WSL folder first.
+func (m *mayoi) window(dir string) *desktop {
+	if h := m.showing(fromWSLShare(dir)); h != nil {
+		return h
+	}
+	return m.showing(dir)
 }
 
 // commandList is what mayoi commands prints: a line for each command,
@@ -431,13 +448,14 @@ func pathArg(p, cwd string) string {
 	return remote.Clean(p)
 }
 
-// folderArg is a folder the mayoi command gave, absolute, which is there.
+// folderArg is a folder the mayoi command gave, absolute, which is there:
+// one on a WSL share as its WSL folder.
 func folderArg(p, cwd string) (string, error) {
 	p = pathArg(p, cwd)
 	if info, err := os.Stat(p); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("%s is not a folder", p)
 	}
-	return p, nil
+	return fromWSLShare(p), nil
 }
 
 // waitClosed calls done once the document shown is closed, or the project

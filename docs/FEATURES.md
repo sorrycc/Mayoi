@@ -903,6 +903,11 @@ absent, and a local folder and Remote SSH still open. When no distribution is in
   unchanged. If the distribution stops after the folder is open, the window stays, the files are read-only, and the
   banner says the WSL distribution is not available. Reconnect starts it again.
 - Recent folders remember a WSL folder and open it in that distribution again.
+- A folder under `\\wsl.localhost\<distribution>` or `\\wsl$\<distribution>`, as `mayoi .` in a WSL shell, the
+  Explorer's **Open with Mayoi**, a drop or **File → Open Folder…** gives it, opens as that WSL folder:
+  `\\wsl.localhost\Ubuntu\home\me\app` as `/wsl:Ubuntu/home/me/app`, where Windows' `git` would refuse the repository
+  as another user's. A file there opens in the window of its WSL folder, else through the share. When `wsl` cannot be
+  found, the folder opens through the share, as a folder of Windows.
 
 ## Explorer's right-click menu
 

@@ -436,3 +436,56 @@ func TestRecentPickerRailProjects(t *testing.T) {
 		t.Fatalf("⏎ on tab3: shown %q, %d tabs, windows %v", f.active.a.folder(), len(f.tabs), fh.windows)
 	}
 }
+
+// A folder or file on a WSL share, as WSL's programs and the Explorer give
+// them to Windows, is its WSL folder's when wsl can run there: the mayoi
+// command opens such a file, and runs commands, in that folder's window.
+func TestWSLShareIsTheWSLFolder(t *testing.T) {
+	old := hostOS
+	t.Cleanup(func() { hostOS = old })
+	share := `\\wsl.localhost\Ubuntu\home\me\app`
+	hostOS = "linux"
+	if got := fromWSLShare(share); got != share {
+		t.Errorf("Linux: %q", got)
+	}
+	hostOS = "windows"
+	t.Setenv("PATH", t.TempDir())
+	if got := fromWSLShare(share); got != share {
+		t.Errorf("Windows without wsl: %q", got)
+	}
+	installFakeWSL(t)
+	if got := fromWSLShare(share); got != "/wsl:Ubuntu/home/me/app" {
+		t.Errorf("Windows: %q", got)
+	}
+
+	root := workspaceFixture(t)
+	s := settings.Default()
+	m := &mayoi{s: s}
+	for _, dir := range []string{root, "/wsl:Ubuntu/home/me/app"} {
+		w := s.NewWindow()
+		w.Folder = dir
+		h := &desktop{m: m, a: newApp(&fakeHost{}, s, w)}
+		t.Cleanup(h.a.shutdown)
+		m.wins = append(m.wins, h)
+	}
+	local, wsl := m.wins[0], m.wins[1]
+	if win, p := m.fileWindow(nil, share+`\cmd\main.go`); win != wsl || p != "/wsl:Ubuntu/home/me/app/cmd/main.go" {
+		t.Errorf("a file of the WSL folder: in the WSL window %v, as %q", win == wsl, p)
+	}
+	other := `\\wsl$\Debian\home\me\notes.md`
+	if win, p := m.fileWindow(nil, other); win != nil || p != other {
+		t.Errorf("a file of no window's folder: in %v, as %q", win, p)
+	}
+	for _, c := range []struct {
+		req  cli.Request
+		want *desktop
+	}{
+		{cli.Request{Cwd: share + `\cmd`}, wsl},
+		{cli.Request{Cwd: root}, local},
+		{cli.Request{Cwd: root, Window: `\\wsl$\Ubuntu\home\me\app`}, wsl},
+	} {
+		if got, err := m.target(c.req); err != nil || got != c.want {
+			t.Errorf("%+v: in the WSL window %v, %v", c.req, got == wsl, err)
+		}
+	}
+}

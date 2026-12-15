@@ -118,7 +118,9 @@ func (h *desktop) openFolder(done func(string)) {
 		if err != nil {
 			h.dialogFailed(err)
 		} else if len(paths) > 0 {
-			h.a.post(func() { done(paths[0]) })
+			// A folder chosen on a WSL share opens in WSL.
+			dir := fromWSLShare(paths[0])
+			h.a.post(func() { done(dir) })
 		}
 	}()
 }
@@ -657,7 +659,7 @@ func (m *mayoi) launch(paths []string) {
 		// sessions.
 		var keep []*settings.Window
 		for _, w := range m.s.Windows {
-			if slices.Contains(folders, filepath.Clean(w.Folder)) && !slices.ContainsFunc(keep, func(k *settings.Window) bool { return k.Folder == w.Folder }) {
+			if slices.Contains(folders, remote.Clean(w.Folder)) && !slices.ContainsFunc(keep, func(k *settings.Window) bool { return k.Folder == w.Folder }) {
 				keep = append(keep, w)
 			} else {
 				m.s.Stash(w)
@@ -711,14 +713,16 @@ func (m *mayoi) open(paths []string) {
 }
 
 // splitPaths sorts paths into folders and files, cleaned, without those
-// that are neither.
+// that are neither. A folder on a WSL share is its WSL folder; a file
+// there stays on the share, as only a window of its folder reaches it in
+// WSL, which openFileIn finds.
 func splitPaths(paths []string) (folders, files []string) {
 	for _, p := range paths {
 		info, err := os.Stat(p)
 		switch p = filepath.Clean(p); {
 		case err != nil:
 		case info.IsDir():
-			if !slices.Contains(folders, p) {
+			if p = fromWSLShare(p); !slices.Contains(folders, p) {
 				folders = append(folders, p)
 			}
 		case info.Mode().IsRegular():
@@ -775,22 +779,7 @@ func (m *mayoi) openFile(path string) { m.openFileIn(nil, path, nil) }
 // openFileIn opens a file as openFile does, or in win when it is not nil,
 // then calls then, if not nil, with its tab shown.
 func (m *mayoi) openFileIn(in *desktop, path string, then func(a *app)) {
-	win := in
-	deepest := ""
-	for _, w := range m.wins {
-		if in != nil && w != in {
-			continue
-		}
-		if root := w.a.folder(); root != "" && inFolder(root, path) && len(root) > len(deepest) {
-			win, deepest = w, root
-		}
-	}
-	if deepest != "" && !remote.Is(deepest) && !remote.Is(path) {
-		// As the window spells its folder, which on Windows a path given
-		// in other letters, c:\proj for C:\Proj, is too: the file opens
-		// once, as the Explorer has it. A remote path stays as it is.
-		path = filepath.Join(deepest, path[len(strings.TrimSuffix(deepest, string(filepath.Separator))):])
-	}
+	win, path := m.fileWindow(in, path)
 	if win == nil && len(m.wins) > 0 {
 		win = m.wins[0]
 	}
@@ -805,6 +794,34 @@ func (m *mayoi) openFileIn(in *desktop, path string, then func(a *app)) {
 		}
 	})
 	win.show()
+}
+
+// fileWindow is the window whose folder holds path, the deepest, of all or
+// only in when it is not nil, and path as that window spells it. On
+// Windows a path given in other letters, c:\proj for C:\Proj, is spelled
+// as the window spells its folder, so the file opens once, as the Explorer
+// has it. A file on a WSL share is a file of the WSL folder that holds it.
+// Other remote paths stay as they are. With no such window it is in, and
+// path as it is.
+func (m *mayoi) fileWindow(in *desktop, path string) (*desktop, string) {
+	wsl := fromWSLShare(path)
+	win := in
+	deepest := ""
+	for _, w := range m.wins {
+		if in != nil && w != in {
+			continue
+		}
+		if root := w.a.folder(); root != "" && (inFolder(root, path) || inFolder(root, wsl)) && len(root) > len(deepest) {
+			win, deepest = w, root
+		}
+	}
+	switch {
+	case remote.Is(deepest):
+		path = wsl
+	case deepest != "" && !remote.Is(path):
+		path = filepath.Join(deepest, path[len(strings.TrimSuffix(deepest, string(filepath.Separator))):])
+	}
+	return win, path
 }
 
 // showing returns the window that has dir open.

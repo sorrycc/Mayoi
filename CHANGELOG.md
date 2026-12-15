@@ -3,6 +3,10 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- On Windows, `mayoi .` in WSL and folders opened from `\\wsl.localhost` open as WSL folders, where Git works.
+
 ## 0.23.12
 
 - The Windows installer asks a running Mayoi to quit, and Windows Security is less likely to flag it as a virus.

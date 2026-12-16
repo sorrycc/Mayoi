@@ -1375,10 +1375,11 @@ func (a *gitContext) scmCommit(c *ui.Context, r scmRow, action *func()) {
 		indent = scmPanelContentIndent(r.depth)
 	}
 	row := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Height(scmRowHeight).Padding(0, 4, 0, indent)
+	avatar := a.historyAvatarColor(cm)
 	if wait := scmScrollQuiet - c.Now().Sub(a.scm.scrolledAt); wait > 0 {
 		c.After(wait)
 	} else {
-		a.commitHoverCard(c, row, cm, extra)
+		a.commitHoverCard(c, row, cm, extra, avatar)
 	}
 	row.Description(tip)
 	a.scmFade(c, row, r.key)
@@ -1417,7 +1418,7 @@ func (a *gitContext) scmCommit(c *ui.Context, r scmRow, action *func()) {
 		if a.scm.selection.Has(r.key) {
 			ring = mix(p.chrome, p.active.Alpha(1), float32(p.active.A)/255)
 		}
-		a.app.commitAvatar(c, cm.Author, cm.Email, cm.CoAuthors, 15, ring)
+		a.app.commitAvatar(c, cm.Author, cm.CoAuthors, 15, ring, avatar)
 		lane := p.accent
 		if gr != nil {
 			lane = graphColor(p, gr.color)

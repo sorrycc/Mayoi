@@ -1190,7 +1190,7 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 	aw += past
 	pieces = append(pieces, cardPiece{w: aw, show: func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-			a.commitAvatar(c, info.Author, info.Email, info.CoAuthors, 18, p.editor)
+			a.commitAvatar(c, info.Author, info.CoAuthors, 18, p.editor, avatarColor(p, info.Email+info.Author))
 			if past > 0 {
 				ui.Box(c).Width(0).Shrink(0) // a gap more, past the mark
 			}
@@ -1393,12 +1393,20 @@ func (a *app) commitCardUI(c *ui.Context, v *diffView, k *commitCard, x, y, w, h
 // avatarColor is the color of the circle of an author's initials, the
 // same for each author.
 func avatarColor(p *palette, who string) ui.Color {
+	cols := avatarColors(p)
+	return cols[avatarColorHash(who)%uint32(len(cols))]
+}
+
+func avatarColors(p *palette) [6]ui.Color {
+	return [...]ui.Color{p.accent, p.added, p.changed, p.modified, p.removed, p.syntax[highlight.Type]}
+}
+
+func avatarColorHash(who string) uint32 {
 	h := uint32(2166136261)
 	for i := 0; i < len(who); i++ {
 		h = (h ^ uint32(who[i])) * 16777619
 	}
-	cols := []ui.Color{p.accent, p.added, p.changed, p.modified, p.removed, p.syntax[highlight.Type]}
-	return cols[h%uint32(len(cols))]
+	return h
 }
 
 // paintInitials paints the initials of who in the middle of b, in a

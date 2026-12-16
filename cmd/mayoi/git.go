@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
 	"mayoi/internal/remote"
@@ -96,6 +98,10 @@ type gitState struct {
 	// counts.
 	graph   []graphRow
 	graphOf int
+	// The history's author colors are rebuilt only when it or the theme changes.
+	historyAvatars   map[git.Person]ui.Color
+	historyAvatarPal *palette
+	historyAvatarGen int
 	// tags are the names of the tags, read with the status.
 	tags []string
 	// reach is the commits of history that HEAD has, worked out for the

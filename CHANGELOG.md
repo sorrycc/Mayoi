@@ -3,6 +3,10 @@
 The update window shows the section of the version it offers. Every release
 needs a `## <version>` section here, or its build fails.
 
+## Unreleased
+
+- In the Source Control commit graph, authors with matching initials get different avatar colors when available.
+
 ## 0.23.12
 
 - The Windows installer asks a running Mayoi to quit, and Windows Security is less likely to flag it as a virus.

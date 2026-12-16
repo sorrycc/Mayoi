@@ -46,9 +46,8 @@ func coAuthorNames(cs []git.Person) string {
 // wide, with the mark of the agent that helped make it, if one did, on
 // its lower right, cut out of the avatar by a ring of the color behind
 // it, ring.
-func (a *app) commitAvatar(c *ui.Context, author, email string, cos []git.Person, size float32, ring ui.Color) {
+func (a *app) commitAvatar(c *ui.Context, author string, cos []git.Person, size float32, ring, col ui.Color) {
 	p := a.pal
-	col := avatarColor(p, email+author)
 	box := ui.Box(c).Size(size, size).Shrink(0).Draw(func(pt *ui.Painter, b ui.Rect) {
 		pt.Fill(b, col.Alpha(0.22), b.W/2)
 		paintInitials(pt, b, author, size*0.47, col)
@@ -139,7 +138,7 @@ func (a *app) besideSidebar(tip, row ui.Element) {
 // commit's row: who made it, and with whom, then its hash, how much it
 // changed, when, its branches and tags, and what else its row's tip said,
 // extra.
-func (a *gitContext) commitHoverCard(c *ui.Context, row ui.Element, cm *git.Commit, extra []string) {
+func (a *gitContext) commitHoverCard(c *ui.Context, row ui.Element, cm *git.Commit, extra []string, color ui.Color) {
 	app := a.app
 	p := app.pal
 	ui.TooltipBase(c, row, func(tip ui.Element) {
@@ -149,7 +148,7 @@ func (a *gitContext) commitHoverCard(c *ui.Context, row ui.Element, cm *git.Comm
 		stat := a.wantCommitStat(*cm)
 		tip.Children(func() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(12, 14, 10, 14).Children(func() {
-				app.commitAvatar(c, cm.Author, cm.Email, cm.CoAuthors, 28, surface)
+				app.commitAvatar(c, cm.Author, cm.CoAuthors, 28, surface, color)
 				ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 					ui.Text(c, cm.Author).FontSize(13).FontWeight(600).TextColor(p.text).SingleLine()
 					if len(cm.CoAuthors) > 0 {

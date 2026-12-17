@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Images larger than 8192 pixels on a side stay crisp when zoomed in the image viewer instead of being scaled down.
 - Clicking a code completion other than the last one in the list no longer crashes Mayoi.
 
 ## 0.23.12

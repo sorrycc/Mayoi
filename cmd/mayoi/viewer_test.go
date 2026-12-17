@@ -398,3 +398,159 @@ func TestSVGPreview(t *testing.T) {
 		t.Fatalf("restored %v", b.activeTab())
 	}
 }
+
+func TestTallImageOpensInTiles(t *testing.T) {
+	hs := newHarness(t, true)
+	a, tt := hs.a, hs.tt
+	path := hs.path("tall.png")
+
+	const w, h = 64, maxBitmapSide + 808 // 9000: 4096 + 4096 + 808
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		c := color.NRGBA{200, 60, 40, 255}
+		if y >= h-200 {
+			c = color.NRGBA{20, 80, 230, 255}
+		}
+		for x := range w {
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	a.openFile(path, true)
+	hs.until("the tall picture", func() bool { v := a.activeViewer(); return v != nil && v.src != nil })
+	v := a.activeViewer()
+	if v.w != w || v.h != h {
+		t.Fatalf("got size %v×%v, want %d×%d", v.w, v.h, w, h)
+	}
+	wantHeights := []float32{imageTileSide, imageTileSide, h - 2*imageTileSide}
+	if len(v.tiles) != len(wantHeights) {
+		t.Fatalf("got %d tiles, want %d", len(v.tiles), len(wantHeights))
+	}
+	for i, tile := range v.tiles {
+		bw, bh := tile.bm.Size()
+		if bw != w || float32(bh) != wantHeights[i] || tile.w != w || tile.h != wantHeights[i] {
+			t.Fatalf("tile %d: bitmap %d×%d, rect %v×%v, want %d×%v", i, bw, bh, tile.w, tile.h, w, wantHeights[i])
+		}
+	}
+
+	// Zoom to 100% and pan to the bottom tile: the blue pixels must draw.
+	v.zoom = 1
+	v.panY = -v.h / 2
+	hs.settle()
+	box, ok := tt.Find("Image tall.png")
+	if !ok {
+		t.Fatal("no pane")
+	}
+	shot := tt.Image()
+	blue := 0
+	for y := int(box.Y); y < int(box.Y+box.H); y += 2 {
+		for x := int(box.X); x < int(box.X+box.W); x += 2 {
+			if c := shot.RGBAAt(x, y); c.B > 180 && c.R < 60 {
+				blue++
+			}
+		}
+	}
+	if blue < 50 {
+		t.Fatalf("bottom tile did not draw blue pixels: got %d", blue)
+	}
+
+	// Splitting preserves tiles in the new column.
+	a.run("view.splitRight")
+	hs.settle()
+	if len(a.cols) != 2 || len(a.cols[1].tab().view.tiles) != len(wantHeights) {
+		t.Fatalf("split column lost tiles: %d", len(a.cols[1].tab().view.tiles))
+	}
+
+	// Replacing the file with a smaller image clears tiles.
+	writePNG(t, path, 40, 30)
+	hs.until("the smaller picture", func() bool { return v.w == 40 && v.h == 30 })
+	if len(v.tiles) != 0 {
+		t.Fatalf("tiles not cleared after reload: %d", len(v.tiles))
+	}
+}
+
+func TestSliceImage2DGrid(t *testing.T) {
+	// Non-zero Min and uneven width/height across a 2×2 tile grid.
+	img := image.NewRGBA(image.Rect(3, 5, 13, 14)) // 10×9
+	img.SetRGBA(12, 13, color.RGBA{10, 200, 30, 255})
+	tiles := sliceImage(img, 6)
+	want := []struct {
+		x, y, w, h float32
+	}{
+		{0, 0, 6, 6}, {6, 0, 4, 6},
+		{0, 6, 6, 3}, {6, 6, 4, 3},
+	}
+	if len(tiles) != len(want) {
+		t.Fatalf("got %d tiles, want %d", len(tiles), len(want))
+	}
+	for i, w := range want {
+		got := tiles[i]
+		bw, bh := got.bm.Size()
+		if got.x != w.x || got.y != w.y || got.w != w.w || got.h != w.h || float32(bw) != w.w || float32(bh) != w.h {
+			t.Fatalf("tile %d: got (%v,%v %v×%v bm %d×%d), want (%v,%v %v×%v)", i, got.x, got.y, got.w, got.h, bw, bh, w.x, w.y, w.w, w.h)
+		}
+	}
+}
+
+func TestTallImageNoTileSeam(t *testing.T) {
+	hs := newHarness(t, true)
+	a, tt := hs.a, hs.tt
+	path := hs.path("seam.png")
+
+	const w, h = 64, maxBitmapSide + 808 // seam at y = 4096 and y = 8192
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetNRGBA(x, y, color.NRGBA{200, 40, 40, 255})
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	a.openFile(path, true)
+	hs.until("the seam picture", func() bool { v := a.activeViewer(); return v != nil && len(v.tiles) == 3 })
+	v := a.activeViewer()
+	box, ok := tt.Find("Image seam.png")
+	if !ok {
+		t.Fatal("no pane")
+	}
+
+	// Center the first tile boundary (y = imageTileSide) in the pane at
+	// non-integer scales and subpixel offsets across the .5 rounding boundary,
+	// checking that no checkerboard/background seam shows.
+	for _, scale := range []float32{0.33, 0.73, 1.5, 2.3} {
+		for _, off := range []float32{0, 0.25, 0.49, 0.5, 0.51, 0.75} {
+			v.zoom = scale
+			v.panX = 0
+			v.panY = (v.h/2-imageTileSide)*scale + off
+			hs.settle()
+			shot := tt.Image()
+			cx := int(box.X + box.W/2)
+			cy := int(box.Y + box.H/2)
+			for y := cy - 16; y <= cy+16; y++ {
+				for x := cx - 4; x <= cx+4; x++ {
+					c := shot.RGBAAt(x, y)
+					if c.R < 170 || c.G > 70 || c.B > 70 {
+						t.Fatalf("scale %v off %v: seam or wrong pixel at (%d,%d): %+v", scale, off, x, y, c)
+					}
+				}
+			}
+		}
+	}
+}

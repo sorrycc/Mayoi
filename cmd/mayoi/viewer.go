@@ -43,6 +43,10 @@ func isSVG(d *document) bool {
 // is scaled down to it as it is decoded, as textures have a limit.
 const maxBitmapSide = 8192
 
+// imageTileSide is the longest side of a tile when the image viewer slices
+// a picture larger than maxBitmapSide instead of scaling it down.
+const imageTileSide = 4096
+
 // maxSVGSide is the longest side an SVG is drawn at, in DIPs: MyGo draws
 // an SVG whole, and not past 4096 pixels, which is this on a 2× display.
 // A diagram is drawn in tiles, of which this holds for the largest.
@@ -55,8 +59,9 @@ var zoomSteps = []float32{0.05, 0.1, 0.25, 1.0 / 3, 0.5, 2.0 / 3, 1, 1.5, 2, 3, 
 // dragging it once it is larger: an image file in a tab of its own, or
 // the preview of an SVG or Markdown document.
 type viewer struct {
-	path string // the image file; "" for a document preview
-	src  ui.ImageSource
+	path  string // the image file; "" for a document preview
+	src   ui.ImageSource
+	tiles []imageTile // non-empty when an image exceeds maxBitmapSide
 	// w and h are the picture's size in DIPs, a pixel each for an image,
 	// and size the bytes of the file.
 	w, h float32
@@ -101,6 +106,13 @@ type viewer struct {
 	jsonl *jsonlTable
 }
 
+// imageTile is a piece of a picture larger than maxBitmapSide, drawn at
+// x, y, w×h of the picture.
+type imageTile struct {
+	bm         *ui.Bitmap
+	x, y, w, h float32
+}
+
 // newImageViewer makes the viewer of an image file, which load reads.
 func newImageViewer(path string) *viewer { return &viewer{path: path} }
 
@@ -122,7 +134,7 @@ func (a *app) loadImage(v *viewer) {
 	n, path := v.loading, v.path
 	bg.Go(func() {
 		defer recoverCrash()
-		bm, w, h, size, err := decodeImage(path)
+		bm, tiles, w, h, size, err := decodeViewerImage(path)
 		a.post(func() {
 			if v.loading != n {
 				return
@@ -140,12 +152,70 @@ func (a *app) loadImage(v *viewer) {
 			// by one, as in an image editor; smaller, it is smooth. Not
 			// a picture decoded smaller than it is, which would show its
 			// squares at its own size.
-			if bw, bh := bm.Size(); bw == w && bh == h {
+			if len(tiles) > 0 {
+				for _, t := range tiles {
+					t.bm.Pixelated()
+				}
+			} else if bw, bh := bm.Size(); bw == w && bh == h {
 				bm.Pixelated()
 			}
-			v.src, v.w, v.h = bm, float32(w), float32(h)
+			v.src, v.tiles, v.w, v.h = bm, tiles, float32(w), float32(h)
 		})
 	})
+}
+
+// decodeViewerImage reads an image file for the viewer, slicing pictures
+// larger than maxBitmapSide into tiles at their own resolution instead of
+// scaling them down.
+func decodeViewerImage(path string) (bm *ui.Bitmap, tiles []imageTile, w, h int, size int64, err error) {
+	data, err := readImage(path)
+	if err != nil {
+		return nil, nil, 0, 0, 0, err
+	}
+	if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(data)); cfgErr == nil && max(cfg.Width, cfg.Height) > maxBitmapSide {
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if errors.Is(err, image.ErrFormat) {
+			return nil, nil, 0, 0, 0, errors.New(locales.ErrNotImage())
+		}
+		if err != nil {
+			return nil, nil, 0, 0, 0, err
+		}
+		b := img.Bounds()
+		w, h = b.Dx(), b.Dy()
+		if w == 0 || h == 0 {
+			return nil, nil, 0, 0, 0, errors.New(locales.ErrImageEmpty())
+		}
+		tiles = sliceImage(img, imageTileSide)
+		return tiles[0].bm, tiles, w, h, int64(len(data)), nil
+	}
+	bm, w, h, err = decodeImageData(data)
+	if err != nil {
+		return nil, nil, 0, 0, 0, err
+	}
+	return bm, nil, w, h, int64(len(data)), nil
+}
+
+// sliceImage cuts img into tiles no side of which is longer than side.
+func sliceImage(img image.Image, side int) []imageTile {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	var tiles []imageTile
+	for y := 0; y < h; y += side {
+		th := min(side, h-y)
+		for x := 0; x < w; x += side {
+			tw := min(side, w-x)
+			dst := image.NewRGBA(image.Rect(0, 0, tw, th))
+			xdraw.Draw(dst, dst.Bounds(), img, image.Pt(b.Min.X+x, b.Min.Y+y), xdraw.Src)
+			tiles = append(tiles, imageTile{
+				bm: ui.NewBitmap(dst),
+				x:  float32(x),
+				y:  float32(y),
+				w:  float32(tw),
+				h:  float32(th),
+			})
+		}
+	}
+	return tiles
 }
 
 // decodeImage reads an image file into a bitmap, at most maxBitmapSide
@@ -537,7 +607,20 @@ func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
 					pt.Image(tile, ui.Rect{X: x, Y: y, W: checkTile, H: checkTile}, ui.FillBox)
 				}
 			}
-			pt.Image(v.src, at, ui.FillBox)
+			if len(v.tiles) > 0 {
+				s := v.scaleIn(r.W, r.H)
+				for _, t := range v.tiles {
+					// Each tile from where the next one starts, so they meet.
+					x0, y0 := at.X+t.x*s, at.Y+t.y*s
+					tr := ui.Rect{X: x0, Y: y0, W: at.X + (t.x+t.w)*s - x0, H: at.Y + (t.y+t.h)*s - y0}
+					if clipped := intersect(tr, shown); clipped.W <= 0 || clipped.H <= 0 {
+						continue
+					}
+					pt.Image(t.bm, tr, ui.FillBox)
+				}
+			} else {
+				pt.Image(v.src, at, ui.FillBox)
+			}
 		})
 		if at.W < r.W && at.H < r.H {
 			// A hairline sets the picture off from the pane, as the

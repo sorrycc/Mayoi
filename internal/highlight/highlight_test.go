@@ -87,6 +87,29 @@ func (s fakeSource) LineRange(line int) (int, int) {
 }
 func (s fakeSource) Slice(a, z int) string { return s.text[a:z] }
 
+// A C preprocessor directive is a command, not a note: #include and #define
+// take the keyword color, the header they name the string one, and a // note
+// stays a comment.
+func TestPreprocessorDirectives(t *testing.T) {
+	src := "#include <stdio.h>\n#define MAX 10\n// note\n"
+	for _, path := range []string{"x.c", "x.h"} {
+		lines := Lex(Lexer(path), src)
+		if got, want := lines[0].Tokens, []Token{{0, 8, Keyword}, {9, 18, String}}; !slices.Equal(got, want) {
+			t.Errorf("%s: #include tokens %v, want %v", path, got, want)
+		}
+		if got, want := lines[1].Tokens, []Token{{0, 14, Keyword}}; !slices.Equal(got, want) {
+			t.Errorf("%s: #define tokens %v, want %v", path, got, want)
+		}
+		if got, want := lines[2].Tokens, []Token{{0, 7, Comment}}; !slices.Equal(got, want) {
+			t.Errorf("%s: // note tokens %v, want %v", path, got, want)
+		}
+	}
+	// A Python # note is still a comment, not a directive.
+	if got := Lex(Lexer("x.py"), "# note\n")[0].Tokens; len(got) != 1 || got[0].Kind != Comment {
+		t.Errorf("Python # note tokens %v", got)
+	}
+}
+
 func TestHighlighterRejectsChangedLines(t *testing.T) {
 	done := make(chan struct{}, 8)
 	h := New(Lexer("x.go"), func() { done <- struct{}{} })

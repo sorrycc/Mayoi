@@ -275,6 +275,13 @@ func classify(t chroma.TokenType) Kind {
 		return Number
 	case t == chroma.Literal || t == chroma.LiteralDate:
 		return Constant
+	case t == chroma.CommentPreproc:
+		// A preprocessor directive, as C's #include and #define, is a command
+		// the compiler runs, not a note: it takes the keyword color, though
+		// Chroma counts it among the comments.
+		return Keyword
+	case t == chroma.CommentPreprocFile:
+		return String
 	case t.InCategory(chroma.Comment):
 		return Comment
 	case t.InCategory(chroma.Operator):

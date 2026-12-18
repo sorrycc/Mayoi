@@ -5,6 +5,8 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- C and C++ preprocessor directives, as `#include` and `#define`, take the keyword color, not the comment one.
+- The header an `#include` names takes the string color.
 - Clicking a code completion other than the last one in the list no longer crashes Mayoi.
 
 ## 0.23.12

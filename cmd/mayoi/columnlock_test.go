@@ -545,3 +545,43 @@ func TestCloseEmptyColumnProtected(t *testing.T) {
 		t.Fatal("a protected column was closed")
 	}
 }
+
+func TestCloseEmptyColumnButtonClearOfScrollbar(t *testing.T) {
+	hs := newHarness(t, true)
+	a := hs.a
+	a.openFile(hs.path("main.go"), true)
+	left := a.column()
+	a.splitColumn(left, true)
+	hs.tt.SetSize(500, 260)
+	hs.settle()
+	hs.settle()
+	r, ok := hs.tt.Find("Close")
+	if !ok {
+		t.Fatal("a short window hid the close button")
+	}
+	// The window's two columns share its width: the scrollbar of the
+	// right one is at the window's edge.
+	if r.X < 250 || r.X+r.W > 500-r.W {
+		t.Fatalf("the close button %v is not at the left of the column, clear of its scrollbar", r)
+	}
+}
+
+func TestCloseActiveProtectedEmptyColumnRefocuses(t *testing.T) {
+	hs := newHarness(t, true)
+	a := hs.a
+	a.openFile(hs.path("main.go"), true)
+	left := a.column()
+	locked := a.splitColumn(left, true)
+	a.toggleColumnLock(locked)
+	a.closeTab(left.tab(), nil, nil)
+	a.col = slices.Index(a.cols, left)
+	left.holds = holdAsked
+	a.focus = paneTerminal
+	a.run("file.close")
+	if !slices.Contains(a.cols, left) || len(a.cols) != 2 || hs.h.closed {
+		t.Fatal("the protected column was closed")
+	}
+	if a.focus != paneEditor {
+		t.Fatal("closing a protected empty column did not bring the keyboard back to it")
+	}
+}

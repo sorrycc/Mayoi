@@ -423,7 +423,13 @@ func (a *app) closeActive() {
 	t := a.activeTab()
 	if t == nil {
 		if len(a.cols) > 1 {
-			a.closeEmptyColumn(a.column())
+			col := a.column()
+			a.closeEmptyColumn(col)
+			if slices.Contains(a.cols, col) {
+				// Kept, as a locked column is: the keyboard comes back to it.
+				a.focusColumn()
+				a.rememberTabs()
+			}
 			return
 		}
 		a.host.closeWindow()

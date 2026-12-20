@@ -844,27 +844,41 @@ func (a *app) dropTab(t *colTab) {
 // file column. An unlocked neighbour takes its room so locked widths stay
 // put.
 func (a *app) removeColumn(col *column) {
-	i := slices.Index(a.cols, col)
-	if i < 0 || len(a.cols) < 2 || col.locked {
+	ok, to := a.removal(col)
+	if !ok {
 		return
-	}
-	var to *tile
-	if slices.ContainsFunc(a.cols, func(c *column) bool { return c.locked }) {
-		var other *column
-		for _, c := range a.cols {
-			if c != col && !c.locked && (other == nil || c == a.fileCol) {
-				other = c
-			}
-		}
-		if other == nil {
-			return
-		}
-		to = heir(col, other)
 	}
 	a.unplace(col, to)
 	if a.fileCol == col {
 		a.fileCol = nil
 	}
+}
+
+// canRemoveColumn is whether removeColumn would take col away.
+func (a *app) canRemoveColumn(col *column) bool {
+	ok, _ := a.removal(col)
+	return ok
+}
+
+// removal is whether col can be taken away, and the pane that takes its
+// room, nil when the layout has no locked column.
+func (a *app) removal(col *column) (bool, *tile) {
+	if !slices.Contains(a.cols, col) || len(a.cols) < 2 || col.locked {
+		return false, nil
+	}
+	if !slices.ContainsFunc(a.cols, func(c *column) bool { return c.locked }) {
+		return true, nil
+	}
+	var other *column
+	for _, c := range a.cols {
+		if c != col && !c.locked && (other == nil || c == a.fileCol) {
+			other = c
+		}
+	}
+	if other == nil {
+		return false, nil
+	}
+	return true, heir(col, other)
 }
 
 // heir is the pane that takes the room of col, among its neighbours: other

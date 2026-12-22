@@ -376,8 +376,9 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			switch ev.Kind {
 			case ui.InputPointerDown:
 				d.pressing = true
+				d.textPress = (ev.Button == 0 || ev.Button == 2) && ev.X-d.hscroll.X >= gutterW
 			case ui.InputPointerUp:
-				d.pressing = false
+				d.pressing, d.textPress = false, false
 			}
 			if a.editorKey(d, ev) {
 				return true
@@ -575,8 +576,13 @@ func (a *app) editorView(c *ui.Context, d *editor) {
 			sticky = d.stuck.rows(a, d, snap, d.sticky)
 		}
 		if px, _, over := area.PointerPosition(); !live {
-			d.folding.hover = over && px-d.hscroll.X < gutterW
+			overGutter := over && px-d.hscroll.X < gutterW
+			d.folding.hover = overGutter
 			d.folding.reduce = c.Preferences().ReduceMotion
+			// Keep the text cursor while a selection drags across the gutter.
+			if overGutter && !(d.textPress && area.Pressed()) {
+				area.Cursor(ui.CursorDefault)
+			}
 		}
 		a.restHover(c, d, area, g, snap, live)
 		// A hand over a name as Cmd is held, as a click goes to where it is

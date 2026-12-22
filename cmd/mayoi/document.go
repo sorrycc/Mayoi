@@ -262,6 +262,8 @@ type editor struct {
 	focusNext bool
 	// pressing is set while a pointer button pressed on the text is down.
 	pressing bool
+	// textPress says a selection press began outside the gutter.
+	textPress bool
 	// lateLine is the line to keep at the top, at lateY, for the next frame
 	// to show the edits made after this one's text was read, -1 for none.
 	lateLine int

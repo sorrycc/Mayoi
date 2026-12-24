@@ -29,6 +29,7 @@ import (
 type hcAgent struct {
 	addr, cwd string
 	harness   agents.Harness
+	root      string
 	state     terminal.StatusState
 	term      *session
 	// owner is the project whose terminal term is.
@@ -97,18 +98,18 @@ type hcGot struct {
 	Status json.RawMessage
 }
 
-// sessionID is the session hc get says runs, and whether it says.
-func (g hcGot) sessionID(h agents.Harness, roots []string) (string, bool) {
+// sessionID is the session hc get says runs, its Claude Code config folder
+// when known, and whether it says.
+func (g hcGot) sessionID(h agents.Harness, roots []string) (id, root string, ok bool) {
 	switch {
 	case g.AgentSession != nil && g.AgentSession.ID != "":
-		return g.AgentSession.ID, true
+		return g.AgentSession.ID, "", true
 	case g.AgentSessionID != "":
-		return g.AgentSessionID, true
+		return g.AgentSessionID, "", true
 	case h == agents.Claude && g.Foreground != nil:
-		id, _, ok := agents.ClaudeSessionOfPID(roots, g.Foreground.PID)
-		return id, ok
+		return agents.ClaudeSessionOfPID(roots, g.Foreground.PID)
 	}
-	return "", false
+	return "", "", false
 }
 
 // hcAgents are the sessions that run in the terminals of herdr-core of
@@ -151,7 +152,8 @@ func hcAgents(roots []string) (running map[string]hcAgent, loose []hcAgent) {
 				state = s
 			}
 			ag := hcAgent{addr: t.Address, cwd: t.Cwd, harness: h, state: hcState(state)}
-			id, ok := g.sessionID(h, roots)
+			id, root, ok := g.sessionID(h, roots)
+			ag.root = root
 			mu.Lock()
 			if ok {
 				running[liveKey(h, id)] = ag

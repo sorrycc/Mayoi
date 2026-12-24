@@ -19672,6 +19672,26 @@ func (msgs Messages) SessionsResume() string {
 	return Catalog.Format(msgs.locale, "sessionsResume", nil)
 }
 
+// SessionsResumeWithAccount says "Resume with Account"
+// in the language the app shows.
+func SessionsResumeWithAccount() string { return In(i18n.Locale()).SessionsResumeWithAccount() }
+
+// SessionsResumeWithAccount says "Resume with Account"
+// in the language of msgs.
+func (msgs Messages) SessionsResumeWithAccount() string {
+	return Catalog.Format(msgs.locale, "sessionsResumeWithAccount", nil)
+}
+
+// SessionsAccountDefault says "Default (~/.claude)"
+// in the language the app shows.
+func SessionsAccountDefault() string { return In(i18n.Locale()).SessionsAccountDefault() }
+
+// SessionsAccountDefault says "Default (~/.claude)"
+// in the language of msgs.
+func (msgs Messages) SessionsAccountDefault() string {
+	return Catalog.Format(msgs.locale, "sessionsAccountDefault", nil)
+}
+
 // SessionsCopyCommand says "Copy Resume Command"
 // in the language the app shows.
 func SessionsCopyCommand() string { return In(i18n.Locale()).SessionsCopyCommand() }

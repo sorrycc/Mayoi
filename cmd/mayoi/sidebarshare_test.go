@@ -100,7 +100,7 @@ func TestResumeShowsTerminalOfAnotherProject(t *testing.T) {
 	term.resumed = ses.Key()
 	a.sessions.sessions = []agents.Session{ses}
 	a.placeLive(time.Now())
-	k := liveKey(ses.Harness, ses.ID)
+	k := ses.Key()
 	if o := a.sessions.open[k]; o.owner != b || o.t != term {
 		t.Fatalf("open %+v, want the terminal of the other project", o)
 	}

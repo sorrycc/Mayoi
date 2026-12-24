@@ -128,11 +128,14 @@ type sessionsState struct {
 	// running are the sessions that run, by liveKey: those hc says run in
 	// herdr-core, hcRunning, those hc only says an agent of runs, hcLoose,
 	// and those the terminals here run, placed in the sessions read.
-	live      bg.Poller[string]
-	running   map[string]hcAgent
-	hcRunning map[string]hcAgent
-	hcLoose   []hcAgent
-	liveSeen  bool
+	// runningByKey records local terminals matched by session key so
+	// independent folders sharing a session ID do not overwrite each other.
+	live         bg.Poller[string]
+	running      map[string]hcAgent
+	runningByKey map[string]hcAgent
+	hcRunning    map[string]hcAgent
+	hcLoose      []hcAgent
+	liveSeen     bool
 	// agentSince is when each agent that runs, by agentKey, was first
 	// seen to, those of the first reading at zero, as they may run from
 	// before the window.
@@ -141,7 +144,7 @@ type sessionsState struct {
 	// state hc says it is in, which its dot calls out for a while.
 	liveSince map[string]time.Time
 	// open are the terminals of every project that show a session, by
-	// liveKey: one it was resumed in, or one its agent runs in.
+	// session key: one it was resumed in, or one its agent runs in.
 	open map[string]openTerm
 	// reveal is the key of the session another project showed the
 	// terminal of here, which the choice goes to, and the list shows,
@@ -243,6 +246,7 @@ func (a *app) placeLive(now time.Time) {
 	for i := range loose {
 		loose[i].since = since[loose[i].agentKey()]
 	}
+	byKey := map[string]hcAgent{}
 	for _, ag := range locals {
 		ag.since = since[ag.agentKey()]
 		if ag.term.resumed == "" {
@@ -250,7 +254,8 @@ func (a *app) placeLive(now time.Time) {
 			continue
 		}
 		for _, s := range st.sessions {
-			if s.Key() == ag.term.resumed {
+			if s.MatchesKey(ag.term.resumed) {
+				byKey[s.Key()] = ag
 				running[liveKey(s.Harness, s.ID)] = ag
 				break
 			}
@@ -259,7 +264,20 @@ func (a *app) placeLive(now time.Time) {
 	running = placeLoose(running, loose, st.sessions)
 	st.noteLive(running, now)
 	st.running = running
-	st.open = a.openTerms(running)
+	st.runningByKey = byKey
+	st.open = a.openTerms(running, byKey)
+}
+
+// liveFor returns the running agent belonging to s, preferring exact
+// session-key matches over liveKey lookups.
+func (st *sessionsState) liveFor(s agents.Session) (hcAgent, bool) {
+	if ag, ok := st.runningByKey[s.Key()]; ok {
+		return ag, true
+	}
+	if ag, ok := st.running[liveKey(s.Harness, s.ID)]; ok && sessionMatchesLive(s, ag) {
+		return ag, true
+	}
+	return hcAgent{}, false
 }
 
 // projects are the projects of every window, this one among them.
@@ -270,31 +288,77 @@ func (a *app) projects() []*app {
 	return []*app{a}
 }
 
+// sessionMatchesLive reports whether a running agent belongs to s rather
+// than an independent config folder's session of the same ID.
+func sessionMatchesLive(s agents.Session, ag hcAgent) bool {
+	if ag.term != nil && ag.term.resumed != "" && !s.MatchesKey(ag.term.resumed) {
+		return false
+	}
+	if ag.root != "" && s.Harness == agents.Claude && !s.HasRoot(ag.root) {
+		return false
+	}
+	return true
+}
+
 // openTerms are the terminals of every project that show the sessions
-// read: those that resumed one, and those an agent of running runs in.
-func (a *app) openTerms(running map[string]hcAgent) map[string]openTerm {
+// read, by session key: those that resumed one, and those an agent of
+// running runs in.
+func (a *app) openTerms(running, byKey map[string]hcAgent) map[string]openTerm {
 	open := map[string]openTerm{}
-	var resumed map[string]openTerm
+	byTerm := map[*session]openTerm{}
+	byHC := map[string]openTerm{}
+	type resumedTerm struct {
+		key string
+		o   openTerm
+	}
+	var resumed []resumedTerm
 	for _, p := range a.projects() {
 		for _, t := range p.terms {
-			for k, ag := range running {
-				if ag.term == t || ag.term == nil && ag.addr != "" && t.hc == ag.addr {
-					open[k] = openTerm{p, t}
-				}
+			o := openTerm{p, t}
+			byTerm[t] = o
+			if t.hc != "" {
+				byHC[t.hc] = o
 			}
 			if t.resumed != "" {
-				if resumed == nil {
-					resumed = map[string]openTerm{}
-				}
-				resumed[t.resumed] = openTerm{p, t}
+				resumed = append(resumed, resumedTerm{t.resumed, o})
 			}
 		}
 	}
-	if resumed != nil {
-		for _, s := range a.sessions.sessions {
-			k := liveKey(s.Harness, s.ID)
-			if o, ok := resumed[s.Key()]; ok && open[k].t == nil {
-				open[k] = o
+	for _, s := range a.sessions.sessions {
+		sk := s.Key()
+		ag, ok := byKey[sk]
+		if !ok {
+			if cand, found := running[liveKey(s.Harness, s.ID)]; found && sessionMatchesLive(s, cand) {
+				ag, ok = cand, true
+			}
+		}
+		if ok {
+			if ag.term != nil {
+				if o, ok := byTerm[ag.term]; ok {
+					open[sk] = o
+				}
+			} else if ag.addr != "" {
+				if o, ok := byHC[ag.addr]; ok {
+					open[sk] = o
+				}
+			}
+		}
+		if open[sk].t != nil {
+			continue
+		}
+		for _, r := range resumed {
+			if r.key == sk {
+				open[sk] = r.o
+				break
+			}
+		}
+		if open[sk].t != nil {
+			continue
+		}
+		for _, r := range resumed {
+			if s.MatchesKey(r.key) {
+				open[sk] = r.o
+				break
 			}
 		}
 	}
@@ -1075,7 +1139,7 @@ func (a *app) sessionsView(c *ui.Context) {
 			// from the list too: one chooses it, two resume it.
 			// One click on a session open in a terminal shows that
 			// terminal, in its project.
-			o, open := st.open[liveKey(r.s.Harness, r.s.ID)]
+			o, open := st.open[r.key()]
 			switch double, clicked := row.DoubleClicked(), row.Clicked(); {
 			case action != nil:
 			case double:
@@ -1296,8 +1360,11 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 	s := l.s
 	look := a.sessionLook(l)
 	lk := look.live
-	live, running := st.running[lk]
-	rec := a.liveRecord(live)
+	live, running := st.liveFor(s)
+	var rec terminal.StatusRecord
+	if running {
+		rec = a.liveRecord(live)
+	}
 	h := float32(sessionRowH)
 	if look.why != nil {
 		h += sessionWhyH
@@ -1325,9 +1392,21 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 		if m.Item(locales.SessionsResume()).Shortcut(0, ui.KeyEnter).Chosen() {
 			*action = func() { a.resumeSession(s) }
 		}
+		if len(s.Roots) > 1 {
+			active := filepath.Clean(a.sessionAccount(s))
+			home := a.agentEnv().Home
+			m.Submenu(locales.SessionsResumeWithAccount(), func(sub *ui.Menu) {
+				for _, r := range s.Roots {
+					root := r
+					if sub.Item(claudeAccountMenuLabel(home, root, s.Roots)).Checked(filepath.Clean(root) == active).Chosen() {
+						*action = func() { a.resumeSessionWith(s, root, true) }
+					}
+				}
+			})
+		}
 		m.Separator()
 		if m.Item(locales.SessionsCopyCommand()).Chosen() {
-			cmd := a.agentEnv().ResumeCommand(s)
+			cmd := a.resumeCommand(s)
 			*action = func() { a.copyText(cmd) }
 		}
 		// Of several sessions chosen, the menu of one copies their IDs.
@@ -1440,7 +1519,7 @@ func (a *app) sessionRow(c *ui.Context, l sessionLine, now time.Time, choice *se
 				}
 				ui.RichText(c.Key("meta"), look.meta...).FontSize(11).SingleLine().ClipX().Shrink(1).Transition(slideAlong)
 				ui.Spacer(c)
-				if o, open := st.open[lk]; open && !going {
+				if o, open := st.open[l.key()]; open && !going {
 					// A terminal of a project shows it, which a click shows:
 					// a chip that says where, a tab here or the project of
 					// another window, and stays as the buttons come.
@@ -1518,6 +1597,7 @@ type lookKey struct {
 	rows                       sessionsKey
 	text, accent, faint, muted ui.Color
 	locale                     string
+	accountGen                 uint64
 }
 
 // sessionLook is what a session's row shows of it, in spans with the
@@ -1559,7 +1639,7 @@ func (lk *sessionLook) agoAt(updated, now time.Time) string {
 // again.
 func (a *app) sessionLooks() {
 	st, p := &a.sessions, a.pal
-	k := lookKey{st.rowsKey, p.text, p.accent, p.faint, p.muted, i18n.Locale()}
+	k := lookKey{st.rowsKey, p.text, p.accent, p.faint, p.muted, i18n.Locale(), a.settings.SessionAccountGen()}
 	if st.looks != nil && k == st.looksKey {
 		return
 	}
@@ -1701,7 +1781,7 @@ func (a *app) sessionActions(c *ui.Context, s agents.Session, action *func()) {
 		*action = func() { a.resumeSession(s) }
 	}
 	if a.smallButton(c, iconCopy, locales.SessionsCopyCommand()) {
-		cmd := a.agentEnv().ResumeCommand(s)
+		cmd := a.resumeCommand(s)
 		*action = func() { a.copyText(cmd) }
 	}
 	icon, label, restore := iconArchive, locales.SessionsArchive(), a.sessions.archived
@@ -1853,15 +1933,90 @@ func wordSpans(text string, words []string, normal, hit ui.Color) []ui.Span {
 	return spans
 }
 
+// sessionAccount is the Claude Code config folder that resumes s: the
+// remembered non-default folder while it still exists and shares s's
+// projects folder, else s's default Root.
+func (a *app) sessionAccount(s agents.Session) string {
+	if s.Harness != agents.Claude {
+		return s.Root
+	}
+	if saved := a.settings.SessionAccount(sessionRef(s)); saved != "" && slices.ContainsFunc(s.Roots, func(r string) bool {
+		return filepath.Clean(r) == saved
+	}) {
+		if fi, err := os.Stat(saved); err == nil && fi.IsDir() {
+			return saved
+		}
+	}
+	return s.Root
+}
+
+// sessionWithAccount returns a copy of s whose Root is root, for building
+// its resume command without changing s.Key().
+func sessionWithAccount(s agents.Session, root string) agents.Session {
+	if root != "" {
+		s.Root = root
+	}
+	return s
+}
+
+// resumeCommand is the shell command that resumes s with its selected account.
+func (a *app) resumeCommand(s agents.Session) string {
+	return a.agentEnv().ResumeCommand(sessionWithAccount(s, a.sessionAccount(s)))
+}
+
+// isDefaultClaudeRoot reports whether root is the default ~/.claude folder.
+func isDefaultClaudeRoot(home, root string) bool {
+	if root == "" {
+		return true
+	}
+	clean := filepath.Clean(root)
+	if home != "" {
+		return clean == filepath.Join(filepath.Clean(home), ".claude")
+	}
+	return filepath.Base(clean) == ".claude"
+}
+
+// claudeAccountLabel is the short display name of a Claude Code config
+// folder, or "" for the default ~/.claude folder.
+func claudeAccountLabel(home, root string) string {
+	if isDefaultClaudeRoot(home, root) {
+		return ""
+	}
+	clean := filepath.Clean(root)
+	base := filepath.Base(clean)
+	if base == ".claude" {
+		return shortenHome(clean)
+	}
+	return cmp.Or(strings.TrimPrefix(base, ".claude-"), base)
+}
+
+// claudeAccountMenuLabel is the menu label for root among roots.
+func claudeAccountMenuLabel(home, root string, roots []string) string {
+	label := claudeAccountLabel(home, root)
+	if label == "" {
+		return locales.SessionsAccountDefault()
+	}
+	count := 0
+	for _, r := range roots {
+		if claudeAccountLabel(home, r) == label {
+			count++
+		}
+	}
+	if count > 1 {
+		return shortenHome(filepath.Clean(root))
+	}
+	return label
+}
+
 // sessionMeta is what a session's row says under its title, after its
 // agent's icon, what tells sessions apart first, as the narrow panel cuts
 // its end: its agent, the config folder of Claude Code other than
-// ~/.claude, by the name after .claude-, and its folder when the view
-// lists every folder's.
+// ~/.claude that will resume it, by the name after .claude-, and its
+// folder when the view lists every folder's.
 func (a *app) sessionMeta(s agents.Session) string {
 	parts := []string{s.Harness.Name()}
-	if base := filepath.Base(s.Root); s.Root != "" && base != ".claude" {
-		parts = append(parts, cmp.Or(strings.TrimPrefix(base, ".claude-"), base))
+	if label := claudeAccountLabel(a.agentEnv().Home, a.sessionAccount(s)); label != "" {
+		parts = append(parts, label)
 	}
 	if (a.sessions.all == 1 || a.root == "") && s.Dir != "" {
 		parts = append(parts, filepath.Base(s.Dir))
@@ -1944,26 +2099,29 @@ func (a *app) copyTranscripts(paths []string) {
 //
 // One archived comes back to the list as it resumes.
 func (a *app) resumeSession(s agents.Session) {
+	a.resumeSessionWith(s, a.sessionAccount(s), false)
+}
+
+func (a *app) resumeSessionWith(s agents.Session, root string, remember bool) {
 	resumed := true
 	defer func() {
 		if resumed && a.settings.Unarchive([]settings.SessionRef{sessionRef(s)}) != nil {
 			a.archivedChanged()
 		}
 	}()
-	k := liveKey(s.Harness, s.ID)
-	if o, ok := a.sessions.open[k]; ok && a.showOpen(o, s.Key()) {
+	key := s.Key()
+	if o, ok := a.sessions.open[key]; ok && a.showOpen(o, key) {
 		return
 	}
-	if live, ok := a.sessions.running[k]; ok {
+	if live, ok := a.sessions.liveFor(s); ok {
 		if live.addr != "" {
 			a.showHCTerminal(live.addr, live.cwd, s.Harness)
 			return
 		}
 	}
-	key := s.Key()
 	for _, p := range a.projects() {
 		for _, t := range p.terms {
-			if t.resumed == key && a.showOpen(openTerm{p, t}, key) {
+			if s.MatchesKey(t.resumed) && a.showOpen(openTerm{p, t}, key) {
 				return
 			}
 		}
@@ -1978,7 +2136,22 @@ func (a *app) resumeSession(s agents.Session) {
 		resumed = false
 		return
 	}
-	cmd := a.agentEnv().ResumeCommand(s)
+	if s.Harness == agents.Claude && root != "" && filepath.Clean(root) != filepath.Clean(s.Root) {
+		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+			root = s.Root
+		}
+	}
+	if remember && s.Harness == agents.Claude {
+		save := ""
+		if root != "" && filepath.Clean(root) != filepath.Clean(s.Root) {
+			save = root
+		}
+		a.settings.SetSessionAccount(sessionRef(s), save)
+		for _, p := range a.projects() {
+			p.invalidate()
+		}
+	}
+	cmd := a.agentEnv().ResumeCommand(sessionWithAccount(s, root))
 	t.agent, t.resumed = s.Harness, key
 	t.sessionTitle, t.program = s.Label(), programOf(cmd)
 	a.terminalInColumn(t, true)

@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Sessions merges Claude Code accounts that share a projects folder, and remembers which account you resume each with.
 - An empty split column has a **Close** button in its corner, so you can remove it without focusing it first.
 - Clicking a code completion other than the last one in the list no longer crashes Mayoi.
 

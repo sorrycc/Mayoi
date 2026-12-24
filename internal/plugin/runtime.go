@@ -339,6 +339,19 @@ func (in *instance) stats() (cpu time.Duration, memory int64) {
 	return cpu, in.rt.Stats().LiveBytes
 }
 
+// notify posts a one-way notification to the plugin's dispatch with id 0,
+// without waiting for a reply.
+func (in *instance) notify(kind string, payload any) bool {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return false
+	}
+	return eventloop.Post(in.loop, func(rt *moejs.Runtime) error {
+		_, err := rt.CallFunction(in.dispatch, moejs.Undefined(), engine.IntValue(0), moejs.String(kind), moejs.String(string(data)))
+		return err
+	})
+}
+
 // request calls the plugin's dispatch with a kind and a payload, and
 // waits for its reply, the context, or the end of the plugin.
 func (in *instance) request(ctx context.Context, kind string, payload any) (json.RawMessage, error) {

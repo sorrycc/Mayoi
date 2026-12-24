@@ -196,6 +196,32 @@ declare module "mayoi" {
     on<K extends keyof EventMap>(name: K, fn: (e: EventMap[K]) => unknown): Disposable;
   };
 
+  export interface SpawnOptions {
+    cwd?: string;
+    env?: Record<string, string>;
+    unsetEnv?: string[];
+    /**
+     * Delivery mode for stdout and stderr. "lines" is the default and delivers
+     * newline-delimited lines; "chunks" delivers raw read chunks and may split
+     * multi-byte UTF-8 sequences.
+     */
+    mode?: "lines" | "chunks";
+    /** Relative path inside the plugin folder, copied to a temporary file and passed as the last argument. */
+    scriptAsset?: string;
+  }
+
+  export interface ChildProcess {
+    readonly id: string;
+    write(data: string): Promise<void>;
+    closeStdin(): Promise<void>;
+    /** Returns false if the platform or transport cannot deliver SIGINT. */
+    interrupt(): Promise<boolean>;
+    kill(): Promise<void>;
+    onStdout(fn: (chunk: string) => void): Disposable;
+    onStderr(fn: (chunk: string) => void): Disposable;
+    onExit(fn: (ev: { code: number; signal?: string; error?: string }) => void): Disposable;
+  }
+
   /** Programs, run on the folder's machine: here, or its SSH host. */
   export const process: {
     run(
@@ -203,6 +229,7 @@ declare module "mayoi" {
       args?: string[],
       opts?: { cwd?: string; input?: string; timeout?: number }
     ): Promise<{ code: number; stdout: string; stderr: string }>;
+    spawn(command: string, args?: string[], opts?: SpawnOptions): Promise<ChildProcess>;
   };
 
   export interface Diagnostic {

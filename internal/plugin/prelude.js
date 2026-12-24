@@ -39,6 +39,9 @@
   const viewShows = new Map();
   const webviewFns = new Map();
   const agentFns = new Map();
+  const procs = new Map(); // id -> process stream state
+  const earlyProcEvents = new Map(); // id -> raw process.event[] arriving before procs.set
+  const maxEarlyProcEvents = 4096;
   let handlerSeq = 0;
   const handlers = new Map(); // id -> fn
   const owned = new Map(); // owner -> [ids], dropped as the owner renders anew
@@ -68,6 +71,99 @@
     return v;
   }
   const disposable = (fn) => ({ dispose: fn });
+
+  function callSafe(label, fn, arg) {
+    try {
+      const r = fn(arg);
+      if (r && typeof r.catch === "function") r.catch((e) => log.error(label, e));
+    } catch (e) {
+      log.error(label, e);
+    }
+  }
+
+  const makeStream = (label) => ({ fns: new Set(), buf: [], scheduled: false, label });
+
+  function drainStream(s) {
+    if (s.buf.length === 0 || s.fns.size === 0) return;
+    const chunks = s.buf.splice(0, s.buf.length);
+    const fns = [...s.fns];
+    for (const chunk of chunks) {
+      for (const fn of fns) callSafe(s.label, fn, chunk);
+    }
+  }
+
+  function scheduleStreamFlush(s) {
+    if (s.scheduled) return;
+    s.scheduled = true;
+    Promise.resolve().then(() => {
+      s.scheduled = false;
+      drainStream(s);
+    });
+  }
+
+  function finishProcessEntry(id, entry) {
+    if (entry.cleanupTimer !== null) {
+      clearTimeout(entry.cleanupTimer);
+      entry.cleanupTimer = null;
+    }
+    if (procs.get(id) !== entry) return;
+    drainStream(entry.stdout);
+    drainStream(entry.stderr);
+    const ev = entry.exited;
+    const exitFns = [...entry.exit];
+    entry.stdout.fns.clear();
+    entry.stderr.fns.clear();
+    entry.exit.clear();
+    entry.stdout.buf.length = 0;
+    entry.stderr.buf.length = 0;
+    procs.delete(id);
+    for (const fn of exitFns) callSafe("process.onExit listener:", fn, ev);
+  }
+
+  function scheduleExitFlush(id, entry) {
+    if (entry.exitFlushScheduled) return;
+    entry.exitFlushScheduled = true;
+    Promise.resolve().then(() => {
+      entry.exitFlushScheduled = false;
+      finishProcessEntry(id, entry);
+    });
+  }
+
+  function handleProcessEvent(p) {
+    const id = String(p.id);
+    const entry = procs.get(id);
+    if (!entry) {
+      let early = earlyProcEvents.get(id);
+      if (!early) {
+        early = [];
+        earlyProcEvents.set(id, early);
+      }
+      if (early.length < maxEarlyProcEvents) early.push(p);
+      return;
+    }
+    if (p.event === "stdout" || p.event === "stderr") {
+      const s = entry[p.event];
+      if (s.fns.size > 0) {
+        drainStream(s);
+        for (const fn of [...s.fns]) callSafe(s.label, fn, p.data);
+      } else if (s.buf.length < maxEarlyProcEvents) {
+        s.buf.push(p.data);
+      }
+      return;
+    }
+    if (p.event !== "exit" || entry.exited !== null) return;
+    const ev = { code: p.code ?? 0 };
+    if (p.signal !== undefined && p.signal !== "") ev.signal = p.signal;
+    if (p.error !== undefined && p.error !== "") ev.error = p.error;
+    entry.exited = ev;
+    if (entry.exit.size > 0) {
+      finishProcessEntry(id, entry);
+      return;
+    }
+    entry.cleanupTimer = setTimeout(() => {
+      finishProcessEntry(id, entry);
+    }, 5000);
+  }
 
   // Documents and editors, as the host describes them.
   function doc(d) {
@@ -191,6 +287,51 @@
     process: {
       run: (command, args, opts) =>
         call("process.run", { command, args: args ?? [], cwd: opts?.cwd, input: opts?.input, timeout: opts?.timeout }),
+      async spawn(command, args, opts) {
+        const res = await call("process.spawn", {
+          command,
+          args: args ?? [],
+          cwd: opts?.cwd,
+          env: opts?.env,
+          unsetEnv: opts?.unsetEnv,
+          mode: opts?.mode ?? "lines",
+          scriptAsset: opts?.scriptAsset,
+        });
+        const id = String(res.id);
+        const entry = {
+          stdout: makeStream("process.onStdout listener:"),
+          stderr: makeStream("process.onStderr listener:"),
+          exit: new Set(),
+          exited: null,
+          exitFlushScheduled: false,
+          cleanupTimer: null,
+        };
+        procs.set(id, entry);
+        const early = earlyProcEvents.get(id);
+        if (early) {
+          earlyProcEvents.delete(id);
+          for (const ev of early) handleProcessEvent(ev);
+        }
+        const listenStream = (s, fn) => {
+          s.fns.add(fn);
+          if (s.buf.length > 0) scheduleStreamFlush(s);
+          return disposable(() => s.fns.delete(fn));
+        };
+        return {
+          id,
+          write: (data) => call("process.write", { id, data }),
+          closeStdin: () => call("process.closeStdin", { id }),
+          interrupt: () => call("process.interrupt", { id }),
+          kill: () => call("process.kill", { id }),
+          onStdout: (fn) => listenStream(entry.stdout, fn),
+          onStderr: (fn) => listenStream(entry.stderr, fn),
+          onExit: (fn) => {
+            entry.exit.add(fn);
+            if (entry.exited !== null) scheduleExitFlush(id, entry);
+            return disposable(() => entry.exit.delete(fn));
+          },
+        };
+      },
     },
     languages: {
       setCodeLenses: (ref, items, opts) => call("languages.setCodeLenses", { ref, items, version: opts?.version }),
@@ -326,6 +467,10 @@
         if (!Array.isArray(out)) throw new Error(`the sessions of agent ${p.id} are not an array`);
         return out;
       }
+      case "process.event": {
+        handleProcessEvent(p);
+        return null;
+      }
       case "call": {
         // An export of the entry module, as a user script's commands.
         const fn = globalThis.__mayoiExports?.[p.name];
@@ -340,7 +485,16 @@
     try {
       p = JSON.parse(payload);
     } catch (e) {
-      host.reply(id, false, String(e));
+      if (id !== 0) host.reply(id, false, String(e));
+      else log.error(kind, e);
+      return;
+    }
+    if (id === 0) {
+      if (kind === "process.event") {
+        handleProcessEvent(p);
+        return;
+      }
+      run(kind, p).catch((e) => log.error(kind, e));
       return;
     }
     run(kind, p).then(

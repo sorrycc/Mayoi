@@ -100,6 +100,10 @@ type pluginHost struct {
 	// last given to the Sessions view; main thread only.
 	agentsSig string
 
+	// procs are the long-lived streaming subprocesses plugins spawned, by id.
+	procs   map[string]*managedProcess
+	procSeq atomic.Uint64
+
 	// edIDs number the editors plugins were told of; main thread only.
 	edIDs  map[*editor]int
 	edNext int
@@ -199,7 +203,8 @@ func (m *mayoi) startPlugins(safe bool) {
 // newPluginHost makes the app's side of the plugins, without a registry.
 func newPluginHost(apps func() []*app, onMain func(func()), prefs func() *settings.Settings, menu func()) *pluginHost {
 	return &pluginHost{apps: apps, onMain: onMain, prefs: prefs, menu: menu, status: map[string]pluginStatus{},
-		views: map[string]*viewNode{}, diags: map[string]map[string][]diagnostic{}, edIDs: map[*editor]int{}}
+		views: map[string]*viewNode{}, diags: map[string]map[string][]diagnostic{},
+		procs: map[string]*managedProcess{}, edIDs: map[*editor]int{}}
 }
 
 // syncPrefs keeps a copy of the settings for the plugins' goroutines; on
@@ -408,6 +413,11 @@ func (h *pluginHost) Logged(p *plugin.Plugin, line plugin.LogLine) {
 			}
 		})
 	}
+}
+
+// Stopped implements plugin.Host.
+func (h *pluginHost) Stopped(p *plugin.Plugin, generation uint64) {
+	h.stopPluginProcesses(p, generation)
 }
 
 // redrawPrefs draws the settings window anew, if it is open; on the main

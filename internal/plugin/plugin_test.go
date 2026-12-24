@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -11,9 +13,16 @@ import (
 	"time"
 )
 
+type stoppedCall struct {
+	name string
+	gen  uint64
+}
+
 type fakeHost struct {
 	mu       sync.Mutex
 	calls    []string
+	stopped  []stoppedCall
+	onCall   func(p *Plugin, gen uint64, method string, args json.RawMessage) (any, error, bool)
 	settings map[string]json.RawMessage
 	logs     []LogLine
 }
@@ -21,7 +30,13 @@ type fakeHost struct {
 func (h *fakeHost) Call(p *Plugin, generation uint64, method string, args json.RawMessage) (any, error) {
 	h.mu.Lock()
 	h.calls = append(h.calls, method+" "+string(args))
+	onCall := h.onCall
 	h.mu.Unlock()
+	if onCall != nil {
+		if res, err, handled := onCall(p, generation, method, args); handled {
+			return res, err
+		}
+	}
 	switch method {
 	case "editor.active":
 		return map[string]any{"id": 1, "selections": []any{}, "document": map[string]any{"id": 7, "path": "/a.txt", "version": 3}}, nil
@@ -29,6 +44,16 @@ func (h *fakeHost) Call(p *Plugin, generation uint64, method string, args json.R
 		return "hello world", nil
 	}
 	return nil, nil
+}
+func (h *fakeHost) Stopped(p *Plugin, generation uint64) {
+	h.mu.Lock()
+	h.stopped = append(h.stopped, stoppedCall{name: p.Name, gen: generation})
+	h.mu.Unlock()
+}
+func (h *fakeHost) stoppedCalls() []stoppedCall {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.stopped)
 }
 func (h *fakeHost) Settings(name string) json.RawMessage { return h.settings[name] }
 func (h *fakeHost) MayoiSetting(key string) any          { return nil }
@@ -442,5 +467,236 @@ func TestInstalledTakesBundledPlace(t *testing.T) {
 	r.Load()
 	if p := r.Plugin("gopls"); p == nil || !p.Bundled {
 		t.Fatalf("safe mode does not run the bundled gopls: %+v", p)
+	}
+}
+
+func TestStoppedHookGenerations(t *testing.T) {
+	r, h, dirs := newRegistry(t)
+	writePlugin(t, dirs.Plugins, "worker", map[string]string{
+		"plugin.json": `{"name": "worker", "main": "main.js", "contributes": {"commands": [{"id": "worker.ping", "title": "Ping"}]}}`,
+		"main.js":     `import { commands } from "mayoi"; commands.register("worker.ping", () => 1);`,
+	})
+	r.Load()
+	p := r.Plugin("worker")
+
+	// Disable via Toggled
+	if _, err := r.Run("worker.ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	gen1 := p.Generation()
+	h.settings["worker"] = json.RawMessage(`{"enabled": false}`)
+	r.Toggled("worker")
+	if got := h.stoppedCalls(); len(got) != 1 || got[0] != (stoppedCall{name: "worker", gen: gen1}) {
+		t.Fatalf("after disable: stopped = %+v, want [{worker %d}]", got, gen1)
+	}
+	if p.Generation() <= gen1 {
+		t.Fatalf("generation did not increment after disable: %d <= %d", p.Generation(), gen1)
+	}
+
+	// Reload
+	delete(h.settings, "worker")
+	if _, err := r.Run("worker.ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	gen2 := p.Generation()
+	if gen2 <= gen1 {
+		t.Fatalf("gen2 %d <= gen1 %d", gen2, gen1)
+	}
+	r.Reload("worker")
+	if got := h.stoppedCalls(); len(got) != 2 || got[1] != (stoppedCall{name: "worker", gen: gen2}) {
+		t.Fatalf("after reload: stopped = %+v, want index 1 = {worker %d}", got, gen2)
+	}
+
+	// Close
+	p = r.Plugin("worker")
+	if _, err := r.Run("worker.ping", nil); err != nil {
+		t.Fatal(err)
+	}
+	gen3 := p.Generation()
+	r.Close()
+	if got := h.stoppedCalls(); len(got) != 3 || got[2] != (stoppedCall{name: "worker", gen: gen3}) {
+		t.Fatalf("after close: stopped = %+v, want index 2 = {worker %d}", got, gen3)
+	}
+}
+
+func TestStoppedHookOnFailedActivate(t *testing.T) {
+	r, h, dirs := newRegistry(t)
+	writePlugin(t, dirs.Plugins, "fail-init", map[string]string{
+		"plugin.json": `{"name": "fail-init", "main": "main.js", "contributes": {"commands": [{"id": "fail-init.ping", "title": "Ping"}]}}`,
+		"main.js":     `export function activate() { throw new Error("boom"); }`,
+	})
+	r.Load()
+	if _, err := r.Run("fail-init.ping", nil); err == nil {
+		t.Fatal("expected activate error")
+	}
+	got := h.stoppedCalls()
+	if len(got) != 1 || got[0].name != "fail-init" || got[0].gen == 0 {
+		t.Fatalf("after failed activate: stopped = %+v, want one call for fail-init with gen > 0", got)
+	}
+}
+
+func TestNotifyOrderingAndStaleGeneration(t *testing.T) {
+	r, h, dirs := newRegistry(t)
+	var spawnArgs json.RawMessage
+	h.onCall = func(p *Plugin, gen uint64, method string, args json.RawMessage) (any, error, bool) {
+		if method == "process.spawn" {
+			spawnArgs = slices.Clone(args)
+			return map[string]any{"id": "proc-1"}, nil, true
+		}
+		return nil, nil, false
+	}
+	writePlugin(t, dirs.Plugins, "proc", map[string]string{
+		"plugin.json": `{"name": "proc", "main": "main.js", "contributes": {"commands": [
+			{"id": "proc.start", "title": "Start"},
+			{"id": "proc.get", "title": "Get"}
+		]}}`,
+		"main.js": `import { commands, process } from "mayoi";
+const out = [];
+const errOut = [];
+const dropped = [];
+const exits = [];
+commands.register("proc.start", async () => {
+  const cp = await process.spawn("python3", ["-u"], {
+    cwd: "/tmp",
+    env: { FOO: "bar" },
+    unsetEnv: ["BAZ"],
+    mode: "lines",
+    scriptAsset: "bridge.py",
+  });
+  cp.onStdout((s) => out.push(s));
+  const sub = cp.onStdout((s) => dropped.push(s));
+  sub.dispose();
+  cp.onStderr((s) => errOut.push(s));
+  cp.onExit((ev) => exits.push(ev));
+  return cp.id;
+});
+commands.register("proc.get", () => ({ out, errOut, dropped, exits }));`,
+	})
+	r.Load()
+	idRaw, err := r.Run("proc.start", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(idRaw) != `"proc-1"` {
+		t.Fatalf("spawn id = %s", idRaw)
+	}
+	var gotSpawn struct {
+		Command     string
+		Args        []string
+		Cwd         string
+		Env         map[string]string
+		UnsetEnv    []string
+		Mode        string
+		ScriptAsset string
+	}
+	if err := json.Unmarshal(spawnArgs, &gotSpawn); err != nil {
+		t.Fatal(err)
+	}
+	if gotSpawn.Command != "python3" || gotSpawn.Cwd != "/tmp" || gotSpawn.Env["FOO"] != "bar" ||
+		!slices.Equal(gotSpawn.UnsetEnv, []string{"BAZ"}) || gotSpawn.Mode != "lines" || gotSpawn.ScriptAsset != "bridge.py" {
+		t.Fatalf("spawn args = %+v", gotSpawn)
+	}
+
+	p := r.Plugin("proc")
+	gen := p.Generation()
+	// Stale and future generations must be dropped.
+	if p.Notify(gen-1, "process.event", map[string]any{"id": "proc-1", "event": "stdout", "data": "stale"}) {
+		t.Fatal("stale generation notify succeeded")
+	}
+	if p.Notify(gen+10, "process.event", map[string]any{"id": "proc-1", "event": "stdout", "data": "future"}) {
+		t.Fatal("future generation notify succeeded")
+	}
+	// FIFO stdout + stderr + exit + post-exit ignored.
+	wantOut := make([]string, 30)
+	for i := range wantOut {
+		wantOut[i] = string(rune('a'+(i%26))) + "-" + strconv.Itoa(i)
+		if !p.Notify(gen, "process.event", map[string]any{"id": "proc-1", "event": "stdout", "data": wantOut[i]}) {
+			t.Fatalf("notify %d failed", i)
+		}
+	}
+	p.Notify(gen, "process.event", map[string]any{"id": "proc-1", "event": "stderr", "data": "warn"})
+	p.Notify(gen, "process.event", map[string]any{"id": "proc-1", "event": "exit", "code": 0, "signal": "SIGTERM"})
+	p.Notify(gen, "process.event", map[string]any{"id": "proc-1", "event": "stdout", "data": "after-exit"})
+	p.Notify(gen, "process.event", map[string]any{"id": "proc-1", "event": "exit", "code": 1})
+
+	res, err := r.Run("proc.get", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state struct {
+		Out     []string
+		ErrOut  []string
+		Dropped []string
+		Exits   []struct {
+			Code   int
+			Signal string
+		}
+	}
+	if err := json.Unmarshal(res, &state); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(state.Out, wantOut) {
+		t.Fatalf("out = %v, want %v", state.Out, wantOut)
+	}
+	if !slices.Equal(state.ErrOut, []string{"warn"}) {
+		t.Fatalf("errOut = %v", state.ErrOut)
+	}
+	if len(state.Dropped) != 0 {
+		t.Fatalf("disposed listener received %v", state.Dropped)
+	}
+	if len(state.Exits) != 1 || state.Exits[0].Code != 0 || state.Exits[0].Signal != "SIGTERM" {
+		t.Fatalf("exits = %+v", state.Exits)
+	}
+}
+
+func TestProcessSpawnBuffersEarlyEvents(t *testing.T) {
+	r, h, dirs := newRegistry(t)
+	h.onCall = func(p *Plugin, gen uint64, method string, args json.RawMessage) (any, error, bool) {
+		if method == "process.spawn" {
+			// Emit stdout, stderr, and exit BEFORE process.spawn returns {id}
+			// to simulate a fast-exiting command racing JS listener setup.
+			p.Notify(gen, "process.event", map[string]any{"id": "proc-early", "event": "stdout", "data": "line-1\n"})
+			p.Notify(gen, "process.event", map[string]any{"id": "proc-early", "event": "stderr", "data": "err-1\n"})
+			p.Notify(gen, "process.event", map[string]any{"id": "proc-early", "event": "exit", "code": 0})
+			return map[string]any{"id": "proc-early"}, nil, true
+		}
+		return nil, nil, false
+	}
+	writePlugin(t, dirs.Plugins, "earlyproc", map[string]string{
+		"plugin.json": `{"name": "earlyproc", "main": "main.js", "contributes": {"commands": [
+			{"id": "earlyproc.run", "title": "Run"}
+		]}}`,
+		"main.js": `import { commands, process } from "mayoi";
+commands.register("earlyproc.run", async () => {
+  const events = [];
+  const cp = await process.spawn("python3", ["-c", "pass"]);
+  return await new Promise((resolve) => {
+    cp.onExit((ev) => {
+      events.push({ kind: "exit", code: ev.code });
+      resolve(events);
+    });
+    cp.onStderr((s) => events.push({ kind: "stderr", data: s }));
+    cp.onStdout((s) => events.push({ kind: "stdout", data: s }));
+  });
+});`,
+	})
+	r.Load()
+	res, err := r.Run("earlyproc.run", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []struct {
+		Kind string
+		Data string
+		Code int
+	}
+	if err := json.Unmarshal(res, &events); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 3 ||
+		events[0].Kind != "stdout" || events[0].Data != "line-1\n" ||
+		events[1].Kind != "stderr" || events[1].Data != "err-1\n" ||
+		events[2].Kind != "exit" || events[2].Code != 0 {
+		t.Fatalf("events = %+v, want stdout, stderr, exit(0) in order", events)
 	}
 }

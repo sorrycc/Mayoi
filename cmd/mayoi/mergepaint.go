@@ -846,11 +846,11 @@ func (v *mergeView) paneLineCount(k int) int {
 	return len(v.paneLines(k))
 }
 
-// widestOf returns the longest line of lines, in columns.
+// widestOf returns the longest line of lines, in display columns.
 func widestOf(lines []string) int {
 	widest := 0
 	for _, l := range lines {
-		if n := columns(clipLine(l)); n > widest {
+		if n := displayColumns(clipLine(l)); n > widest {
 			widest = n
 		}
 	}

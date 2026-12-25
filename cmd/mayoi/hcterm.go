@@ -63,6 +63,7 @@ func setHCConfig(p settings.Prefs) {
 var hcRun = func(args ...string) ([]byte, error) {
 	var stderr bytes.Buffer
 	cmd := exec.Command(cmp.Or(hcPath(), "hc"), args...)
+	remote.HideWindow(cmd)
 	if env := hcEnv(); len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}

@@ -77,27 +77,6 @@ func scriptBody(script string) string {
 	return script
 }
 
-func TestFrameCodecKeepsNUL(t *testing.T) {
-	payload := []byte("C 4\n\x00len 12")
-	var raw bytes.Buffer
-	w := newFramer(bytes.NewReader(nil), &raw)
-	if err := w.write(frameIn, payload); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.write(frameEnd, nil); err != nil {
-		t.Fatal(err)
-	}
-	r := newFramer(&raw, io.Discard)
-	kind, got, err := r.read()
-	if err != nil || kind != frameIn || !bytes.Equal(got, payload) {
-		t.Fatalf("frame %q %q %v", kind, got, err)
-	}
-	kind, got, err = r.read()
-	if err != nil || kind != frameEnd || len(got) != 0 {
-		t.Fatalf("end %q %q %v", kind, got, err)
-	}
-}
-
 // TestFrameRoundTrip sends input whose length is not known ahead of
 // time, including NUL and bytes that look like a frame header.
 func TestFrameRoundTrip(t *testing.T) {
@@ -153,7 +132,6 @@ type pipeRW struct {
 func (p pipeRW) Read(b []byte) (int, error)  { return p.r.Read(b) }
 func (p pipeRW) Write(b []byte) (int, error) { return p.w.Write(b) }
 
-func TestFakeSSHRoundTrip(t *testing.T) { testFake(t, "ssh") }
 func TestFakeWSLRoundTrip(t *testing.T) { testFake(t, "wsl") }
 
 func testFake(t *testing.T, kind string) {

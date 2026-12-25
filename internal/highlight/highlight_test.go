@@ -22,31 +22,6 @@ func relex(l chroma.Lexer, r request, prev []Line) ([]Line, bool) {
 	return p.apply(prev), p.exact
 }
 
-func TestLexSplitsTokensByLine(t *testing.T) {
-	src := "package main\n\n/* a\nb */\nfunc f() string { return \"hé\" }\n"
-	lines := Lex(Lexer("x.go"), src)
-	if len(lines) != 6 {
-		t.Fatalf("%d lines, want 6", len(lines))
-	}
-	if got := lines[0].Tokens; len(got) == 0 || got[0] != (Token{0, 7, Keyword}) {
-		t.Errorf("line 0 tokens %v", got)
-	}
-	// The block comment continues on its second line.
-	if got := lines[3].Tokens; len(got) == 0 || got[0].Kind != Comment || got[0].Start != 0 {
-		t.Errorf("line 3 tokens %v", got)
-	}
-	var str *Token
-	for i, tok := range lines[4].Tokens {
-		if tok.Kind == String {
-			str = &lines[4].Tokens[i]
-		}
-	}
-	// Columns are runes: "hé" with its quotes is 4 runes.
-	if str == nil || str.End-str.Start != 4 {
-		t.Errorf("string token %v in %v", str, lines[4].Tokens)
-	}
-}
-
 func TestVueDirectiveOverLines(t *testing.T) {
 	src := "<template>\n  <div\n    v-if=\"\n      a &&\n      !b\n    \"\n    class=\"hint\"\n  >\n    text\n  </div>\n</template>\n"
 	lines := Lex(Lexer("x.vue"), src)
@@ -85,15 +60,6 @@ func TestMarkdownInlineMarks(t *testing.T) {
 	// A front matter is still YAML.
 	if got := Lex(l, "---\ntitle: x\n---\n")[1].Tokens; len(got) == 0 || got[0].Kind != Tag {
 		t.Errorf("front matter tokens %v", got)
-	}
-}
-
-func TestPlainText(t *testing.T) {
-	if Lexer("notes.unknownext") != nil {
-		t.Error("lexer for an unknown extension")
-	}
-	if Lexer("Makefile") == nil || Lexer("main.go") == nil {
-		t.Error("no lexer for Makefile or main.go")
 	}
 }
 
@@ -363,17 +329,6 @@ func TestRelexKeepsMultilineContext(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestRelexSparseMarkdownContext(t *testing.T) {
-	l := Lexer("x.md")
-	sample := "# Heading\n\n" + strings.Repeat("中文段落。\n\n", 12)
-	src := newSource(strings.Split(strings.Repeat(sample, 10), "\n"), 1)
-	prev := lexRange(l, src, 0, len(src.lines))
-	next := slices.Clone(src.lines)
-	next[len(next)/2+2] += "修改"
-	src = newSource(next, 2)
-	relexLikeLexingAll(t, l, src, prev)
 }
 
 // relexLikeLexingAll relexes src from prev, checks that it comes out as

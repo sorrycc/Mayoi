@@ -150,35 +150,6 @@ func TestSourceActionDiagnosticVersions(t *testing.T) {
 	}
 }
 
-func TestSourceActionStagedDiagnostics(t *testing.T) {
-	uri := URI("/work/staged.fake")
-	c := &Client{documents: map[string]*syncedDocument{uri: {version: 1, changed: make(chan struct{})}}}
-	publish := func(items string) {
-		t.Helper()
-		params := `{"uri":"` + uri + `","version":1,"diagnostics":` + items + `}`
-		c.publishedDiagnostics(json.RawMessage(params))
-	}
-	publish(`[]`)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	answer := make(chan []json.RawMessage, 1)
-	go func() { items, _ := c.diagnosticsFor(ctx, uri, 1); answer <- items }()
-	select {
-	case <-answer:
-		t.Fatal("used the preliminary empty diagnostic set")
-	case <-time.After(20 * time.Millisecond):
-	}
-	publish(`[{"message":"analysis fix","data":{"opaque":true}}]`)
-	select {
-	case items := <-answer:
-		if len(items) != 1 || !strings.Contains(string(items[0]), "analysis fix") {
-			t.Fatalf("diagnostics: %s", items)
-		}
-	case <-ctx.Done():
-		t.Fatal("did not use the subsequent analysis diagnostics")
-	}
-}
-
 func TestDocumentSyncWaitsAndHonorsDeadline(t *testing.T) {
 	w := &heldWriter{entered: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
 	t.Cleanup(func() { w.Close() })

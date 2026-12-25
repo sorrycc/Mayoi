@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mayoi/internal/agents"
+	"mayoi/internal/settings"
 	"mayoi/locales"
 )
 
@@ -1201,4 +1202,290 @@ func TestSessionsReturningRowResumes(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestSessionsSharedAccountSelectionAndFallback(t *testing.T) {
+	skipOnWindows(t, "the sessions' folders are POSIX paths")
+	hs := newHarness(t, true)
+	a, tt := hs.a, hs.tt
+	a.settings = settings.Load(filepath.Join(t.TempDir(), "settings.json"))
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	claude := filepath.Join(home, ".claude")
+	guan := filepath.Join(home, ".claude-guanlebao")
+	jiale := filepath.Join(home, ".claude-jiale")
+	solo := filepath.Join(home, ".claude-solo")
+
+	writeFile := func(p, content string) {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(filepath.Join(claude, "projects/p-shared/shared1.jsonl"),
+		`{"type":"user","message":{"content":"fix shared"},"cwd":"`+filepath.ToSlash(hs.root)+`"}`+"\n")
+	for _, r := range []string{guan, jiale} {
+		if err := os.MkdirAll(r, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(claude, "projects"), filepath.Join(r, "projects")); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+	}
+	soloFile := filepath.Join(solo, "projects/p-solo/solo1.jsonl")
+	writeFile(soloFile, `{"type":"user","message":{"content":"fix solo"},"cwd":"`+filepath.ToSlash(hs.root)+`"}`+"\n")
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(soloFile, old, old)
+
+	a.showSessions()
+	hs.settle()
+	rows := a.sessionRows()
+	if got := sessionIDs(rows); got != "shared1 solo1" {
+		t.Fatalf("rows = %q, want 'shared1 solo1'", got)
+	}
+	shared, soloSes := rows[0], rows[1]
+	if a.sessionMeta(shared) != "Claude Code" {
+		t.Errorf("default shared meta = %q, want 'Claude Code'", a.sessionMeta(shared))
+	}
+	if a.sessionMeta(soloSes) != "Claude Code · solo" {
+		t.Errorf("solo meta = %q, want 'Claude Code · solo'", a.sessionMeta(soloSes))
+	}
+	if cmd := a.resumeCommand(shared); cmd != "claude --resume shared1" {
+		t.Errorf("default resume command = %q", cmd)
+	}
+	// Context menu shows account submenu only when more than one account shares projects.
+	if err := tt.RightClick("fix solo"); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(tt.Menu(), locales.SessionsResumeWithAccount()) {
+		t.Errorf("solo session should not show account submenu: %q", tt.Menu())
+	}
+	tt.Key(0, ui.KeyEscape)
+	hs.settle()
+	if err := tt.RightClick("fix shared"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(tt.Menu(), locales.SessionsResumeWithAccount()) {
+		t.Errorf("shared session missing account submenu: %q", tt.Menu())
+	}
+	tt.Key(0, ui.KeyEscape)
+	hs.settle()
+
+	// Remember non-default account: meta, copy command, and persisted state update without changing Key.
+	keyBefore := shared.Key()
+	a.settings.SetSessionAccount(sessionRef(shared), jiale)
+	hs.settle()
+	if shared.Key() != keyBefore {
+		t.Fatalf("session key changed from %q to %q", keyBefore, shared.Key())
+	}
+	if got := a.sessionMeta(shared); got != "Claude Code · jiale" {
+		t.Errorf("remembered meta = %q, want 'Claude Code · jiale'", got)
+	}
+	if !tt.HasText("Claude Code · jiale") {
+		t.Errorf("row did not refresh inline account label: %q", tt.Texts())
+	}
+	wantCmd := "CLAUDE_CONFIG_DIR=" + jiale + " claude --resume shared1"
+	if got := a.resumeCommand(shared); got != wantCmd {
+		t.Errorf("remembered resume command = %q, want %q", got, wantCmd)
+	}
+	// Context menu Copy Resume Command uses the selected account.
+	if err := tt.RightClick("fix shared"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem(locales.SessionsCopyCommand()); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+	if got := a.services.ReadClipboard(); got != wantCmd {
+		t.Errorf("copied command = %q, want %q", got, wantCmd)
+	}
+
+	// Unsharing jiale's projects folder falls back to default after rescan.
+	if err := os.Remove(filepath.Join(jiale, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(jiale, "projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.readSessionsNow()
+	hs.settle()
+	shared = a.sessionRows()[0]
+	if got := a.sessionAccount(shared); got != claude {
+		t.Errorf("after unsharing, account = %q, want %q", got, claude)
+	}
+	if got := a.sessionMeta(shared); got != "Claude Code" {
+		t.Errorf("after unsharing, meta = %q, want 'Claude Code'", got)
+	}
+
+	// Deleting a remembered account folder falls back immediately.
+	a.settings.SetSessionAccount(sessionRef(shared), guan)
+	if got := a.sessionAccount(shared); got != guan {
+		t.Fatalf("before delete, account = %q, want %q", got, guan)
+	}
+	if err := os.RemoveAll(guan); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.sessionAccount(shared); got != claude {
+		t.Errorf("after delete, account = %q, want %q", got, claude)
+	}
+}
+
+func TestSessionsOldResumedKeyMatchesMergedNotIndependent(t *testing.T) {
+	skipOnWindows(t, "the sessions' folders are POSIX paths")
+	hs := newHarness(t, true)
+	a := hs.a
+	a.settings = settings.Load(filepath.Join(t.TempDir(), "settings.json"))
+
+	home := t.TempDir()
+	claude := filepath.Join(home, ".claude")
+	jiale := filepath.Join(home, ".claude-jiale")
+	guan := filepath.Join(home, ".claude-guanlebao")
+	work := filepath.Join(home, ".claude-work")
+	for _, r := range []string{claude, jiale, guan, work} {
+		if err := os.MkdirAll(r, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	now := time.Now()
+	merged := agents.Session{
+		Harness: agents.Claude,
+		Root:    claude,
+		Roots:   []string{claude, guan, jiale},
+		ID:      "same",
+		Title:   "merged session",
+		Dir:     hs.root,
+		Updated: now,
+	}
+	indep := agents.Session{
+		Harness: agents.Claude,
+		Root:    work,
+		Roots:   []string{work},
+		ID:      "same",
+		Title:   "work session",
+		Dir:     hs.root,
+		Updated: now.Add(-time.Minute),
+	}
+	a.sessions.sessions = []agents.Session{merged, indep}
+
+	// Old tab saved under ~/.claude-jiale matches the merged row, not the independent one.
+	oldKey := (agents.Session{Harness: agents.Claude, Root: jiale, ID: "same"}).Key()
+	term := hcSession(t, a, "t-old")
+	term.resumed = oldKey
+	a.placeLive(now)
+
+	if o := a.sessions.open[merged.Key()]; o.t != term {
+		t.Fatalf("merged open = %+v, want old tab", o)
+	}
+	if o := a.sessions.open[indep.Key()]; o.t != nil {
+		t.Fatalf("independent open = %+v, want none", o)
+	}
+
+	// Resuming the already-open merged session with another account jumps to the tab
+	// without opening a duplicate terminal or updating the remembered account.
+	n := len(a.terms)
+	a.resumeSessionWith(merged, guan, true)
+	if len(a.terms) != n || term.tab == nil || a.column().tab() != term.tab {
+		t.Fatalf("resumed open merged session: %d terms, tab %v; want existing tab shown", len(a.terms), term.tab)
+	}
+	if saved := a.settings.SessionAccount(sessionRef(merged)); saved != "" {
+		t.Errorf("resuming already-open session updated saved account to %q", saved)
+	}
+
+	// Running hcAgent attributed to jiale matches merged, not indep.
+	hc := hcAgent{addr: "t-hc", cwd: hs.root, harness: agents.Claude, root: jiale, state: terminal.StatusWorking}
+	if !sessionMatchesLive(merged, hc) || sessionMatchesLive(indep, hc) {
+		t.Errorf("sessionMatchesLive mismatch: merged=%v indep=%v", sessionMatchesLive(merged, hc), sessionMatchesLive(indep, hc))
+	}
+
+	// Both merged and indep running simultaneously in local terminals keep their own live state.
+	tMerged := &session{dir: hs.root, resumed: oldKey}
+	tMerged.status.Records = []terminal.StatusRecord{{State: terminal.StatusWorking, App: "claude-code", Progress: -1}}
+	tIndep := &session{dir: hs.root, resumed: indep.Key()}
+	tIndep.status.Records = []terminal.StatusRecord{{State: terminal.StatusBlocked, App: "claude-code", Progress: -1}}
+	a.terms = append(a.terms, tMerged, tIndep)
+	a.placeLive(now)
+	if live, ok := a.sessions.liveFor(merged); !ok || live.term != tMerged {
+		t.Errorf("liveFor(merged) = (%+v, %v), want tMerged", live, ok)
+	}
+	if live, ok := a.sessions.liveFor(indep); !ok || live.term != tIndep {
+		t.Errorf("liveFor(indep) = (%+v, %v), want tIndep", live, ok)
+	}
+
+	// Non-home custom config folder named .claude still shows its label in row metadata.
+	t.Setenv("HOME", home)
+	custom := filepath.Join(t.TempDir(), "client", ".claude")
+	if err := os.MkdirAll(custom, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withCustom := agents.Session{Harness: agents.Claude, Root: claude, Roots: []string{claude, custom}, ID: "c-custom"}
+	a.settings.SetSessionAccount(sessionRef(withCustom), custom)
+	if got := a.sessionMeta(withCustom); got != "Claude Code · "+custom {
+		t.Errorf("custom .claude meta = %q, want %q", got, "Claude Code · "+custom)
+	}
+}
+
+func TestSessionsResumeWithAccountRemembersAndResets(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a shell")
+	}
+	skipOnWindows(t, "the sessions' folders are POSIX paths")
+	hs := newHarness(t, true)
+	a := hs.a
+	a.settings = settings.Load(filepath.Join(t.TempDir(), "settings.json"))
+
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	claude := filepath.Join(home, ".claude")
+	jiale := filepath.Join(home, ".claude-jiale")
+	for _, r := range []string{claude, jiale} {
+		if err := os.MkdirAll(r, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ses := agents.Session{
+		Harness: agents.Claude,
+		Root:    claude,
+		Roots:   []string{claude, jiale},
+		ID:      "c-rem",
+		Title:   "remember account",
+		Dir:     hs.root,
+		Updated: time.Now(),
+	}
+	a.resumeSessionWith(ses, jiale, true)
+	hs.settle()
+	tab := a.column().tab()
+	if tab == nil || tab.term == nil {
+		t.Fatal("expected a terminal tab")
+	}
+	if tab.term.resumed != ses.Key() {
+		t.Errorf("t.resumed = %q, want canonical key %q", tab.term.resumed, ses.Key())
+	}
+	if got := a.settings.SessionAccount(sessionRef(ses)); got != jiale {
+		t.Errorf("saved account = %q, want %q", got, jiale)
+	}
+	// Close the terminal, then resume back with the default account: record is cleared.
+	a.closeTerminals()
+	a.sessions.open = nil
+	a.resumeSessionWith(ses, claude, true)
+	hs.settle()
+	if got := a.settings.SessionAccount(sessionRef(ses)); got != "" {
+		t.Errorf("after resuming with default, saved account = %q, want empty", got)
+	}
+	// Passing a deleted account folder falls back to default and does not save the dead path.
+	a.closeTerminals()
+	a.sessions.open = nil
+	if err := os.RemoveAll(jiale); err != nil {
+		t.Fatal(err)
+	}
+	a.resumeSessionWith(ses, jiale, true)
+	hs.settle()
+	if got := a.settings.SessionAccount(sessionRef(ses)); got != "" {
+		t.Errorf("resuming with deleted account saved %q, want empty", got)
+	}
+	a.closeTerminals()
 }

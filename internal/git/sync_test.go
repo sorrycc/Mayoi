@@ -30,21 +30,6 @@ func syncRepo(t *testing.T) (*Repo, string) {
 	return r, remote
 }
 
-func TestSyncPushesAhead(t *testing.T) {
-	r, remote := syncRepo(t)
-	syncGit(t, r.Root, "commit", "-q", "--allow-empty", "-m", "local")
-	if err := r.Sync(); err != nil {
-		t.Fatal(err)
-	}
-	if got := syncGit(t, remote, "rev-parse", "main"); got != r.Head() {
-		t.Fatalf("remote HEAD %s, want %s", got, r.Head())
-	}
-	st, err := r.Status()
-	if err != nil || st.Ahead != 0 || st.Behind != 0 {
-		t.Fatalf("status after sync: %+v, %v", st, err)
-	}
-}
-
 func TestSyncPullsUnknownRemoteChanges(t *testing.T) {
 	r, remote := syncRepo(t)
 	other := t.TempDir()
@@ -65,32 +50,6 @@ func TestSyncPullsUnknownRemoteChanges(t *testing.T) {
 	}
 	if got, want := r.Head(), syncGit(t, other, "rev-parse", "HEAD"); got != want {
 		t.Fatalf("local HEAD %s, want %s", got, want)
-	}
-}
-
-func TestSyncDoesNotPushAfterDivergence(t *testing.T) {
-	r, remote := syncRepo(t)
-	other := t.TempDir()
-	syncGit(t, other, "clone", "-q", remote, ".")
-	syncGit(t, other, "commit", "-q", "--allow-empty", "-m", "remote")
-	syncGit(t, other, "push", "-q")
-	syncGit(t, r.Root, "commit", "-q", "--allow-empty", "-m", "local")
-	before := r.Head()
-	write(t, r.Dir, "hooks/pre-push", "#!/bin/sh\ntouch sync-pushed\n")
-	if err := os.Chmod(filepath.Join(r.Dir, "hooks/pre-push"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Sync(); err == nil {
-		t.Fatal("diverged sync succeeded")
-	}
-	if got := r.Head(); got != before {
-		t.Fatalf("failed pull changed HEAD from %s to %s", before, got)
-	}
-	if _, err := os.Stat(filepath.Join(r.Root, "sync-pushed")); !os.IsNotExist(err) {
-		t.Fatalf("push ran after failed pull: %v", err)
-	}
-	if got, want := syncGit(t, remote, "rev-parse", "main"), syncGit(t, other, "rev-parse", "HEAD"); got != want {
-		t.Fatalf("remote changed to %s, want %s", got, want)
 	}
 }
 

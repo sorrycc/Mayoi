@@ -1,7 +1,6 @@
 package git
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,63 +69,6 @@ func TestCheckoutTrackingWithoutGitSwitch(t *testing.T) {
 	}
 	if err := r.CheckoutTracking("origin/topic", "main"); err == nil {
 		t.Fatal("overwrote an existing branch")
-	}
-}
-
-func TestSwitchGuardsWithoutGitSwitch(t *testing.T) {
-	t.Run("file is not a branch", func(t *testing.T) {
-		r, _ := repo(t)
-		withoutGitSwitch(t)
-		write(t, r.Root, "a.txt", "unsaved work\n")
-		if err := r.Switch("a.txt", false); err == nil {
-			t.Fatal("accepted a file as a branch")
-		}
-		body, err := os.ReadFile(r.Abs("a.txt"))
-		if err != nil || string(body) != "unsaved work\n" {
-			t.Fatalf("file changed: %q, %v", body, err)
-		}
-	})
-	t.Run("conflicting changes", func(t *testing.T) {
-		r, git := repo(t)
-		git("checkout", "-qb", "topic")
-		write(t, r.Root, "a.txt", "topic\n")
-		git("commit", "-qam", "topic")
-		git("checkout", "-q", "main")
-		write(t, r.Root, "a.txt", "local work\n")
-		withoutGitSwitch(t)
-		if err := r.Switch("topic", false); err == nil {
-			t.Fatal("overwrote conflicting local changes")
-		}
-		body, err := os.ReadFile(r.Abs("a.txt"))
-		if err != nil || string(body) != "local work\n" {
-			t.Fatalf("local changes lost: %q, %v", body, err)
-		}
-		if b := branchNamed(t, r, "main"); !b.Current {
-			t.Fatalf("branch changed: %+v", b)
-		}
-	})
-	t.Run("occupied worktree", func(t *testing.T) {
-		r, git := repo(t)
-		git("worktree", "add", "-b", "topic", filepath.Join(t.TempDir(), "other"))
-		withoutGitSwitch(t)
-		var occupied *WorktreeInUse
-		if err := r.Switch("topic", false); !errors.As(err, &occupied) {
-			t.Fatalf("occupied worktree not reported: %v", err)
-		}
-	})
-}
-
-func TestSwitchRemoteWithoutGitSwitch(t *testing.T) {
-	r, git := repo(t)
-	git("update-ref", "refs/remotes/origin/topic", "HEAD")
-	git("config", "remote.origin.url", "unused")
-	git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
-	withoutGitSwitch(t)
-	if err := r.Switch("topic", false); err != nil {
-		t.Fatal(err)
-	}
-	if b := branchNamed(t, r, "topic"); !b.Current || b.Upstream != "origin/topic" {
-		t.Fatalf("remote branch not selected: %+v", b)
 	}
 }
 

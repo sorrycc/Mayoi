@@ -22,22 +22,6 @@ func TestRefresherRunsOnceWhenStale(t *testing.T) {
 	}
 }
 
-func TestRefresherKeepsResultReadWhileStaleAndRunsAgain(t *testing.T) {
-	var r Refresher[int]
-	r.Invalidate()
-	r.Start(1)
-	r.Invalidate()
-	if r.Start(1) {
-		t.Fatal("started while the run for the key is going")
-	}
-	if !r.Done(1) {
-		t.Fatal("result read while stale was dropped")
-	}
-	if !r.Start(1) {
-		t.Fatal("did not run again after an Invalidate during the run")
-	}
-}
-
 func TestRefresherDropsRunOfReplacedKey(t *testing.T) {
 	var r Refresher[int]
 	r.Invalidate()

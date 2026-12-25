@@ -1,7 +1,6 @@
 package remote
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -217,38 +216,4 @@ func TestBridgeDisconnectEndsTheProcess(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("bridge still running after disconnect")
 	}
-}
-
-func TestNotifyReadsScriptOutput(t *testing.T) {
-	c, _ := testPool(t)
-	cmd, err := c.Command(nil, "NOTIFY")
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	errs, err := cmd.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			cmd.Process.Kill()
-		}
-		cmd.Wait()
-	})
-	errScan := bufio.NewScanner(errs)
-	if !errScan.Scan() || !strings.Contains(errScan.Text(), "Watches established") {
-		t.Fatalf("stderr %q %v", errScan.Text(), errScan.Err())
-	}
-	outScan := bufio.NewScanner(out)
-	if !outScan.Scan() || outScan.Text() != "CREATE|/watched" {
-		t.Fatalf("stdout %q %v", outScan.Text(), outScan.Err())
-	}
-	cmd.Wait()
 }

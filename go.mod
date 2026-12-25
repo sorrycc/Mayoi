@@ -32,4 +32,4 @@ require (
 	honnef.co/go/tools v0.8.2 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/sorrycc/mygo v0.4.9-0.20261129130819-d676998a08e6
+replace github.com/egoist/mygo => github.com/sorrycc/mygo v0.4.9-0.20261211023327-58163278a5a4

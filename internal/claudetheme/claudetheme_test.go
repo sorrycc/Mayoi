@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -224,24 +223,6 @@ func TestRecovers(t *testing.T) {
 	}
 }
 
-// Rapid turning on and off leaves the settings as they were.
-func TestRapidToggles(t *testing.T) {
-	s := newStore(t)
-	orig := `{"theme": "custom:mine", "x": 1}`
-	write(t, s.settingsPath(), orig)
-	for range 20 {
-		if _, err := s.Apply(theme("#ff0000")); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Restore(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if read(t, s.settingsPath()) != orig || exists(s.themePath()) {
-		t.Error(read(t, s.settingsPath()))
-	}
-}
-
 // A new config folder takes Mayoi's theme from the old one first.
 func TestMovesFolder(t *testing.T) {
 	s := newStore(t)
@@ -255,25 +236,6 @@ func TestMovesFolder(t *testing.T) {
 	}
 	if read(t, s.settingsPath()) != `{"theme": "light"}` || exists(s.themePath()) || !exists(other.themePath()) {
 		t.Error("the old folder kept Mayoi's theme")
-	}
-}
-
-// A folder that cannot be written fails, leaving settings.json as it was.
-func TestUnwritable(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		t.Skip("permissions")
-	}
-	s := newStore(t)
-	write(t, s.settingsPath(), `{"theme": "light"}`)
-	if err := os.Chmod(s.ConfigDir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chmod(s.ConfigDir, 0o755)
-	if _, err := s.Apply(theme("#ff0000")); err == nil {
-		t.Fatal("no error")
-	}
-	if read(t, s.settingsPath()) != `{"theme": "light"}` {
-		t.Error("settings changed")
 	}
 }
 

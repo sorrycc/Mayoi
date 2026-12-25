@@ -5,6 +5,14 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Sessions merges Claude Code accounts that share a projects folder, and remembers which account you resume each with.
+- An empty split column has a **Close** button in its corner, so you can remove it without focusing it first.
+- Clicking a code completion other than the last one in the list no longer crashes Mayoi.
+- With herdr-core on Windows, no console flashes when **Sessions** refreshes or you open or close an SSH terminal tab.
+
+## 0.23.12
+
+- The Windows installer asks a running Mayoi to quit, and Windows Security is less likely to flag it as a virus.
 - Review comment cards and the editor's edge as text scrolls sideways take the theme's shadow, lighter on light windows.
 - Issue and pull request tabs show their shapes while GitHub is read, and a signed-out gh offers **Sign In…**.
 - Settings menus, toasts and switches cast the editor's shadows, and the Claude theme outlines the shortcut dialog.
@@ -17,7 +25,6 @@ needs a `## <version>` section here, or its build fails.
 - The sidebar view of a plugin you turned off names the plugin and says it is off, beside **Turn On**.
 - Reopening a closed terminal (⇧⌘T) starts a new shell in the folder it was last in, keeping the name you gave it.
 - On Windows, opening the SSH host picker no longer flashes terminal windows.
-- With herdr-core on Windows, no console flashes when **Sessions** refreshes or you open or close an SSH terminal tab.
 - Saving from an editable diff now applies format-on-save, save code actions and whitespace trimming.
 - The Explorer dims Git-ignored files in a folder of repositories, as it does in one repository.
 - Creating a tag in **Source Control** takes an optional description and can push the tag to a remote.

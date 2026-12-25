@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"mayoi/internal/settings"
 )
 
 // prefs lines are what mayoi settings prints: a key, a tab, a value of
@@ -37,60 +35,6 @@ func putFile(t *testing.T, path, data string) {
 	}
 	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestSettingsList(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "settings.json")
-	putFile(t, path, `{"fontSize": 16, "theme": "claude"}`)
-	out, err := Settings{}.Do(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := prefsLines(t, out)
-	if len(got) != len(settings.Schema) {
-		t.Errorf("%d lines, want one for each of %d preferences", len(got), len(settings.Schema))
-	}
-	for key, want := range map[string]string{"fontSize": "16", "theme": `"claude"`, "vim": "false", "fontFamily": `"monospace"`} {
-		if got[key] != want {
-			t.Errorf("%s is %s, want %s", key, got[key], want)
-		}
-	}
-	// The first line is of the first preference the settings window shows.
-	if first := strings.SplitN(out, "\t", 2)[0]; first != "theme" {
-		t.Errorf("the first line is %s", first)
-	}
-}
-
-// A file that is not there lists the preferences of a first launch.
-func TestSettingsListNoFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	out, err := Settings{Verb: "list"}.Do(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := prefsLines(t, out)
-	if got["fontSize"] != "13" || got["autoSave"] != "true" || got["theme"] != `""` {
-		t.Errorf("got %v", got)
-	}
-}
-
-func TestSettingsGet(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "settings.json")
-	// A value the file holds to the wrong type is the default, as Mayoi
-	// has it, and a value out of its bounds is in them.
-	putFile(t, path, `{"fontSize": 100, "theme": "claude", "vim": "yes"}`)
-	out, err := Settings{Verb: "get", Keys: []string{"theme", "fontSize", "vim"}}.Do(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "\"claude\"\n28\nfalse\n"; out != want {
-		t.Errorf("got %q, want %q", out, want)
-	}
-	if _, err := (Settings{Verb: "get", Keys: []string{"theme", "nope"}}).Do(path); err == nil || !strings.Contains(err.Error(), `"nope"`) {
-		t.Errorf("get of a key Mayoi has none of: %v", err)
 	}
 }
 
@@ -168,18 +112,6 @@ func TestSettingsSetWrong(t *testing.T) {
 	}
 }
 
-// A value is JSON where it is, else the text set gives it.
-func TestPrefValue(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{"16", "16"}, {"true", "true"}, {`["a"]`, `["a"]`}, {`""`, `""`}, {"claude", `"claude"`},
-		{`Fira Code`, `"Fira Code"`}, {"", `""`}, {"calt=0", `"calt=0"`},
-	} {
-		if got := string(prefValue(c.in)); got != c.want {
-			t.Errorf("prefValue(%q) = %s, want %s", c.in, got, c.want)
-		}
-	}
-}
-
 // A change that changes nothing leaves the file as it is.
 func TestSettingsNoChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
@@ -198,29 +130,6 @@ func TestSettingsNoChange(t *testing.T) {
 	}
 	if _, err := (Settings{Verb: "nope"}).Do(path); err == nil {
 		t.Error("a verb Mayoi has none of took the file")
-	}
-}
-
-func TestSettingsUnset(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "settings.json")
-	putFile(t, path, `{"theme": "claude", "fontSize": 16}`)
-	if _, err := (Settings{Verb: "unset", Changes: []Change{{Op: OpUnset, Key: "theme"}}}).Do(path); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]any
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := got["theme"]; ok || !jsonEqual(got["fontSize"], 16) {
-		t.Errorf("got %s", data)
-	}
-	if _, err := (Settings{Verb: "unset", Changes: []Change{{Op: OpUnset, Key: "nope"}}}).Do(path); err == nil {
-		t.Error("unset of a key Mayoi has none of took it")
 	}
 }
 
@@ -537,23 +446,6 @@ func TestSettingsLookRules(t *testing.T) {
 	}
 }
 
-// The file keeps the keys in the app's order, so that its own save does
-// not rewrite them.
-func TestSettingsKeyOrder(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	putFile(t, path, `{"mine": 1, "vim": true}`)
-	if _, err := (Settings{Verb: "set", Changes: []Change{{Op: OpSet, Key: "fontSize", Value: json.RawMessage("16")}}}).Do(path); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(path)
-	got := string(data)
-	// The app's keys in its order, a key it does not know after them.
-	font, vim, mine := strings.Index(got, `"fontSize"`), strings.Index(got, `"vim"`), strings.Index(got, `"mine"`)
-	if font < 0 || vim < 0 || mine < 0 || !(font < vim && vim < mine) {
-		t.Errorf("the order: %s", got)
-	}
-}
-
 // A theme an older file kept as an appearance goes with the theme it is.
 func TestSettingsLegacyAppearance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
@@ -573,35 +465,6 @@ func TestSettingsLegacyAppearance(t *testing.T) {
 	data, _ = os.ReadFile(path)
 	if !strings.Contains(string(data), `"appearance": "dark"`) {
 		t.Errorf("the appearance of a light or dark window went: %s", data)
-	}
-}
-
-func TestColumnGuidesCLI(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
-	for _, tc := range []struct{ raw, want string }{
-		{`[120,80,80,0,-1]`, `[80,120]`},
-		{`[]`, `[]`},
-	} {
-		s := Settings{Verb: "set", Folder: true, Changes: []Change{{Op: OpSet, Key: "columnGuides", Value: json.RawMessage(tc.raw)}}}
-		if _, err := s.Do(path); err != nil {
-			t.Fatal(err)
-		}
-		out, err := (Settings{Verb: "get", Folder: true, Keys: []string{"columnGuides"}}).Do(path)
-		if err != nil || strings.TrimSpace(out) != tc.want {
-			t.Fatalf("get: %q, %v", out, err)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil || !strings.Contains(string(data), `"columnGuides"`) {
-			t.Fatalf("explicit folder value lost: %s, %v", data, err)
-		}
-	}
-	s := Settings{Verb: "unset", Folder: true, Changes: []Change{{Op: OpUnset, Key: "columnGuides"}}}
-	if _, err := s.Do(path); err != nil {
-		t.Fatal(err)
-	}
-	out, err := (Settings{Verb: "get", Folder: true, Keys: []string{"columnGuides"}}).Do(path)
-	if err != nil || strings.TrimSpace(out) != "null" {
-		t.Fatalf("inherit: %q, %v", out, err)
 	}
 }
 

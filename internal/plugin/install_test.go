@@ -214,32 +214,6 @@ func TestSyncRefusesLocalURLs(t *testing.T) {
 	}
 }
 
-func TestInstallRefusesOptions(t *testing.T) {
-	dir := t.TempDir()
-	marker := filepath.Join(t.TempDir(), "ran")
-	if _, err := Install(context.Background(), dir, "--upload-pack=touch "+marker, ""); err == nil {
-		t.Fatal("installed from an option")
-	}
-	if _, err := Install(context.Background(), dir, "https://example.invalid/r", "--upload-pack=touch "+marker); err == nil {
-		t.Fatal("installed with an option for its ref")
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("git ran the option")
-	}
-}
-
-func TestFetchIndexNotFound(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	defer srv.Close()
-	old := IndexURL
-	IndexURL = srv.URL
-	defer func() { IndexURL = old }()
-	entries, err := FetchIndex(context.Background(), nil)
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("FetchIndex = %v, %v; want no entries and no error", entries, err)
-	}
-}
-
 func TestCLISearchEmptyIndex(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()

@@ -562,6 +562,16 @@ func (h *pluginHost) Call(p *plugin.Plugin, generation uint64, method string, ra
 			return nil, err
 		}
 		return runProcess(v.(string), args.Command, args.Args, args.Input, args.Timeout)
+	case "process.spawn":
+		return h.processSpawn(p, generation, args.WindowID, raw)
+	case "process.write":
+		return h.processWrite(p, generation, raw)
+	case "process.closeStdin":
+		return h.processCloseStdin(p, generation, args.ID)
+	case "process.interrupt":
+		return h.processInterrupt(p, generation, args.ID)
+	case "process.kill":
+		return h.processKill(p, generation, args.ID)
 	case "languages.diagnostics":
 		h.setDiagnostics(p.Name, args.Path, args.Source, args.Clear, args.Items)
 		return nil, nil

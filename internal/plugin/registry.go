@@ -30,6 +30,10 @@ type Host interface {
 	// which may wait for the app's main thread. The result is marshalled
 	// to JSON for the plugin. Generation is captured by the originating runtime.
 	Call(p *Plugin, generation uint64, method string, args json.RawMessage) (any, error)
+	// Stopped tells that a plugin runtime stopped, with the generation that
+	// ended. It is called on any goroutine, must be idempotent, and may run
+	// when activation fails.
+	Stopped(p *Plugin, generation uint64)
 	// Settings are the plugin's object of plugins.<name> in settings.json,
 	// nil for none.
 	Settings(name string) json.RawMessage
@@ -166,6 +170,19 @@ func (p *Plugin) HoverLanguages() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.hovers)
+}
+
+// Notify posts a one-way notification to the plugin runtime if it is still
+// running at generation, without waiting for a reply.
+func (p *Plugin) Notify(generation uint64, kind string, payload any) bool {
+	p.mu.Lock()
+	in := p.in
+	ok := in != nil && in.generation == generation && p.generation.Load() == generation
+	p.mu.Unlock()
+	if !ok {
+		return false
+	}
+	return in.notify(kind, payload)
 }
 
 // FS is the plugin's folder, for the files its contributions name.
@@ -540,6 +557,10 @@ func (r *Registry) Close() {
 func (p *Plugin) shutdown() {
 	p.mu.Lock()
 	in := p.in
+	var stoppedGen uint64
+	if in != nil {
+		stoppedGen = in.generation
+	}
 	p.generation.Add(1)
 	p.in = nil
 	p.subs, p.hovers, p.dynamic = nil, nil, nil
@@ -547,6 +568,7 @@ func (p *Plugin) shutdown() {
 	if in != nil {
 		in.stop()
 		if p.reg.host != nil {
+			p.reg.host.Stopped(p, stoppedGen)
 			p.reg.host.Changed()
 		}
 	}
@@ -677,6 +699,9 @@ func (p *Plugin) ensure() (*instance, error) {
 	p.mu.Unlock()
 	close(ch)
 	if err != nil {
+		if p.reg.host != nil {
+			p.reg.host.Stopped(p, generation)
+		}
 		p.logf("error", "could not start: %v", err)
 		if p.reg.host != nil {
 			p.reg.host.Changed()
@@ -697,7 +722,9 @@ func (p *Plugin) follow(in *instance) {
 	<-in.done
 	p.mu.Lock()
 	ours := p.in == in
+	var stoppedGen uint64
 	if ours {
+		stoppedGen = in.generation
 		p.generation.Add(1)
 		p.in = nil
 		p.subs, p.hovers, p.dynamic = nil, nil, nil
@@ -710,6 +737,9 @@ func (p *Plugin) follow(in *instance) {
 		return
 	}
 	in.stop()
+	if p.reg.host != nil {
+		p.reg.host.Stopped(p, stoppedGen)
+	}
 	if crashes >= maxCrashes {
 		p.logf("error", "stopped: %s; off until reloaded, after %d stops", in.describe(in.err), crashes)
 	} else {

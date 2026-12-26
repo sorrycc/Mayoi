@@ -321,6 +321,38 @@ Plugins run on this machine. `workspace` and `process` reach the folder's machin
 the host and `process.run("gofmt", ["-l", "."])` runs there, in the folder, with nothing installed on the host for
 the plugin. Each call takes a round trip there.
 
+### Long-lived processes
+
+Use `process.spawn` when a command needs streaming output, ongoing stdin, or cancellation:
+
+```ts
+import { process } from "mayoi";
+
+const proc = await process.spawn("go", ["test", "./..."], {
+  mode: "lines",
+  env: { CGO_ENABLED: "0" },
+  unsetEnv: ["DEBUG"],
+});
+
+proc.onStdout((line) => console.log(line));
+proc.onStderr((line) => console.warn(line));
+proc.onExit(({ code, signal, error }) => console.log("exited", code, signal, error));
+
+await proc.write("input\n");
+await proc.closeStdin();
+await proc.interrupt(); // returns false on Windows and remote hosts
+await proc.kill();
+```
+
+`process.spawn` runs on the folder's machine through the same transport as `process.run`: local, Windows with hidden
+console windows, SSH, or WSL. The default `"lines"` mode delivers newline-delimited lines with no 64 KiB line limit.
+The `"chunks"` mode forwards raw read chunks as they arrive, which may split multi-byte UTF-8 sequences across chunks.
+Mayoi buffers early stdout, stderr, and exit events until listeners attach so fast commands do not drop output.
+
+Set `scriptAsset` to a relative path inside the plugin folder or bundled files. Mayoi copies that file to a temporary
+path, appends that path as the last argument, and removes the file when the process exits or stops. Mayoi tracks each
+process by plugin name and runtime generation, and kills it when the plugin stops, reloads, turns off, or crashes.
+
 ### Diagnostics
 
 ```ts

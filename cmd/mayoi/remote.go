@@ -267,7 +267,7 @@ func (a *app) reconnected() {
 	}
 	for _, v := range a.imageViewers() {
 		if remote.Is(v.path) && v.err != "" {
-			a.loadImage(v)
+			a.loadMedia(v)
 		}
 	}
 	if a.git.repo == nil {
@@ -820,6 +820,9 @@ func (a *app) shutdown() {
 	a.closeCompletion()
 	a.closePluginWindow()
 	a.loadsClosed = true
+	for _, v := range a.imageViewers() {
+		v.stop()
+	}
 	a.docClosed(nil)
 	if a.tree != nil {
 		a.tree.Close()

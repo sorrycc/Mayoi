@@ -56,10 +56,12 @@ func consoleFile(id uint32, current *os.File, name string) *os.File {
 
 // refreshCLI brings the mayoi command an older Mayoi installed up to
 // date, for the options it has now, and points Explorer's "Open with
-// Mayoi" at this Mayoi when another one added it.
+// Mayoi" at this Mayoi when another one added it. A development build,
+// which mygo dev packages with an identifier too, leaves both to the
+// installed Mayoi: it would point them at itself.
 func refreshCLI() {
 	app := appLocation()
-	if app == "" || !mygo.App.IsPackaged() {
+	if app == "" || !mygo.App.IsPackaged() || mygo.IsDev() {
 		return
 	}
 	home, _ := os.UserHomeDir()

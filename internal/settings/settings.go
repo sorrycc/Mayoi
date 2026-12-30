@@ -56,6 +56,11 @@ type Settings struct {
 	archiveGen  uint64
 	archived    map[SessionRef]bool
 	archivedGen uint64
+	// sessionAccountGen counts the changes of SessionAccounts, and
+	// sessionAccounts is them by their refs, as of sessionAccountsGen.
+	sessionAccountGen  uint64
+	sessionAccounts    map[SessionRef]string
+	sessionAccountsGen uint64
 }
 
 // State is what Mayoi keeps itself, not what a person chooses: the
@@ -81,6 +86,9 @@ type State struct {
 	// archived first first. Mayoi keeps them here, never in the agents'
 	// own files.
 	ArchivedSessions []ArchivedSession `json:"archivedSessions,omitempty"`
+	// SessionAccounts remembers which Claude Code config folder a session
+	// resumes with when it is not the session's default one.
+	SessionAccounts []SessionAccount `json:"sessionAccounts,omitempty"`
 	// DiffOneFileFolded remembers whether unchanged lines were folded in
 	// One File at a Time mode. New installations show the whole file.
 	DiffOneFileFolded bool `json:"diffOneFileFolded,omitempty"`
@@ -99,6 +107,13 @@ type SessionRef struct {
 type ArchivedSession struct {
 	SessionRef
 	At time.Time `json:"at"`
+}
+
+// SessionAccount remembers a non-default Claude Code config folder for
+// resuming a session.
+type SessionAccount struct {
+	SessionRef
+	Account string `json:"account"`
 }
 
 // oldLayout is the layout an older version kept for every window, in the
@@ -1003,6 +1018,51 @@ func (s *Settings) Unarchive(refs []SessionRef) []ArchivedSession {
 	s.archiveGen++
 	s.Changed()
 	return gone
+}
+
+// SessionAccountGen counts the changes of the sessions' remembered
+// accounts, which what is made of them is made again as.
+func (s *Settings) SessionAccountGen() uint64 { return s.sessionAccountGen }
+
+// SessionAccount returns the remembered Claude Code config folder for ref,
+// or "" when none is remembered.
+func (s *Settings) SessionAccount(ref SessionRef) string {
+	if s.sessionAccounts == nil || s.sessionAccountsGen != s.sessionAccountGen {
+		s.sessionAccounts = make(map[SessionRef]string, len(s.SessionAccounts))
+		for _, sa := range s.SessionAccounts {
+			if sa.Account != "" {
+				s.sessionAccounts[sa.SessionRef] = filepath.Clean(sa.Account)
+			}
+		}
+		s.sessionAccountsGen = s.sessionAccountGen
+	}
+	return s.sessionAccounts[ref]
+}
+
+// SetSessionAccount remembers account as the Claude Code config folder for
+// resuming ref, or forgets it when account is "". It saves the change.
+func (s *Settings) SetSessionAccount(ref SessionRef, account string) {
+	if account != "" {
+		account = filepath.Clean(account)
+	}
+	if s.SessionAccount(ref) == account {
+		return
+	}
+	kept := make([]SessionAccount, 0, len(s.SessionAccounts)+1)
+	for _, sa := range s.SessionAccounts {
+		if sa.SessionRef != ref {
+			kept = append(kept, sa)
+		}
+	}
+	if account != "" {
+		kept = append(kept, SessionAccount{SessionRef: ref, Account: account})
+	}
+	if len(kept) == 0 {
+		kept = nil
+	}
+	s.SessionAccounts = kept
+	s.sessionAccountGen++
+	s.Changed()
 }
 
 func clamp(v, lo, hi float32) float32 { return max(lo, min(v, hi)) }

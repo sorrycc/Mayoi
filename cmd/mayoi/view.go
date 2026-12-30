@@ -690,6 +690,15 @@ func (a *app) columnView(c *ui.Context, col *column) {
 				})
 			} else {
 				a.welcome(c, &col.welcome)
+				if a.canRemoveColumn(col) {
+					// At the left, away from the welcome page's scrollbar.
+					corner := ui.Row(c.Key("close-column")).Absolute().Top(6).Left(6)
+					corner.Children(func() {
+						if a.iconButton(c, iconX, locales.TabClose(), false).Clicked() {
+							a.post(func() { a.closeEmptyColumn(col) })
+						}
+					})
+				}
 			}
 			a.dropZones(c, col, over)
 		})

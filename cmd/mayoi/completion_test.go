@@ -72,6 +72,27 @@ func TestCompletionTyping(t *testing.T) {
 	}
 }
 
+// A row clicked above others closes the box while the list still builds them.
+func TestCompletionClickEarlierRow(t *testing.T) {
+	hs, d := completionHarness(t, "http", `{"isIncomplete":true,"items":[
+		{"label":"MethodGet","kind":21,"detail":"string","sortText":"3"},
+		{"label":"Client","kind":22,"detail":"struct{…}","sortText":"0"},
+		{"label":"Get","kind":3,"detail":"func(url string)","sortText":"2"},
+		{"label":"DefaultClient","kind":6,"detail":"*http.Client","sortText":"1"}]}`)
+	hs.insert(".")
+	hs.until("the member suggestions", func() bool { return len(hs.a.completion.items) == 4 })
+	if err := hs.tt.Click("Client"); err != nil {
+		t.Fatal(err)
+	}
+	hs.settle()
+	if got := d.buf.String(); got != "http.Client" {
+		t.Fatalf("completed %q", got)
+	}
+	if len(hs.a.completion.items) != 0 {
+		t.Fatalf("still showing %d completions", len(hs.a.completion.items))
+	}
+}
+
 func TestCompletionContinuesTyping(t *testing.T) {
 	hs, d := completionHarness(t, "http", `{"isIncomplete":true,"items":[{"label":"Get"}]}`)
 	hs.insert(".")

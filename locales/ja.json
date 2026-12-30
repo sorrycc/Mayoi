@@ -1945,6 +1945,8 @@
   "sessionsTerminalOpenIn": "{name} のターミナルで開いています。クリックで表示します。",
   "sessionsInTab": "タブで表示中",
   "sessionsResume": "再開",
+  "sessionsResumeWithAccount": "別のアカウントで再開",
+  "sessionsAccountDefault": "デフォルト (~/.claude)",
   "sessionsCopyCommand": "再開コマンドをコピー",
   "sessionsCopyID": "セッション ID をコピー",
   "sessionsCopyIDs": "{count, plural, other {# 件のセッション ID をコピー}}",

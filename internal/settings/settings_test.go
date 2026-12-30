@@ -589,6 +589,48 @@ func TestArchivedSessionsPersist(t *testing.T) {
 	}
 }
 
+func TestSessionAccountsPersist(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	s := Load(path)
+	a := SessionRef{Agent: "claude", Root: "/h/.claude", ID: "s1"}
+	b := SessionRef{Agent: "claude", Root: "/h/.claude-work", ID: "s1"}
+	gen := s.SessionAccountGen()
+
+	s.SetSessionAccount(a, "/h/.claude-jiale")
+	if got := s.SessionAccount(a); got != filepath.Clean("/h/.claude-jiale") {
+		t.Fatalf("SessionAccount(a) = %q", got)
+	}
+	if got := s.SessionAccount(b); got != "" {
+		t.Fatalf("SessionAccount(b) = %q, want empty", got)
+	}
+	if s.SessionAccountGen() == gen {
+		t.Error("SetSessionAccount left generation unchanged")
+	}
+	gen2 := s.SessionAccountGen()
+	s.SetSessionAccount(a, "/h/.claude-jiale/")
+	if s.SessionAccountGen() != gen2 {
+		t.Error("setting the same account bumped generation")
+	}
+	s.Flush()
+	state, _ := os.ReadFile(filepath.Join(dir, "state.json"))
+	if !strings.Contains(string(state), `"sessionAccounts"`) {
+		t.Fatalf("state.json missing sessionAccounts: %s", state)
+	}
+	again := Load(path)
+	if got := again.SessionAccount(a); got != filepath.Clean("/h/.claude-jiale") {
+		t.Fatalf("reloaded SessionAccount(a) = %q", got)
+	}
+	again.SetSessionAccount(a, "")
+	if got := again.SessionAccount(a); got != "" || len(again.SessionAccounts) != 0 {
+		t.Fatalf("cleared account left %q, %+v", got, again.SessionAccounts)
+	}
+	again.Flush()
+	if got := Load(path).SessionAccount(a); got != "" {
+		t.Fatalf("reloaded cleared account = %q, want empty", got)
+	}
+}
+
 // terminalClaudeTheme is off at first, and stays on its machine: another
 // machine's neither turns it on nor off.
 func TestClaudeThemeStaysOnTheMachine(t *testing.T) {

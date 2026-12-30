@@ -665,9 +665,10 @@ Ctrl+Shift shortcut but Ctrl+Shift+C and Ctrl+Shift+V, the terminal's copy and p
 
 The sidebar's clock switch, or **View → Sessions**, lists the sessions of the coding agents on this machine, the one used
 last first: Claude Code's of `~/.claude`, of each `~/.claude-*` folder, of `CLAUDE_CONFIG_DIR` and of the folders
-`agentSessionsClaudeDirs` lists, and Qoder's, Codex's, Grok's and Pi's, under the heads Today, Yesterday, Previous 7 Days and
+`agentSessionsClaudeDirs` lists (config folders whose `projects` folder links to the same folder are merged into one
+row), and Qoder's, Codex's, Grok's and Pi's, under the heads Today, Yesterday, Previous 7 Days and
 Older, each with how many it has, which stay at the top as their rows scroll under them. Each row has its title, or what
-was first asked, and under it its agent, the Claude Code folder other than `~/.claude` it is of, its project when
+was first asked, and under it its agent, the Claude Code account other than `~/.claude` that will resume it, its project when
 listing every project's, and at the end when it was used last. While the view reads the sessions the first time, it
 shows the shapes of the rows to come. **This Project** shows those of the window's folder and the folders in it, **All Projects** every
 folder's, and the search field narrows them by title, first prompt, folder, agent or id, its words marked in the rows. ↑ and ↓ in the field move the choice,
@@ -676,7 +677,10 @@ that come with a later reading fade in.
 
 Enter, or a double click, resumes a session: a terminal opens in its folder, in a tab of the editor area, and runs the
 agent's own command, as `claude --resume <id>` with `CLAUDE_CONFIG_DIR` for a folder other than `~/.claude`, `qodercli
--r`, `codex resume` or `grok --resume`. A row's menu copies that command or the session's id; with the pointer over a row, buttons in place of its time
+-r`, `codex resume` or `grok --resume`. When a Claude Code session is shared by more than one account, its menu offers
+**Resume with Account** to resume it under another account and remembers that choice in `state.json` for future resumes
+and copied commands; if the remembered folder is gone or no longer shared, it falls back to the default account. A row's
+menu copies that command or the session's id; with the pointer over a row, buttons in place of its time
 resume it and copy the command, as they do on the chosen row while the list has the keyboard, where ⌘C copies the
 command. Sessions of a folder that
 is gone say so instead. The view reads only the start and end of each transcript, again as files change, while it shows.

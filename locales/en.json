@@ -2173,6 +2173,8 @@
   "sessionsTerminalOpenIn": "Open in a terminal of {name}. Click to show it.",
   "sessionsInTab": "In tab",
   "sessionsResume": "Resume",
+  "sessionsResumeWithAccount": "Resume with Account",
+  "sessionsAccountDefault": "Default (~/.claude)",
   "sessionsCopyCommand": "Copy Resume Command",
   "sessionsCopyID": "Copy Session ID",
   "sessionsCopyIDs": "{count, plural, one {Copy # Session ID} other {Copy # Session IDs}}",

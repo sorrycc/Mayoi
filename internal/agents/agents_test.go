@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -378,5 +379,110 @@ func TestReadPiSkipsSubagents(t *testing.T) {
 		if _, ok := readPi(path); ok != c.want {
 			t.Errorf("%s: readPi listed = %v, want %v", c.name, ok, c.want)
 		}
+	}
+}
+
+func TestScanDedupesSymlinkedClaudeProjects(t *testing.T) {
+	home := t.TempDir()
+	claude := filepath.Join(home, ".claude")
+	guan := filepath.Join(home, ".claude-guanlebao")
+	jiale := filepath.Join(home, ".claude-jiale")
+	mai := filepath.Join(home, ".claude-mailebao")
+	work := filepath.Join(home, ".claude-work")
+
+	write(t, filepath.Join(claude, "projects/-p/same.jsonl"),
+		`{"type":"user","message":{"role":"user","content":"shared prompt"},"cwd":"/p"}`+"\n")
+	for _, r := range []string{guan, jiale, mai} {
+		if err := os.MkdirAll(r, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(claude, "projects"), filepath.Join(r, "projects")); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+	}
+	// Independent projects folder with the same session ID stays separate.
+	write(t, filepath.Join(work, "projects/-p/same.jsonl"),
+		`{"type":"user","message":{"role":"user","content":"work prompt"},"cwd":"/p"}`+"\n")
+
+	e := &Env{Home: home}
+	if got := e.ClaudeRoots(); len(got) != 5 {
+		t.Fatalf("ClaudeRoots() = %v, want all 5 folders", got)
+	}
+	ss := NewScanner().Scan(e)
+	if len(ss) != 2 {
+		t.Fatalf("Scan() returned %d sessions (%+v), want 2", len(ss), ss)
+	}
+	byRoot := map[string]Session{}
+	for _, s := range ss {
+		byRoot[s.Root] = s
+	}
+	shared, ok := byRoot[claude]
+	if !ok {
+		t.Fatalf("missing canonical .claude session in %+v", ss)
+	}
+	wantRoots := []string{claude, guan, jiale, mai}
+	if !slices.Equal(shared.Roots, wantRoots) {
+		t.Errorf("shared.Roots = %v, want %v", shared.Roots, wantRoots)
+	}
+	indep, ok := byRoot[work]
+	if !ok {
+		t.Fatalf("missing independent .claude-work session in %+v", ss)
+	}
+	if !slices.Equal(indep.Roots, []string{work}) {
+		t.Errorf("indep.Roots = %v, want [%s]", indep.Roots, work)
+	}
+	if shared.Key() == indep.Key() {
+		t.Errorf("shared and independent sessions share key %q", shared.Key())
+	}
+	jialeKey := (Session{Harness: Claude, Root: jiale, ID: "same"}).Key()
+	if !shared.MatchesKey(jialeKey) {
+		t.Errorf("shared.MatchesKey(%q) = false, want true", jialeKey)
+	}
+	if indep.MatchesKey(jialeKey) || shared.MatchesKey(indep.Key()) {
+		t.Errorf("independent session confused with shared key")
+	}
+}
+
+func TestScanRefreshesRootsOnCachedTranscript(t *testing.T) {
+	home := t.TempDir()
+	claude := filepath.Join(home, ".claude")
+	a := filepath.Join(home, ".claude-a")
+	b := filepath.Join(home, ".claude-b")
+
+	write(t, filepath.Join(claude, "projects/-p/c1.jsonl"),
+		`{"type":"user","message":{"role":"user","content":"hello"},"cwd":"/p"}`+"\n")
+	if err := os.MkdirAll(a, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(claude, "projects"), filepath.Join(a, "projects")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+
+	sc := NewScanner()
+	e := &Env{Home: home}
+	ss := sc.Scan(e)
+	if len(ss) != 1 || !slices.Equal(ss[0].Roots, []string{claude, a}) {
+		t.Fatalf("first scan = %+v, want roots [claude a]", ss)
+	}
+
+	// Add a new shared account without changing the transcript file.
+	if err := os.MkdirAll(b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(claude, "projects"), filepath.Join(b, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	ss = sc.Scan(e)
+	if len(ss) != 1 || !slices.Equal(ss[0].Roots, []string{claude, a, b}) {
+		t.Fatalf("after adding b: %+v, want roots [claude a b]", ss)
+	}
+
+	// Remove a's symlink without changing the transcript file.
+	if err := os.Remove(filepath.Join(a, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	ss = sc.Scan(e)
+	if len(ss) != 1 || !slices.Equal(ss[0].Roots, []string{claude, b}) {
+		t.Fatalf("after removing a symlink: %+v, want roots [claude b]", ss)
 	}
 }

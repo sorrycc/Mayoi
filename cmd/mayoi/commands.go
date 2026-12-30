@@ -423,15 +423,33 @@ func (a *app) closeActive() {
 	t := a.activeTab()
 	if t == nil {
 		if len(a.cols) > 1 {
-			a.removeColumn(a.column())
-			a.focusColumn()
-			a.rememberTabs()
+			col := a.column()
+			a.closeEmptyColumn(col)
+			if slices.Contains(a.cols, col) {
+				// Kept, as a locked column is: the keyboard comes back to it.
+				a.focusColumn()
+				a.rememberTabs()
+			}
 			return
 		}
 		a.host.closeWindow()
 		return
 	}
 	a.closeTab(t, nil, nil)
+}
+
+// closeEmptyColumn takes col away when it is empty and removable. The
+// keyboard stays with the column that had it, unless that was col.
+func (a *app) closeEmptyColumn(col *column) {
+	if len(col.tabs) > 0 || !a.canRemoveColumn(col) {
+		return
+	}
+	was := a.column() == col
+	a.removeColumn(col)
+	if was {
+		a.focusColumn()
+	}
+	a.rememberTabs()
 }
 
 // moveTerminal moves the terminal that has the keyboard, or had it last,

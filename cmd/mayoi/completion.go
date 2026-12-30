@@ -361,8 +361,10 @@ func (a *app) completionView(c *ui.Context, d *editor) {
 			s.list.ScrollIntoView(s.sel)
 			s.moved = false
 		}
-		ui.List(c.Key("completion-items"), &s.list, len(s.items), func(i int) {
-			a.completionRow(c, i)
+		// Rows read the items the list counted, though a choice closes the box.
+		items := s.items
+		ui.List(c.Key("completion-items"), &s.list, len(items), func(i int) {
+			a.completionRow(c, items, i)
 		}).Height(float32(min(len(s.items), completionRows))*completionRowH + 8).Padding(4)
 	})
 }
@@ -397,17 +399,15 @@ func (a *app) completionBox(c *ui.Context, d *editor) *ui.Element {
 	return &box
 }
 
-func (a *app) completionRow(c *ui.Context, i int) {
+func (a *app) completionRow(c *ui.Context, items []lsp.CompletionItem, i int) {
 	s, p := &a.completion, a.pal
-	it := s.items[i]
+	it := items[i]
 	row := ui.ButtonBase(c.Key(i)).Height(completionRowH).Padding(0, 10).Gap(8).Radius(6).
 		Justify(ui.Start).AlignItems(ui.Center).Label(it.Label)
 	if i != s.sel && row.Hovered() {
 		row.Background(p.hover)
 	}
-	if row.Clicked() {
-		a.chooseCompletion(i)
-	}
+	row.OnClick(func() { a.chooseCompletion(i) })
 	row.Children(func() {
 		a.pickMark(c, i == s.sel)
 		ui.Icon(c, namedIcon(completionIcon(it.Kind))).FontSize(14).TextColor(p.muted)

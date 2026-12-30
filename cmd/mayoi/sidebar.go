@@ -953,6 +953,7 @@ func (a *app) renamed(path, to string) {
 		}
 	}
 	a.explorerSelectionMoved(path, to)
+	a.renamedWikiLinks(path, to)
 	if a.tree != nil {
 		a.tree.Refresh()
 	}

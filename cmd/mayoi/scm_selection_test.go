@@ -91,6 +91,37 @@ func TestScmRangeSelectionAndSpace(t *testing.T) {
 	}
 }
 
+func TestScmLongNameKeepsStageButton(t *testing.T) {
+	hs := newHarness(t, true)
+	hs.gitRepo()
+	const name = "source_control_file_with_a_long_name.go"
+	path := hs.path("internal/a/" + name)
+	if err := os.WriteFile(path, []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hs.a.window.SidebarWidth = 200
+	hs.a.run("view.scm")
+	hs.settleGit()
+	file, ok := hs.tt.Find(name)
+	if !ok {
+		t.Fatal("missing file row")
+	}
+	hs.tt.Move(file.X+4, file.Y+file.H/2)
+	hs.settle()
+	hs.shot("scm-long-name")
+	button, ok := hs.tt.Find("Stage Changes")
+	if !ok || button.X+button.W > hs.a.window.SidebarWidth {
+		t.Fatalf("stage button %v outside the sidebar", button)
+	}
+	if err := hs.tt.Click("Stage Changes"); err != nil {
+		t.Fatal(err)
+	}
+	hs.settleGit()
+	if staged := hs.a.groupEntries()[groupStaged]; len(staged) != 1 || staged[0].Path != path {
+		t.Fatalf("staged %v, want %s", staged, path)
+	}
+}
+
 func TestScmSelectionButtonsAndMenu(t *testing.T) {
 	hs := scmSelectionFixture(t, false)
 	hs.tt.Click("d.txt")

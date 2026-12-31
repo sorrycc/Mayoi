@@ -1096,7 +1096,7 @@ func (a *gitContext) scmFile(c *ui.Context, r scmRow, action *func()) {
 		name := filepath.Base(e.Path)
 		icon, col := entryIcon(p, e, name)
 		iconElement(c, icon, 14, col)
-		label := ui.Text(c, name).FontSize(13).SingleLine().Shrink(0).TextColor(gitColor(p, letter))
+		label := ui.Text(c, name).FontSize(13).SingleLine().Shrink(1).TextColor(gitColor(p, letter))
 		if letter == 'D' {
 			label.Strikethrough()
 		}
@@ -1111,7 +1111,7 @@ func (a *gitContext) scmFile(c *ui.Context, r scmRow, action *func()) {
 			dir = path.Dir(rel)
 		}
 		if dir != "." && !tree {
-			ui.Text(c, dir).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(1)
+			ui.Text(c, dir).FontSize(11.5).TextColor(p.faint).SingleLine().Shrink(2)
 		}
 		if e.Submodule() {
 			state := locales.ScmSubmoduleContentLabel()
